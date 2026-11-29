@@ -53,6 +53,17 @@ class RoomIntegrityTest {
         assertEquals(1, dao.allGrades().size)
     }
 
+    @Test fun upcomingExamReminderCountIncludesOnlyIncompleteTestsWithinSevenDays() = runBlocking {
+        dao.upsertSubject(SubjectEntity(1, "Science"))
+        dao.upsertHomework(HomeworkEntity(1, 1, "Exam soon", 20004, kind = "EXAM"))
+        dao.upsertHomework(HomeworkEntity(2, 1, "Exam completed", 20005, completed = true, kind = "EXAM"))
+        dao.upsertHomework(HomeworkEntity(3, 1, "Exam later", 20007, kind = "EXAM"))
+        dao.upsertHomework(HomeworkEntity(4, 1, "Ordinary homework", 20003))
+
+        assertEquals(1, dao.upcomingExamCount(20000, 20006))
+        assertEquals(0, dao.upcomingExamCount(20005, 20006))
+    }
+
     @Test fun deletingSubjectCascadesOnlyItsOwnedRecords() = runBlocking {
         populate()
         dao.upsertSubject(SubjectEntity(2, "History"))

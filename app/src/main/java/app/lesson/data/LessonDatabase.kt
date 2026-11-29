@@ -138,6 +138,9 @@ interface LessonDao {
     @Query("SELECT COUNT(*) FROM homework WHERE completed = 0 AND dueEpochDay <= :epochDay")
     suspend fun dueHomeworkCount(epochDay:Long):Int
 
+    @Query("SELECT COUNT(*) FROM homework WHERE completed = 0 AND kind = 'EXAM' AND dueEpochDay BETWEEN :today AND :throughDay")
+    suspend fun upcomingExamCount(today: Long, throughDay: Long): Int
+
     @Query("UPDATE homework SET completed = NOT completed WHERE id = :id")
     suspend fun toggleHomeworkCompleted(id:Long)
 

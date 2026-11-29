@@ -61,16 +61,23 @@ class HomeworkReminderWorker(context:Context,parameters:WorkerParameters):Corout
             val today=LocalDate.now().toEpochDay()
             val settings=SchoolReminders.preferences(applicationContext)
             if(settings.getLong("last-notified-day",Long.MIN_VALUE)==today)return Result.success()
-            val count=LessonDatabase.get(applicationContext).dao().dueHomeworkCount(today+1)
-            if(count==0){(applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SchoolReminders.NOTIFICATION);return Result.success()}
+            val dao=LessonDatabase.get(applicationContext).dao()
+            val count=dao.dueHomeworkCount(today+1)
+            val exams=dao.upcomingExamCount(today,today+7)
+            if(count==0 && exams==0){(applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SchoolReminders.NOTIFICATION);return Result.success()}
             val prefs=PreferencesStore(applicationContext).flow.first()
             val w=Words(if(prefs.language=="system")Locale.getDefault().language else prefs.language)
             val manager=applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(NotificationChannel(SchoolReminders.CHANNEL,w.t("Homework reminders","Напоминания о заданиях","Mementouri pentru teme"),NotificationManager.IMPORTANCE_DEFAULT))
             val intent=PendingIntent.getActivity(applicationContext,4108,Intent(applicationContext,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val public=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle("Lesson").setContentText(w.t("A school reminder","Учебное напоминание","Un memento școlar")).build()
-            val body=w.t("$count unfinished assignments due by tomorrow.","Невыполненных заданий к завтрашнему дню: $count.","$count teme nefinalizate cu termen până mâine.")
-            val notification=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle(w.t("A clearer tomorrow","План на завтра","Un plan pentru mâine"))
+            val body=when {
+                exams>0 && count>0 -> w.t("$count unfinished tasks due by tomorrow · $exams upcoming tests this week.","Невыполненных заданий к завтрашнему дню: $count · контрольных на этой неделе: $exams.","$count teme nefinalizate până mâine · $exams teste în această săptămână.")
+                exams>0 -> w.t("Prepare for $exams upcoming tests this week.","На этой неделе контрольных: $exams. Пора начать подготовку.","Pregătește-te pentru $exams teste din această săptămână.")
+                else -> w.t("$count unfinished assignments due by tomorrow.","Невыполненных заданий к завтрашнему дню: $count.","$count teme nefinalizate cu termen până mâine.")
+            }
+            val title=if(exams>0)w.t("Tests coming up","Скоро контрольные","Urmează teste") else w.t("A clearer tomorrow","План на завтра","Un plan pentru mâine")
+            val notification=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle(title)
                 .setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(intent).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setOnlyAlertOnce(true).build()
             if(SchoolReminders.enabled(applicationContext)&&SchoolReminders.notificationsAllowed(applicationContext)) {
                 manager.notify(SchoolReminders.NOTIFICATION,notification)
