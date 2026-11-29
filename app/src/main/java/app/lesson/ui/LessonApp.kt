@@ -40,6 +40,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
 import app.lesson.ai.AiScreen
+import app.lesson.ai.LessonQuickAccessScreen
+import app.lesson.ai.LessonStudyAssistantScreen
 import app.lesson.library.LocalDocumentText
 import app.lesson.library.DocumentTextExtraction
 import app.lesson.data.*
@@ -88,6 +90,8 @@ import java.util.Locale
     var aiOpen by rememberSaveable { mutableStateOf(false) }
     var aiLessonContext by rememberSaveable { mutableStateOf<String?>(null) }
     var aiLessonSubjectId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var aiLessonSessionKey by rememberSaveable { mutableStateOf("") }
+    var quickLessonPage by rememberSaveable { mutableIntStateOf(-1) }
     var calculatorOpen by rememberSaveable { mutableStateOf(false) }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
@@ -149,6 +153,34 @@ import java.util.Locale
         LessCardsScreen(vm.database.lessCardsDao(), prefs, onBack = { lessCardsOpen = false })
         return
     }
+    if (quickLessonPage >= 0 && aiLessonContext != null && aiLessonSubjectId != null) {
+        BackHandler { quickLessonPage = if (quickLessonPage == 1) 0 else -1 }
+        val page = quickLessonPage
+        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+            TopAppBar(title = { Text(if (page == 0) w.t("Lesson quick access", "Быстрый доступ", "Acces rapid") else w.t("Lesson study assistant", "Помощник по уроку", "Asistent pentru lecție")) }, navigationIcon = {
+                IconButton(onClick = { quickLessonPage = if (page == 1) 0 else -1 }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
+                }
+            })
+        }) { padding ->
+            Box(Modifier.padding(padding)) {
+                if (page == 0) LessonQuickAccessScreen(aiLessonSessionKey, aiLessonContext.orEmpty()) { quickLessonPage = 1 }
+                else LessonStudyAssistantScreen(
+                    sessionKey = aiLessonSessionKey,
+                    lessonContext = aiLessonContext.orEmpty(),
+                    subjectId = aiLessonSubjectId!!,
+                    onManageModel = { quickLessonPage = -1; aiOpen = true },
+                    onAppBackground = { quickLessonPage = -1 },
+                    onOpenBook = { bookId, pageNumber ->
+                        quickLessonPage = -1
+                        readingBookId = bookId
+                        readingPage = (pageNumber - 1).coerceAtLeast(0)
+                    }
+                )
+            }
+        }
+        return
+    }
     if (aiOpen || calculatorOpen) {
         val close = { aiOpen = false; calculatorOpen = false; aiLessonContext = null; aiLessonSubjectId = null }
         BackHandler(onBack = close)
@@ -201,11 +233,13 @@ import java.util.Locale
                         onAdd = { add(it) }, onEdit = { form = it }, onDelete = { remove(it) },
                         onToggle = { toggle(it) }, clock = clock, closedLessonDays = closedLessonDays,
                         onSetLessonDayClosed = vm::setLessonDayClosed,
+                        quickLessonGestureEnabled = prefs.quickLessonGesture,
                         onStudyLesson = { lesson ->
                             aiLessonSubjectId = lesson.subjectId
                             val subjectName = subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
                             aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
-                            aiOpen = true
+                            aiLessonSessionKey = lesson.id.toString() + ":" + today.toString()
+                            quickLessonPage = 0
                         }
                     )
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})

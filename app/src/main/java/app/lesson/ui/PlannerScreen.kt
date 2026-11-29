@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -66,7 +67,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     clock: State<LocalDateTime> = rememberLessonTime(),
     closedLessonDays: Set<Long> = emptySet(),
     onSetLessonDayClosed: ((Long, Boolean) -> Unit)? = null,
-    onStudyLesson: (LessonEntity) -> Unit = {}
+    onStudyLesson: (LessonEntity) -> Unit = {},
+    onQuickAccess: (LessonEntity) -> Unit = onStudyLesson,
+    quickLessonGestureEnabled: Boolean = true
 ) {
     val w = LocalWords.current
     val now by clock
@@ -142,7 +145,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     subjectName = subjectMap[lessonState.lesson.subjectId]?.name.orEmpty(),
                     nextSubjectName = lessonState.nextLesson?.let { subjectMap[it.subjectId]?.name },
                     now = now,
-                    onStudy = { onStudyLesson(lessonState.lesson) }
+                    onStudy = { onStudyLesson(lessonState.lesson) },
+                    gestureEnabled = todayMode && quickLessonGestureEnabled,
+                    onQuickAccess = { onQuickAccess(lessonState.lesson) }
                 )
             } else if(active!=null) {
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
@@ -225,15 +230,22 @@ private fun ActiveLessonCard(
     subjectName: String,
     nextSubjectName: String?,
     now: LocalDateTime,
-    onStudy: () -> Unit
+    onStudy: () -> Unit,
+    gestureEnabled: Boolean,
+    onQuickAccess: () -> Unit
 ) {
     val words = LocalWords.current
+    var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("active-lesson-card"),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.primaryContainer
     ) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.tripleDownSwipeGesture(
+            enabled = gestureEnabled,
+            onProgress = { swipeCount = it },
+            onComplete = onQuickAccess
+        ).fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 Spacer(Modifier.width(9.dp))
@@ -275,6 +287,19 @@ private fun ActiveLessonCard(
             Button(onClick = onStudy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(words.t("Study this lesson", "Помощник по уроку", "Învață pentru această lecție"))
             }
+            if (gestureEnabled) Text(
+                if (swipeCount == 0) words.t(
+                    "Swipe down 3 times on this card for quick access",
+                    "Трижды проведите вниз по карточке для быстрого доступа",
+                    "Glisează în jos de 3 ori pe card pentru acces rapid"
+                ) else words.t(
+                    "Quick access gesture · $swipeCount/3",
+                    "Жест быстрого доступа · $swipeCount/3",
+                    "Gest de acces rapid · $swipeCount/3"
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

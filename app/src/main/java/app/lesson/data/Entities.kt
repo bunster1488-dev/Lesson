@@ -6,6 +6,20 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/** Local-only resumable lesson AI transcript; deliberately omitted from user backup export. */
+@Entity(tableName = "lesson_ai_sessions", indices = [Index("updatedAt")])
+data class LessonAiSessionEntity(
+    @PrimaryKey val sessionKey: String,
+    val subjectId: Long,
+    val updatedAt: Long,
+    val payload: String
+) {
+    init {
+        require(sessionKey.isNotBlank() && sessionKey.length <= 200)
+        require(subjectId > 0 && updatedAt >= 0 && payload.length <= 200_000)
+    }
+}
+
 @Entity(tableName = "subjects")
 data class SubjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

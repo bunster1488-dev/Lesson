@@ -42,6 +42,11 @@ interface LessonDao {
     suspend fun isLessonDayClosed(epochDay: Long): Boolean
 
     @Query("SELECT * FROM homework ORDER BY id") suspend fun allHomework(): List<HomeworkEntity>
+    @Query("SELECT * FROM lesson_ai_sessions ORDER BY updatedAt DESC LIMIT 8") suspend fun recentAiSessions(): List<LessonAiSessionEntity>
+    @Upsert suspend fun upsertAiSession(session: LessonAiSessionEntity)
+    @Query("DELETE FROM lesson_ai_sessions WHERE sessionKey = :key") suspend fun deleteAiSession(key: String)
+    @Query("DELETE FROM lesson_ai_sessions WHERE sessionKey NOT IN (:keepKeys)") suspend fun trimAiSessions(keepKeys: List<String>)
+    @Query("DELETE FROM lesson_ai_sessions") suspend fun clearAiSessions()
     @Query("SELECT * FROM grades ORDER BY id") suspend fun allGrades(): List<GradeEntity>
     @Query("SELECT * FROM notes ORDER BY id") suspend fun allNotes(): List<NoteEntity>
     @Query("SELECT * FROM books ORDER BY id") suspend fun allBooks(): List<BookEntity>
@@ -152,12 +157,13 @@ interface LessonDao {
 
 @Database(entities = [SubjectEntity::class, LessonEntity::class, HomeworkEntity::class,
     GradeEntity::class, NoteEntity::class, BookEntity::class, LessonDayClosureEntity::class,
-    LessCardsDeckEntity::class, LessCardsCardEntity::class, BookTextIndexEntity::class, BookTextPageEntity::class],
-    version = 6, exportSchema = true,
+    LessCardsDeckEntity::class, LessCardsCardEntity::class, BookTextIndexEntity::class, BookTextPageEntity::class,
+    LessonAiSessionEntity::class],
+    version = 7, exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6)
+        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)
     ])
 abstract class LessonDatabase : RoomDatabase() {
     abstract fun dao(): LessonDao

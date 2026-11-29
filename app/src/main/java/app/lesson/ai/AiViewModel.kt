@@ -5,7 +5,9 @@ import android.app.Application
 import android.net.Uri
 import android.os.Process
 import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.room.withTransaction
 import app.lesson.data.LessonDatabase
+import app.lesson.data.LessonAiSessionEntity
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +20,8 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY }
@@ -33,7 +37,10 @@ internal data class AiState(
     val answer: String = "",
     val problem: AiProblem? = null,
     val sources: List<StudySnippet> = emptyList(),
-    val retrievalAttempted: Boolean = false
+    val retrievalAttempted: Boolean = false,
+    val phase: AiSessionPhase = AiSessionPhase.IDLE,
+    val studySession: LessonStudySession? = null,
+    val studyHistory: List<LessonStudySession> = emptyList()
 )
 
 internal class AiViewModel(application: Application) : AndroidViewModel(application) {
@@ -41,20 +48,115 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     private val directory = File(app.noBackupFilesDir, "local-ai").apply { mkdirs() }
     private val model = File(directory, "model.task")
     private val metadata = app.getSharedPreferences("local-ai-metadata", 0)
+    private val database = LessonDatabase.get(app)
     private val worker = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "Lesson-local-AI") }
     private val cancellationWorker = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "Lesson-AI-cancel") }
+    private val sessionSaveWorker = Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, "Lesson-study-save") }
+    private var pendingSessionSave: ScheduledFuture<*>? = null
     @Volatile private var cancelled = AtomicBoolean(false)
     val maximumModelBytes: Long = if (Process.is64Bit()) MAX_MODEL_BYTES else 512L * 1024 * 1024
     @Volatile private var provider: AiProvider? = null
+    private val restoredSessions = runCatching {
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            database.dao().recentAiSessions().mapNotNull { LessonStudySessionCodec.decodeAll(it.payload).singleOrNull() }
+        }
+    }.getOrDefault(emptyList())
     private val mutable = MutableStateFlow(AiState(
         modelName = if (model.isFile) metadata.getString("name", "model.task").orEmpty() else "",
         modelBytes = if (model.isFile) model.length() else 0,
-        digest = if (model.isFile) metadata.getString("sha256", "").orEmpty() else ""
+        digest = if (model.isFile) metadata.getString("sha256", "").orEmpty() else "",
+        studySession = restoredSessions.firstOrNull(),
+        studyHistory = restoredSessions
     ))
     val state: StateFlow<AiState> = mutable
     val memoryBytes: Long = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Application.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }.totalMem
+
+    @Synchronized fun beginStudySession(key: String, subjectId: Long, context: String) {
+        require(key.isNotBlank() && subjectId > 0)
+        val previous = mutable.value.studySession
+        if (previous?.key == key && previous.subjectId == subjectId) return
+        val next = mutable.value.studyHistory.firstOrNull { it.key == key && it.subjectId == subjectId }
+            ?: LessonStudySession(key, subjectId, context.take(500))
+        val history = persistStudySession(next)
+        mutable.update { it.copy(studySession = next, studyHistory = history, answer = "", sources = emptyList(), problem = null, phase = AiSessionPhase.IDLE) }
+    }
+
+    @Synchronized fun clearStudySession() {
+        pendingSessionSave?.cancel(false)
+        val history = mutable.value.studyHistory.filterNot { it.key == mutable.value.studySession?.key }
+        writeStudyHistory(history)
+        mutable.update { it.copy(studySession = null, studyHistory = history, answer = "", sources = emptyList(), problem = null, phase = AiSessionPhase.IDLE) }
+    }
+
+    @Synchronized fun updateStudyDraft(draft: String) {
+        val current = mutable.value.studySession ?: return
+        val next = current.copy(draft = draft.take(4000))
+        mutable.update { it.copy(studySession = next, studyHistory = replaceStudySession(it.studyHistory, next)) }
+        scheduleStudySave(next)
+    }
+
+    @Synchronized private fun updateStudyPartial(question: String, answer: String) {
+        val current = mutable.value.studySession ?: return
+        val next = current.copy(pendingQuestion = question.take(4000), partialAnswer = answer.take(8000))
+        mutable.update { it.copy(studySession = next, studyHistory = replaceStudySession(it.studyHistory, next)) }
+        scheduleStudySave(next)
+    }
+
+    @Synchronized fun flushStudySession(draft: String? = null) {
+        pendingSessionSave?.cancel(false)
+        pendingSessionSave = null
+        val current = mutable.value.studySession ?: return
+        val session = if (draft == null) current else current.copy(draft = draft.take(4000))
+        val history = persistStudySession(session)
+        mutable.update { it.copy(studySession = session, studyHistory = history) }
+    }
+
+    private fun scheduleStudySave(session: LessonStudySession) {
+        pendingSessionSave?.cancel(false)
+        if (!sessionSaveWorker.isShutdown) pendingSessionSave = sessionSaveWorker.schedule({ persistStudySession(session) }, 350, TimeUnit.MILLISECONDS)
+    }
+
+    @Synchronized private fun persistStudySession(session: LessonStudySession): List<LessonStudySession> {
+        val history = replaceStudySession(mutable.value.studyHistory, session).takeLast(8)
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            database.withTransaction {
+                database.dao().upsertAiSession(
+                    LessonAiSessionEntity(
+                        sessionKey = session.key,
+                        subjectId = session.subjectId,
+                        updatedAt = System.currentTimeMillis(),
+                        payload = LessonStudySessionCodec.encode(listOf(session))
+                    )
+                )
+                database.dao().trimAiSessions(history.map { it.key })
+            }
+        }
+        return history
+    }
+
+    private fun replaceStudySession(history: List<LessonStudySession>, session: LessonStudySession) =
+        (history.filterNot { it.key == session.key } + session).takeLast(8)
+
+    private fun writeStudyHistory(history: List<LessonStudySession>) {
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            database.withTransaction {
+                history.takeLast(8).forEach { session ->
+                    database.dao().upsertAiSession(
+                        LessonAiSessionEntity(
+                            sessionKey = session.key,
+                            subjectId = session.subjectId,
+                            updatedAt = System.currentTimeMillis(),
+                            payload = LessonStudySessionCodec.encode(listOf(session))
+                        )
+                    )
+                }
+                if (history.isEmpty()) database.dao().clearAiSessions()
+                else database.dao().trimAiSessions(history.takeLast(8).map { it.key })
+            }
+        }
+    }
 
     @Synchronized fun importModel(uri: Uri) {
         if (mutable.value.busy) return
@@ -125,7 +227,12 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks) }
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING) }
+        mutable.value.studySession?.takeIf { it.subjectId == subjectId }?.let { session ->
+            val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "")
+            val history = persistStudySession(pending)
+            mutable.update { it.copy(studySession = pending, studyHistory = history) }
+        }
         val operationCancellation = AtomicBoolean(false)
         cancelled = operationCancellation
         worker.execute {
@@ -138,21 +245,34 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
                         append("Current lesson context (reference only):\n").append(it).append("\n")
                     }
+                    val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
+                    session?.turns?.takeLast(4)?.forEach { turn ->
+                        append("Previous study exchange:\nStudent: ").append(turn.question.take(1000))
+                            .append("\nTutor: ").append(turn.answer.take(1800)).append("\n")
+                    }
                     append("Student question:\n").append(prompt.trim())
                 }
+                mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
                 MediaPipeProvider(app, model, gpu, operationCancellation).use { engine ->
                     provider = engine
-                    val answer = engine.generate(contextualPrompt, snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial -> mutable.update { it.copy(answer = partial) } }
-                    mutable.update { it.copy(answer = answer) }
+                    val answer = engine.generate(contextualPrompt, snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial ->
+                        mutable.update { it.copy(answer = partial) }
+                        updateStudyPartial(prompt, partial)
+                    }
+                    val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
+                    val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "")
+                    val history = updatedSession?.let(::persistStudySession)
+                    mutable.update { it.copy(answer = answer, studySession = updatedSession ?: it.studySession, studyHistory = history ?: it.studyHistory, phase = AiSessionPhase.COMPLETED) }
                 }
             } catch (_: CancellationException) {
                 // Keep any partial response; the UI explicitly marks a stopped request.
+                mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
             } catch (error: Exception) {
-                if (!operationCancellation.get()) mutable.update { it.copy(problem = if (error.message == "PROMPT_TOO_LONG") AiProblem.PROMPT else AiProblem.INFERENCE) }
+                if (!operationCancellation.get()) mutable.update { it.copy(problem = if (error.message == "PROMPT_TOO_LONG") AiProblem.PROMPT else AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
             } catch (_: LinkageError) {
-                mutable.update { it.copy(problem = AiProblem.INFERENCE) }
+                mutable.update { it.copy(problem = AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
             } catch (_: OutOfMemoryError) {
-                mutable.update { it.copy(problem = AiProblem.MEMORY) }
+                mutable.update { it.copy(problem = AiProblem.MEMORY, phase = AiSessionPhase.FAILED) }
             } finally {
                 provider = null
                 mutable.update { it.copy(busy = false, stopping = false) }
@@ -162,7 +282,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
 
     fun cancel() {
         if (!mutable.value.busy) return
-        mutable.update { it.copy(stopping = true, stopped = !it.importing) }
+        mutable.update { it.copy(stopping = true, stopped = !it.importing, phase = AiSessionPhase.STOPPING) }
         val activeCancellation = cancelled
         val activeProvider = provider
         activeCancellation.set(true)
@@ -204,7 +324,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         worker.execute {
             if (model.delete() || !model.exists()) {
                 metadata.edit().clear().commit()
-                mutable.value = AiState()
+                mutable.value = AiState(studySession = mutable.value.studySession, studyHistory = mutable.value.studyHistory)
             } else mutable.update { it.copy(busy = false, problem = AiProblem.IMPORT) }
         }
     }
@@ -212,8 +332,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     override fun onCleared() {
         cancel()
         // shutdown, not shutdownNow: native resources close after cancellation settles.
+        flushStudySession()
         worker.shutdown()
         cancellationWorker.shutdown()
+        sessionSaveWorker.shutdown()
         super.onCleared()
     }
 

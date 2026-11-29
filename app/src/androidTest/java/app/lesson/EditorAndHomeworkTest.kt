@@ -5,6 +5,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.*
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -181,6 +184,88 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("30 min until the break").assertIsDisplayed()
         compose.onNodeWithText("Study this lesson").performClick()
         assertTrue(opened.get())
+    }
+
+    @Test fun tripleDownSwipeOpensQuickAccessOnlyAfterThreeSeparateSwipesOnCompactScreen() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
+        var opened by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    androidx.compose.foundation.layout.Box(Modifier.width(320.dp).height(740.dp)) {
+                        if (opened) androidx.compose.material3.Text("Quick access open")
+                        else PlannerScreen(
+                            subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                            onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
+                            clock = clock, quickLessonGestureEnabled = true, onStudyLesson = {}, onQuickAccess = { opened = true }
+                        )
+                    }
+                }
+            }
+        }
+        val card = compose.onNodeWithTag("active-lesson-card")
+        card.performScrollTo().assertIsDisplayed()
+        card.performTouchInput { swipeDown() }
+        compose.onNodeWithText("Quick access open").assertDoesNotExist()
+        compose.onNodeWithText("Quick access gesture · 1/3").assertIsDisplayed()
+        card.performTouchInput { swipeDown() }
+        compose.onNodeWithText("Quick access open").assertDoesNotExist()
+        compose.onNodeWithText("Quick access gesture · 2/3").assertIsDisplayed()
+        card.performTouchInput { swipeDown() }
+        compose.onNodeWithText("Quick access open").assertIsDisplayed()
+    }
+
+    @Test fun quickLessonGestureDoesNothingWhenDisabledOrNoLessonIsActive() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
+        var opened by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                        onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
+                        clock = clock, quickLessonGestureEnabled = false, onStudyLesson = {}, onQuickAccess = { opened = true }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("active-lesson-card").performScrollTo().performTouchInput {
+            swipeDown(); swipeDown(); swipeDown()
+        }
+        assertFalse(opened)
+        compose.runOnIdle { clock.value = LocalDateTime.of(2026, 11, 28, 8, 0) }
+        compose.onNodeWithTag("active-lesson-card").assertDoesNotExist()
+        compose.onRoot().performTouchInput { swipeDown(); swipeDown(); swipeDown() }
+        assertFalse(opened)
+    }
+
+    @Test fun tripleDownSwipeOpensQuickAccessOnWideScreen() {
+        val subject = SubjectEntity(1, "Biology")
+        val lesson = LessonEntity(6, 1, 6, 9 * 60, 45)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
+        var opened by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    androidx.compose.foundation.layout.Box(Modifier.width(380.dp).height(820.dp)) {
+                        if (opened) androidx.compose.material3.Text("Quick access open")
+                        else PlannerScreen(
+                            subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                            onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
+                            clock = clock, quickLessonGestureEnabled = true, onStudyLesson = {}, onQuickAccess = { opened = true }
+                        )
+                    }
+                }
+            }
+        }
+        val card = compose.onNodeWithTag("active-lesson-card")
+        card.performScrollTo().assertIsDisplayed()
+        card.performTouchInput { swipeDown(); swipeDown(); swipeDown() }
+        compose.onNodeWithText("Quick access open").assertIsDisplayed()
     }
 
     @Test fun lessonEditorCanReuseAPreviouslySavedPeriod() {
