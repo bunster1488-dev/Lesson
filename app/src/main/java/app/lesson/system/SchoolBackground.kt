@@ -1,0 +1,83 @@
+package app.lesson.system
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.work.*
+import app.lesson.MainActivity
+import app.lesson.R
+import app.lesson.data.LessonDatabase
+import app.lesson.ui.PreferencesStore
+import app.lesson.ui.Words
+import kotlinx.coroutines.flow.first
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZonedDateTime
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/** One opt-in periodic task; timing is intentionally inexact and controlled by Android. */
+object SchoolReminders {
+    private const val WORK_NAME = "lesson-daily-homework"
+    internal const val CHANNEL = "lesson-homework"
+    internal const val NOTIFICATION = 4108
+    internal fun preferences(context:Context) = context.applicationContext.getSharedPreferences("school-automation",Context.MODE_PRIVATE)
+    fun enabled(context:Context)=preferences(context).getBoolean("reminders",false)
+    fun notificationsAllowed(context:Context):Boolean =
+        (Build.VERSION.SDK_INT<33 || ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) &&
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()
+
+    fun setEnabled(context:Context,enabled:Boolean) {
+        preferences(context).edit().putBoolean("reminders",enabled).apply()
+        val manager=WorkManager.getInstance(context)
+        if(enabled) {
+            val now=ZonedDateTime.now()
+            var next=now.withHour(18).withMinute(0).withSecond(0).withNano(0)
+            if(!next.isAfter(now))next=next.plusDays(1)
+            val work=PeriodicWorkRequestBuilder<HomeworkReminderWorker>(24,TimeUnit.HOURS)
+                .setInitialDelay(Duration.between(now,next))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.MINUTES)
+                .build()
+            manager.enqueueUniquePeriodicWork(WORK_NAME,ExistingPeriodicWorkPolicy.UPDATE,work)
+        } else {
+            manager.cancelUniqueWork(WORK_NAME)
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION)
+        }
+    }
+}
+
+class HomeworkReminderWorker(context:Context,parameters:WorkerParameters):CoroutineWorker(context,parameters) {
+    override suspend fun doWork():Result {
+        if(!SchoolReminders.enabled(applicationContext)||!SchoolReminders.notificationsAllowed(applicationContext))return Result.success()
+        return try {
+            val today=LocalDate.now().toEpochDay()
+            val settings=SchoolReminders.preferences(applicationContext)
+            if(settings.getLong("last-notified-day",Long.MIN_VALUE)==today)return Result.success()
+            val count=LessonDatabase.get(applicationContext).dao().dueHomeworkCount(today+1)
+            if(count==0){(applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SchoolReminders.NOTIFICATION);return Result.success()}
+            val prefs=PreferencesStore(applicationContext).flow.first()
+            val w=Words(if(prefs.language=="system")Locale.getDefault().language else prefs.language)
+            val manager=applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(NotificationChannel(SchoolReminders.CHANNEL,w.t("Homework reminders","Напоминания о заданиях","Mementouri pentru teme"),NotificationManager.IMPORTANCE_DEFAULT))
+            val intent=PendingIntent.getActivity(applicationContext,4108,Intent(applicationContext,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val public=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle("Lesson").setContentText(w.t("A school reminder","Учебное напоминание","Un memento școlar")).build()
+            val body=w.t("$count unfinished assignments due by tomorrow.","Невыполненных заданий к завтрашнему дню: $count.","$count teme nefinalizate cu termen până mâine.")
+            val notification=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle(w.t("A clearer tomorrow","План на завтра","Un plan pentru mâine"))
+                .setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(intent).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setOnlyAlertOnce(true).build()
+            if(SchoolReminders.enabled(applicationContext)&&SchoolReminders.notificationsAllowed(applicationContext)) {
+                manager.notify(SchoolReminders.NOTIFICATION,notification)
+                settings.edit().putLong("last-notified-day",today).apply()
+            }
+            Result.success()
+        } catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+        catch(_:Exception){if(runAttemptCount<3)Result.retry() else Result.failure()}
+    }
+}

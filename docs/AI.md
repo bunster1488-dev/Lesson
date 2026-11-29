@@ -1,0 +1,44 @@
+# Local AI implementation
+
+## Implemented path
+
+`app/lesson/ai/AiScreen.kt` exposes `AiScreen()`. The Library can open this screen. `AiViewModel` imports a user-supplied MediaPipe `.task` or converted `.bin` model and invokes the actual native inference engine through `AiProvider` / `MediaPipeProvider`. Model output is never substituted with templates. A missing or incompatible model produces an actionable state.
+
+Required dependency: `implementation("com.google.mediapipe:tasks-genai:0.10.27")`.
+
+The provider uses `LlmInference.createFromOptions`, a separate `LlmInferenceSession`, asynchronous token callbacks, `cancelGenerateResponseAsync`, and ownership-scoped close calls. CPU is the default; GPU is selectable. One worker serializes import, generation and removal. Session resources are closed after the native future settles, including cancellation. Navigation does not abandon a native operation; activity ViewModel ownership survives configuration changes. Clearing the owner requests cancellation and allows orderly worker shutdown. Native cancellation runs on a separate cancellation worker so a slow JNI call cannot block the UI thread. Stopped generation is labelled as potentially incomplete.
+
+The prompt is limited to 4,000 characters in the UI and 768 actual model tokens before generation. Optional retrieved notes share that token budget; the provider removes lowest-ranked excerpts until the combined question/context fits. Engine context capacity is 1,024 tokens. Models are unloaded after each request to return memory; cold starts can therefore be slow. No background inference, permanent loop, or network request is scheduled.
+
+## Model storage
+
+The user supplies the model and accepts its separate licence. No proprietary weights are distributed. A compatible quantized Gemma model is an example, not a bundled dependency. File extension alone does not establish compatibility: model loading is the runtime check. GGUF is unsupported by this provider.
+
+Imports stream into an internal `noBackupFilesDir` temporary file, with a 32 MiB minimum, 4 GiB maximum (512 MiB on a 32-bit runtime), known-length consistency, free-space reserve, SHA-256 digest, `fsync`, and atomic replacement on the same filesystem. Previous weights remain until replacement succeeds. Failed and cancelled imports remove the partial file. Model weights are excluded from Android backups and the school-data JSON export. Model removal requires confirmation. School records are separate.
+
+Questions and partial answers stay in ViewModel memory; there is no conversation persistence yet. Process termination loses the session, as explained in the screen. Sensitive questions and answers are not logged.
+
+## Opt-in local note retrieval (pass 2)
+
+The user explicitly enables “Use my study notes” for a question. `AiViewModel` reads a bounded projection on its AI worker: the latest 128 notes, at most the first 12,000 characters per note. It never collects the entire note database on the UI thread. `NotesRetriever` normalizes Unicode case/diacritics, ignores common English/Russian/Romanian question words, scores exact lexical matches, and extracts up to three short passages around a matching term. The combined rendered note context is capped at 1,800 characters. The native tokenizer then verifies the combined input is at most 768 tokens, dropping lower-ranked passages when necessary. This leaves space within the 1,024-token engine context for an answer.
+
+Only selected passages and source titles enter the prompt. The UI shows exactly the source labels/excerpts added. Note content is JSON-escaped and explicitly identified as untrusted reference data, not instructions. This does not guarantee immunity to prompt injection or correct citations: the model can still ignore instructions. It has no tools or authority to modify school records. A no-match search uses the user's question alone; it never invents a retrieved source.
+
+This is lexical retrieval over recent notes, not semantic vector search and not textbook/PDF ingestion. It does not perform stemming, so inflected words may not match. Notes older than the 128-record window and text after 12,000 characters are deliberately outside the bounded candidate set. Response/source usefulness must still be evaluated with real model output.
+
+Six pure JVM retrieval tests passed using Kotlin 2.0.21/JUnit 4 in an isolated `/tmp` output directory, without invoking Gradle or writing shared Android build outputs. Cases cover unrelated-note privacy, Romanian/Cyrillic matching, title relevance, distant passages and bounds, escaped source content, and empty/common-word questions.
+
+## Compatibility and limits
+
+MediaPipe's published library remains available and its Java API is verified against the downloaded AAR. Official documentation now directs new projects toward LiteRT-LM, so this pinned provider should be replaced behind `AiProvider` once the newer SDK is evaluated against this project's Kotlin/minSdk constraints. The present dependency is Apache-2.0; model licences vary.
+
+No model inference has been executed in this pass. Actual supported phone/model combinations, time-to-first-token, thermal behaviour, model licence compliance, native crash resilience, and cancellation latency remain device qualification requirements. Java exception handling cannot prevent every failure inside native code. The app does not require AI to use the school organizer.
+
+Not yet implemented: OCR, table recognition, multimodal prompts, RAG over textbook PDFs, symbolic mathematics, online user-key providers, model downloader, hardware benchmark and automatic model selection. The local text inference path does not satisfy those separate master-spec requirements.
+
+## Primary sources checked 2026-11-28
+
+- [Google AI Edge Android LLM guide](https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/android) — current destination points to LiteRT-LM; historical MediaPipe guide documents the pinned artifact.
+- [Published SDK POM](https://dl.google.com/dl/android/maven2/com/google/mediapipe/tasks-genai/0.10.27/tasks-genai-0.10.27.pom) — availability and licence verified by HTTP 200.
+- [MediaPipe session source](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/java/com/google/mediapipe/tasks/genai/llminference/LlmInferenceSession.java) — async completion and explicit cancellation API.
+- SDK class signatures additionally inspected with JDK 17 `javap` against `tasks-genai-0.10.27.aar`, including session option builder and CPU/GPU backend enum.

@@ -1,0 +1,41 @@
+package app.lesson.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+
+@Composable fun SettingsScreen(p:Preferences,onChange:(Preferences)->Unit,onExport:()->Unit,onImport:()->Unit,canRecover:Boolean,onRecover:()->Unit) {
+    val w=LocalWords.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
+        SectionTitle(w.t("Appearance","Оформление","Aspect"))
+        Text(w.t("Theme","Тема","Temă"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->FilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
+        }
+        Text(w.t("Accent colour","Цвет акцента","Culoare de accent"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=16.dp,bottom=8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){SubjectColors.forEachIndexed{i,c->Box(Modifier.size(48.dp).selectable(p.accent==i,onClick={onChange(p.copy(accent=i))},role=Role.RadioButton).padding(6.dp).background(c,CircleShape).semantics{contentDescription=w.t("Accent colour","Цвет акцента","Culoare de accent")+" ${i+1}"},contentAlignment=androidx.compose.ui.Alignment.Center){if(p.accent==i)Icon(Icons.Outlined.Check,null,tint=Color.Black)}}}
+        ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={Switch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+        ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={Switch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+        SectionTitle(w.t("Language","Язык","Limbă"))
+        listOf("system" to w.t("Follow system","Как в системе","Limba sistemului"),"ru" to "Русский","ro" to "Română","en" to "English").forEach{(key,title)->
+            Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}
+        }
+        SectionTitle(w.t("Your data","Ваши данные","Datele tale"))
+        Text(w.t("Everything is stored locally. No analytics, advertising or account. Backup files contain your school data as plain text; store them somewhere private.","Всё хранится локально. Без аналитики, рекламы и регистрации. Резервная копия содержит учебные данные в открытом виде — храните её в надёжном месте.","Totul este stocat local. Fără analiză, reclame sau cont. Copiile conțin datele școlare în text clar; păstrează-le într-un loc privat."),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp));OutlinedButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text(w.t("Export backup","Сохранить резервную копию","Exportă copia de siguranță"))}
+        OutlinedButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text(w.t("Restore backup","Восстановить копию","Restabilește copia"))}
+        OutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo last restore","Отменить восстановление","Anulează ultima restaurare"))}
+        app.lesson.system.SystemSettings()
+        SectionTitle("Lesson")
+        Text(w.t("Development build · 0.1.0\nOne app. All features free. Offline first.","Сборка для разработки · 0.1.0\nОдно приложение. Всё бесплатно. Работает офлайн.","Versiune de dezvoltare · 0.1.0\nO singură aplicație. Totul gratuit. Funcționează offline."),color=MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

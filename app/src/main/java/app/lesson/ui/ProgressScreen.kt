@@ -1,0 +1,143 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package app.lesson.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.lesson.data.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+@Composable fun ProgressScreen(subjects:List<SubjectEntity>,grades:List<GradeEntity>,onAdd:(String)->Unit,onEdit:(EditRequest)->Unit,onDelete:(Any)->Unit) {
+    val w = LocalWords.current
+    var selected by rememberSaveable { mutableLongStateOf(0) }
+    var startDate by rememberSaveable { mutableStateOf<Long?>(null) }
+    var endDate by rememberSaveable { mutableStateOf<Long?>(null) }
+    var choosingDates by rememberSaveable { mutableStateOf(false) }
+    val filteredByDate = remember(grades, startDate, endDate) {
+        val first = startDate
+        val last = endDate
+        if (first == null || last == null) grades
+        else grades.filter { it.dateEpochDay in first..last }
+    }
+    val gradesBySubject = remember(filteredByDate) { filteredByDate.groupBy { it.subjectId } }
+    val subjectsById=remember(subjects){subjects.associateBy{it.id}}
+    val subjectMeans=remember(gradesBySubject){gradesBySubject.mapValues{(_,values)->stableGradePercentage(values)}}
+    val overallMean = remember(filteredByDate) { stableGradePercentage(filteredByDate) }
+    val filtered = if (selected == 0L) filteredByDate else gradesBySubject[selected].orEmpty()
+    val plainMean = remember(filtered) {
+        if (filtered.isEmpty()) null else filtered.sumOf { it.value / it.maxValue } / filtered.size * 100
+    }
+    val mean=if(selected==0L)overallMean else subjectMeans[selected]
+    val visibleSubjects=remember(subjects,selected){if(selected==0L)subjects else subjects.filter{it.id==selected}}
+    val dateFormatter=remember(w.language){DateTimeFormatter.ofPattern("d MMM yyyy",w.locale)}
+    val filterLabel = w.t("Date range", "Период", "Perioadă")
+    if (choosingDates) {
+        val picker = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = startDate?.times(MILLIS_PER_DAY),
+            initialSelectedEndDateMillis = endDate?.times(MILLIS_PER_DAY)
+        )
+        DatePickerDialog(
+            onDismissRequest = { choosingDates = false },
+            confirmButton = {
+                TextButton(
+                    enabled = picker.selectedEndDateMillis != null,
+                    onClick = {
+                        startDate = picker.selectedStartDateMillis?.let { Math.floorDiv(it, MILLIS_PER_DAY) }
+                        endDate = picker.selectedEndDateMillis?.let { Math.floorDiv(it, MILLIS_PER_DAY) }
+                        choosingDates = false
+                    }
+                ) { Text(w.t("Apply", "Применить", "Aplică")) }
+            },
+            dismissButton = { TextButton(onClick = { choosingDates = false }) { Text(w.cancel) } }
+        ) {
+            DateRangePicker(state = picker, modifier = Modifier.heightIn(max = 460.dp))
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val first = startDate
+                val last = endDate
+                val periodLabel = if (first == null || last == null) filterLabel else {
+                    "${LocalDate.ofEpochDay(first).format(dateFormatter)} – ${LocalDate.ofEpochDay(last).format(dateFormatter)}"
+                }
+                TextButton(onClick = { choosingDates = true }, modifier = Modifier.weight(1f)) {
+                    Text(periodLabel)
+                }
+                if (first != null && last != null) {
+                    TextButton(onClick = { startDate = null; endDate = null }) {
+                        Text(w.t("Clear dates", "Сбросить даты", "Șterge perioada"))
+                    }
+                }
+            }
+            if(grades.isEmpty())EmptyPanel(w.t("See the bigger picture","Видеть общую картину","Vezi imaginea de ansamblu"),w.t("Track real results across your subjects. Each grade can use its own scale and weight.","Следите за результатами по предметам. У каждой оценки — своя шкала и вес.","Urmărește rezultatele la fiecare disciplină. Fiecare notă poate avea propria scară și pondere."),w.t("Add a grade","Добавить оценку","Adaugă o notă"),{onAdd("grade")})
+            else {
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(28.dp)).padding(24.dp)) {
+                    Text(w.t("Weighted average","Средневзвешенный результат","Media ponderată"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment=Alignment.Bottom){Text(mean?.let{number(it)}?:"—",style=MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "'tnum'"),fontSize=56.sp,fontWeight=FontWeight.Light,letterSpacing=(-2).sp);Text("%",fontSize=24.sp,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(bottom=10.dp,start=4.dp))}
+                    plainMean?.let { average ->
+                        Text(
+                            w.t("Simple average", "Средний балл", "Media simplă") + " · ${number(average)}%",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Text("${filtered.size} · "+w.t("recorded grades · normalised to 100%","оценок · приведены к 100%","note înregistrate · normalizate la 100%"),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            SectionTitle(w.t("By subject","По предметам","Pe discipline"),w.add,{onAdd("grade")})
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected==0L,{selected=0},label={Text(w.t("All","Все","Toate"))})
+                subjects.forEach{s->FilterChip(selected==s.id,{selected=s.id},label={Text(s.name)})}
+            }
+        }
+        items(visibleSubjects,key={"subject-${it.id}"}){subject->
+            val result=subjectMeans[subject.id]?.div(100.0)
+            Column(Modifier.fillMaxWidth().padding(vertical=16.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(8.dp).background(Color(subject.color),CircleShape));Spacer(Modifier.width(12.dp));Text(subject.name,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(result?.let{number(it*100)+"%"}?:"—",fontSize=20.sp,color=MaterialTheme.colorScheme.primary)}
+                if(result!=null){Spacer(Modifier.height(12.dp));LinearProgressIndicator(progress={result.toFloat()},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.surfaceVariant)}
+            }
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        }
+        item{SectionTitle(w.t("Grade journal","Журнал оценок","Catalog de note"));if(filtered.isEmpty()&&grades.isNotEmpty())Text(w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        items(filtered,key={"grade-${it.id}"}){grade->
+            val dateLabel=remember(grade.dateEpochDay,dateFormatter){LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter)}
+            Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f).clickable{onEdit(EditRequest("grade",grade))}.padding(vertical=8.dp)) {
+                    Text(subjectsById[grade.subjectId]?.name?:"",fontWeight=FontWeight.Medium)
+                    Text(listOf(grade.label,dateLabel,"×${number(grade.weight)}").filter{it.isNotBlank()}.joinToString(" · "),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("${number(grade.value)}/${number(grade.maxValue)}",fontSize=19.sp,fontWeight=FontWeight.Medium)
+                ItemMenu({onEdit(EditRequest("grade",grade))},{onDelete(grade)})
+            }
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+private const val MILLIS_PER_DAY = 86_400_000L
+
+/** Normalising weights first avoids losing valid subnormal weights to multiplication underflow. */
+private fun stableGradePercentage(grades:List<GradeEntity>):Double? {
+    if(grades.isEmpty())return null
+    val largest=grades.maxOf{it.weight}
+    var total=0.0
+    var weighted=0.0
+    for(grade in grades){val relative=grade.weight/largest;total+=relative;weighted+=(grade.value/grade.maxValue)*relative}
+    return (weighted/total*100.0).coerceIn(0.0,100.0)
+}

@@ -1,0 +1,38 @@
+package app.lesson.data
+
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LessonTimetableTest {
+    @Test fun fixedAnchorDefinesMondayToSundayWeeksOnBothSides() {
+        assertEquals(LessonRecurrence.WEEK_B, LessonTimetable.alternatingWeek(LocalDate.of(2026, 1, 4)))
+        assertEquals(LessonRecurrence.WEEK_A, LessonTimetable.alternatingWeek(LocalDate.of(2026, 1, 5)))
+        assertEquals(LessonRecurrence.WEEK_A, LessonTimetable.alternatingWeek(LocalDate.of(2026, 1, 11)))
+        assertEquals(LessonRecurrence.WEEK_B, LessonTimetable.alternatingWeek(LocalDate.of(2026, 1, 12)))
+    }
+
+    @Test fun alternatingWeeksContinueAfterAnIsoWeek53() {
+        val monday = LocalDate.of(2020, 12, 28)
+        val weekly = LessonEntity(id = 1, subjectId = 1, dayOfWeek = 1, startMinute = 540)
+        val weekA = weekly.copy(id = 2, startMinute = 480, recurrence = LessonRecurrence.WEEK_A)
+        val weekB = weekA.copy(id = 3, recurrence = LessonRecurrence.WEEK_B)
+        val lessons = listOf(weekly, weekA, weekB)
+        assertEquals(listOf(weekA, weekly), LessonTimetable.lessonsOn(lessons, monday))
+        assertEquals(listOf(weekB, weekly), LessonTimetable.lessonsOn(lessons, monday.plusWeeks(1)))
+        assertEquals(listOf(weekA, weekly), LessonTimetable.lessonsOn(lessons, monday.plusWeeks(2)))
+        assertEquals(emptyList<LessonEntity>(), LessonTimetable.lessonsOn(lessons, monday.plusDays(1)))
+    }
+
+    @Test fun currentOrNextUsesOnlyTheResolvedDayAndAnExclusiveEnd() {
+        val date = LocalDate.of(2026, 1, 5)
+        val current = LessonEntity(id = 1, subjectId = 1, dayOfWeek = 1, startMinute = 480)
+        val excludedNext = current.copy(id = 2, startMinute = 525, recurrence = LessonRecurrence.WEEK_B)
+        val next = current.copy(id = 3, startMinute = 540, recurrence = LessonRecurrence.WEEK_A)
+        val lessons = LessonTimetable.lessonsOn(listOf(next, excludedNext, current), date)
+        assertEquals(current, LessonTimetable.currentOrNext(lessons, 480))
+        assertEquals(next, LessonTimetable.currentOrNext(lessons, 525))
+        assertNull(LessonTimetable.currentOrNext(lessons, 585))
+    }
+}

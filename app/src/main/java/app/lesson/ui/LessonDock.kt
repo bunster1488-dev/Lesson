@@ -1,0 +1,299 @@
+package app.lesson.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Lesson's two physically separate controls: a circular menu LEFT and a three-tab pill RIGHT.
+ * Tabs retain native select semantics. A horizontal drag claims the pointer only after slop,
+ * cancels a child's click, follows the finger and resolves one destination at release.
+ */
+@Composable
+fun LessonDock(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onMenu: () -> Unit,
+    reducedMotion: Boolean,
+) {
+    val w = LocalWords.current
+    val labels = listOf(w.today, w.planner, w.progress)
+    val direction = LocalLayoutDirection.current
+    val rtl = direction == LayoutDirection.Rtl
+    fun physical(logical: Int) = if (rtl) 2 - logical else logical
+    val initial = physical(selected.coerceIn(0, 2)).toFloat()
+    val position = remember { Animatable(initial) }
+    val scope = rememberCoroutineScope()
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestSelected by rememberUpdatedState(selected)
+    var dragging by remember { mutableStateOf(false) }
+    var fingerPosition by remember { mutableFloatStateOf(initial) }
+    var skipSelectionAnimation by remember { mutableStateOf<Int?>(null) }
+    var pillWidth by remember { mutableIntStateOf(1) }
+    val sources = remember { List(3) { MutableInteractionSource() } }
+    val menuSource = remember { MutableInteractionSource() }
+    val pressed = sources.map { it.collectIsPressedAsState().value }.any { it } || dragging
+    val pressure = animateFloatAsState(
+        if (pressed && !reducedMotion) 1f else 0f,
+        if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 620f),
+        label = "dock-lens-pressure",
+    )
+    val visibility = animateFloatAsState(
+        if (selected in 0..2 || dragging) 1f else 0f,
+        if (reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = 700f),
+        label = "dock-lens-visibility",
+    )
+    LaunchedEffect(reducedMotion, rtl) {
+        if (reducedMotion) {
+            dragging = false
+            position.snapTo(physical(selected.coerceIn(0, 2)).toFloat())
+        }
+    }
+    LaunchedEffect(selected, rtl, reducedMotion) {
+        if (skipSelectionAnimation == selected) {
+            skipSelectionAnimation = null
+        } else if (!dragging && selected in 0..2) {
+            val target = physical(selected).toFloat()
+            if (reducedMotion) position.snapTo(target)
+            else position.animateTo(target, spring(dampingRatio = 0.72f, stiffness = 430f))
+        }
+    }
+    val scheme = MaterialTheme.colorScheme
+    val panel = scheme.surface
+    val ink = scheme.onSurface
+    val secondaryInk = scheme.onSurfaceVariant
+    val edge = scheme.outlineVariant
+    val lensFill = if (scheme.background == Color.Black) Color(0xFF35363A) else Color(0xFFE2E4E0)
+    val pillShape = RoundedCornerShape(38.dp)
+
+    // Menu position is intentionally physical LEFT; tab order still follows the system RTL order.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(62.dp)
+                    .lessonElastic(menuSource, reducedMotion)
+                    .clip(CircleShape)
+                    .background(panel)
+                    .dockEdge(ink, edge, 40f)
+                    .selectable(
+                        selected = selected == -1,
+                        interactionSource = menuSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onMenu,
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = w.t("Lesson menu", "Меню Lesson", "Meniu Lesson")
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides ink) {
+                    LessonMenuIcon(selected == -1, reducedMotion, Modifier.size(25.dp))
+                }
+            }
+            Box(
+                Modifier.weight(1f)
+                    .heightIn(min = 62.dp)
+                    .onSizeChanged { pillWidth = it.width }
+                    .clip(pillShape)
+                    .background(panel)
+                    .dockEdge(ink, edge, 38f)
+                    .selectableGroup()
+                    .pointerInput(reducedMotion, rtl) {
+                        if (reducedMotion) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val tracker = VelocityTracker()
+                            tracker.addPosition(down.uptimeMillis, down.position)
+                            val cell = pillWidth.toFloat().coerceAtLeast(1f) / 3f
+                            fun coordinate(x: Float): Float {
+                                val raw = x / cell - 0.5f
+                                // Edge resistance is bounded, so the lens never leaves the pill.
+                                return when {
+                                    raw < 0f -> (raw * 0.16f).coerceAtLeast(-0.13f)
+                                    raw > 2f -> 2f + ((raw - 2f) * 0.16f).coerceAtMost(0.13f)
+                                    else -> raw
+                                }
+                            }
+                            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                                change.consume()
+                            }
+                            if (start != null) {
+                                scope.launch { position.stop() }
+                                dragging = true
+                                fingerPosition = coordinate(start.position.x)
+                                tracker.addPosition(start.uptimeMillis, start.position)
+                                val released = horizontalDrag(start.id) { change ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    fingerPosition = coordinate(change.position.x)
+                                }
+                                val velocity = (tracker.calculateVelocity().x / cell).coerceIn(-12f, 12f)
+                                val resting = if (released) (fingerPosition + velocity * 0.075f).roundToInt().coerceIn(0, 2)
+                                    else physical(latestSelected.coerceIn(0, 2))
+                                val logical = if (rtl) 2 - resting else resting
+                                val from = fingerPosition
+                                if (released) {
+                                    skipSelectionAnimation = if (logical != latestSelected) logical else null
+                                    latestSelect(logical)
+                                }
+                                // The drag value becomes the initial spring displacement; release
+                                // velocity controls settling and deformation instead of a fixed tween.
+                                scope.launch {
+                                    position.snapTo(from)
+                                    dragging = false
+                                    position.animateTo(
+                                        resting.toFloat(),
+                                        spring(dampingRatio = 0.72f, stiffness = 430f),
+                                        initialVelocity = if (released) velocity else 0f,
+                                    )
+                                }
+                            }
+                        }
+                    },
+            ) {
+                val lensPath = remember { Path() }
+                Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
+                    val p = pressure.value.coerceIn(-0.15f, 1.1f)
+                    val index = if (dragging) fingerPosition else position.value
+                    val speed = if (dragging) 0f else position.velocity
+                    val stretch = if (reducedMotion) 0f else (abs(speed) * 0.012f).coerceAtMost(0.18f)
+                    val cell = size.width / 3f
+                    val width = cell - 8.dp.toPx()
+                    val height = size.height - 10.dp.toPx()
+                    val lensWidth = width * (1f + stretch + 0.035f * p)
+                    val lensHeight = height * (1f - stretch * 0.19f - p * 0.035f)
+                    val center = Offset((index + 0.5f) * cell, size.height / 2f)
+                    val left = (center.x - lensWidth / 2f).coerceIn(3.dp.toPx(), (size.width - lensWidth - 3.dp.toPx()).coerceAtLeast(3.dp.toPx()))
+                    val top = center.y - lensHeight / 2f
+                    val radius = lensHeight / 2f
+                    val alpha = visibility.value
+                    drawRoundRect(lensFill, Offset(left, top), Size(lensWidth, lensHeight), CornerRadius(radius), alpha = alpha)
+                    // A local specular rim and inner reflection. This is opaque optical shading,
+                    // not a claim of backdrop blur; content contrast does not depend on the effect.
+                    val reflection = Brush.linearGradient(
+                        listOf(ink.copy(alpha = 0.22f * alpha), ink.copy(alpha = 0.035f * alpha), Color.Transparent),
+                        start = Offset(left, top), end = Offset(left + lensWidth, top + lensHeight),
+                    )
+                    drawRoundRect(reflection, Offset(left + 0.5.dp.toPx(), top + 0.5.dp.toPx()), Size(lensWidth - 1.dp.toPx(), lensHeight - 1.dp.toPx()), CornerRadius(radius), style = Stroke(0.8.dp.toPx()))
+                    lensPath.reset()
+                    lensPath.moveTo(left + radius, top + 2.dp.toPx())
+                    lensPath.cubicTo(left + lensWidth * .4f, top + 1.dp.toPx(), left + lensWidth * .66f, top + 2.dp.toPx(), left + lensWidth - radius * .5f, top + radius * .16f)
+                    drawPath(lensPath, ink.copy(alpha = 0.055f * alpha), style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        labels.forEachIndexed { index, label ->
+                            val active = selected == index
+                            Column(
+                                Modifier.weight(1f).heightIn(min = 54.dp)
+                                    .selectable(
+                                        selected = active,
+                                        interactionSource = sources[index],
+                                        indication = null,
+                                        role = Role.Tab,
+                                        onClick = { latestSelect(index) },
+                                    )
+                                    .semantics(mergeDescendants = true) { contentDescription = label }
+                                    .padding(horizontal = 3.dp, vertical = 7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides if (active) ink else secondaryInk) {
+                                    LessonNavIcon(index, active, reducedMotion, Modifier.size(23.dp))
+                                }
+                                Text(label, color = if (active) ink else secondaryInk, fontSize = 10.sp,
+                                    lineHeight = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clearAndSetSemantics { })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Cached outer rim: no shader allocation or backdrop processing on animation frames. */
+private fun Modifier.dockEdge(highlight: Color, edge: Color, radiusDp: Float) = drawWithCache {
+    val reflection = Brush.linearGradient(
+        listOf(highlight.copy(alpha = 0.13f), edge.copy(alpha = 0.16f), Color.Transparent),
+        Offset.Zero, Offset(size.width * .7f, size.height),
+    )
+    val stroke = Stroke(0.8.dp.toPx())
+    val radius = CornerRadius(radiusDp.dp.toPx())
+    onDrawWithContent {
+        drawContent()
+        drawRoundRect(reflection, cornerRadius = radius, style = stroke)
+    }
+}
+
+@Composable
+private fun LessonMenuIcon(open: Boolean, reducedMotion: Boolean, modifier: Modifier) {
+    val progress = animateFloatAsState(if (open) 1f else 0f,
+        if (reducedMotion) snap() else spring(dampingRatio = .7f, stiffness = 500f), label = "menu-vector")
+    val ink = LocalContentColor.current
+    Canvas(modifier.clearAndSetSemantics { }) {
+        val p = progress.value.coerceIn(-.05f, 1.05f)
+        val u = size.minDimension / 24f
+        val left = (5f + p * 1.5f) * u
+        val right = (19f - p * 1.5f) * u
+        // Each stroke bends inward to become the open-menu grid, without rotating the glyph.
+        drawLine(ink, Offset(left, (6f + p) * u), Offset(right, (6f + p) * u), 1.7f * u, StrokeCap.Round)
+        drawLine(ink, Offset(5f * u, 12f * u), Offset((15f + p * 4f) * u, 12f * u), 1.7f * u, StrokeCap.Round)
+        drawLine(ink, Offset(left, (18f - p) * u), Offset(right, (18f - p) * u), 1.7f * u, StrokeCap.Round)
+    }
+}

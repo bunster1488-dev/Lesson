@@ -1,0 +1,19 @@
+.gradle/
+**/build/
+local.properties
+*.keystore
+*.jks
+keystore.properties
+.idea/
+.externalNativeBuild/
+captures/
+.kotlin/
+artifacts/
+
+.gradle-lesson/
+artifacts/verification/*.log
+
+# Local development state and host measurements
+.ai-memory/
+LIVE_STATUS.md
+NEXT_SESSION.md

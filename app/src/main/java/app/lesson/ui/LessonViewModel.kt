@@ -1,0 +1,60 @@
+package app.lesson.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
+import app.lesson.data.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+
+class UndoAction(val id:Long,val restore:suspend()->Unit)
+class LessonViewModel(application:Application):AndroidViewModel(application) {
+    val database = LessonDatabase.get(application)
+    val dao = database.dao()
+    val repository = LessonRepository(database,application.noBackupFilesDir)
+    val errors=MutableSharedFlow<Unit>(extraBufferCapacity=4)
+    private val prefs = PreferencesStore(application)
+    private fun <T> safe(flow:Flow<T>)=flow.catch{error->if(error is CancellationException)throw error;errors.tryEmit(Unit)}
+    val preferences = safe(prefs.flow).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Preferences())
+    val subjects = safe(dao.observeSubjects()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val lessons = safe(dao.observeLessons()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val homework = safe(dao.observeHomework()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val grades = safe(dao.observeGrades()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val notes = safe(dao.observeNotes()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val books = safe(dao.observeBooks()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val calculatorHistory = safe(prefs.calculatorHistory)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun saveCalculation(entry: String) {
+        viewModelScope.launch {
+            try {
+                prefs.saveCalculation(entry)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errors.emit(Unit)
+            }
+        }
+    }
+
+    val undo=MutableStateFlow<UndoAction?>(null)
+    fun preferences(p:Preferences) = viewModelScope.launch {try{prefs.save(p)}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
+    fun remove(entity:Any)=viewModelScope.launch {
+        try {
+            val linked=if(entity is SubjectEntity)database.withTransaction {
+                Triple(dao.allLessons().filter{it.subjectId==entity.id},dao.allHomework().filter{it.subjectId==entity.id},dao.allGrades().filter{it.subjectId==entity.id}).also{dao.deleteSubject(entity)}
+            }else null
+            when(entity){is LessonEntity->dao.deleteLesson(entity);is HomeworkEntity->dao.deleteHomework(entity);is GradeEntity->dao.deleteGrade(entity);is NoteEntity->dao.deleteNote(entity);is BookEntity->dao.deleteBook(entity)}
+            undo.value=UndoAction(System.nanoTime()){
+                when(entity){
+                    is SubjectEntity->database.withTransaction{dao.upsertSubject(entity);linked?.first?.forEach{dao.upsertLesson(it)};linked?.second?.forEach{dao.upsertHomework(it)};linked?.third?.forEach{dao.upsertGrade(it)}}
+                    is LessonEntity->dao.upsertLesson(entity);is HomeworkEntity->dao.upsertHomework(entity);is GradeEntity->dao.upsertGrade(entity);is NoteEntity->dao.upsertNote(entity);is BookEntity->dao.upsertBook(entity)
+                }
+            }
+        }catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}
+    }
+    fun dismissUndo(action:UndoAction){if(undo.value?.id==action.id)undo.value=null}
+    fun restore(action:UndoAction)=viewModelScope.launch {try{action.restore();dismissUndo(action)}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
+}

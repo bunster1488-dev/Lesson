@@ -1,0 +1,175 @@
+package app.lesson.data
+
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.math.BigDecimal
+import java.io.File
+import java.io.ByteArrayOutputStream
+import android.util.AtomicFile
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Backups are versioned, bounded and parsed completely before any live data is changed. */
+class LessonRepository(private val db:LessonDatabase, private val recoveryDirectory:File?=null) {
+    private val restoreMutex = Mutex()
+    private val recoveryFile get() = recoveryDirectory?.let{File(it,"lesson-before-restore.json")}
+    fun hasRecoverySnapshot():Boolean = recoveryFile?.let { it.isFile || File(it.path + ".bak").isFile } == true
+    private val dao = db.dao()
+    suspend fun exportJson():String=withContext(Dispatchers.IO) { db.withTransaction { encodeSnapshot() } }
+    // Caller holds a Room transaction; avoid changing dispatchers/nesting export transactions here.
+    private suspend fun encodeSnapshot(): String {
+        val lessons = dao.allLessons()
+        val version = if (lessons.any { it.recurrence != LessonRecurrence.WEEKLY || it.teacher != null }) BACKUP_VERSION else 1
+        val snapshot = JSONObject().put("format", "lesson-backup").put("version", version).put("createdAt", System.currentTimeMillis())
+            .put("subjects",array(dao.allSubjects()){s->JSONObject().put("id",s.id).put("name",s.name).put("color",s.color)})
+            .put("lessons", array(lessons) { lesson ->
+                JSONObject()
+                    .put("id", lesson.id).put("subjectId", lesson.subjectId)
+                    .put("day", lesson.dayOfWeek).put("start", lesson.startMinute)
+                    .put("duration", lesson.durationMinutes).put("room", lesson.room)
+                    .apply {
+                        if (lesson.recurrence != LessonRecurrence.WEEKLY) put("recurrence", lesson.recurrence.name)
+                        lesson.teacher?.let { put("teacher", it) }
+                    }
+            })
+            .put("homework",array(dao.allHomework()){s->JSONObject().put("id",s.id).put("subjectId",s.subjectId).put("text",s.text).put("due",s.dueEpochDay).put("completed",s.completed)})
+            .put("grades",array(dao.allGrades()){s->JSONObject().put("id",s.id).put("subjectId",s.subjectId).put("value",s.value).put("max",s.maxValue).put("weight",s.weight).put("date",s.dateEpochDay).put("label",s.label)})
+            .put("notes",array(dao.allNotes()){s->JSONObject().put("id",s.id).put("title",s.title).put("text",s.text).put("updatedAt",s.updatedAt)})
+            .put("books",array(dao.allBooks()){s->JSONObject().put("id",s.id).put("title",s.title).put("uri",s.uri).put("mimeType",s.mimeType)})
+        val encoded = snapshot.toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES) { "Backup exceeds 10 MiB" }
+        return encoded
+    }
+    suspend fun importJson(text:String)=withContext(Dispatchers.IO) {
+        restoreMutex.withLock { replaceWithSnapshot(parseBackup(text)) }
+    }
+    suspend fun restorePrevious()=withContext(Dispatchers.IO) {
+        restoreMutex.withLock {
+            val source=recoveryFile?:error("No recovery directory")
+            val previous=readRecoverySnapshot(source)
+            replaceWithSnapshot(parseBackup(previous.toString(Charsets.UTF_8)))
+        }
+    }
+    private suspend fun replaceWithSnapshot(parsed:BackupData) {
+        db.withTransaction {
+            recoveryFile?.let{file->
+                val snapshot=encodeSnapshot().toByteArray(Charsets.UTF_8)
+                val directory=file.parentFile ?: error("No recovery directory")
+                check(directory.isDirectory || directory.mkdirs()) { "Cannot create recovery directory" }
+                val atomic=AtomicFile(file)
+                val output=atomic.startWrite()
+                try {
+                    output.write(snapshot)
+                    // AtomicFile.finishWrite can log fsync/rename errors without throwing.
+                    output.fd.sync()
+                } catch(error:Throwable) {
+                    runCatching { atomic.failWrite(output) }
+                    throw error
+                }
+                atomic.finishWrite(output)
+                check(readRecoverySnapshot(file).contentEquals(snapshot)) { "Recovery snapshot was not committed" }
+            }
+            dao.clearLessons();dao.clearHomework();dao.clearGrades();dao.clearSubjects();dao.clearNotes();dao.clearBooks()
+            parsed.subjects.forEach{dao.upsertSubject(it)};parsed.lessons.forEach{dao.upsertLesson(it)}
+            parsed.homework.forEach{dao.upsertHomework(it)};parsed.grades.forEach{dao.upsertGrade(it)}
+            parsed.notes.forEach{dao.upsertNote(it)};parsed.books.forEach{dao.upsertBook(it)}
+        }
+    }
+    private fun readRecoverySnapshot(file: File): ByteArray = AtomicFile(file).openRead().use { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var count = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            count += read
+            require(count <= MAX_BACKUP_BYTES) { "Recovery snapshot exceeds 10 MiB" }
+            output.write(buffer, 0, read)
+        }
+        output.toByteArray()
+    }
+    companion object {
+        const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
+        private const val BACKUP_VERSION = 2
+        private const val MAX_ROWS = 20000
+        private const val MAX_ID = 9_007_199_254_740_991L
+        private fun<T> array(items:List<T>,block:(T)->JSONObject)=JSONArray().apply {
+            require(items.size <= MAX_ROWS) { "Too many records for backup" }
+            items.forEach { put(block(it)) }
+        }
+        // org.json accepts numeric strings and truncates fractional values in getLong/getInt.
+        // Backups must preserve IDs exactly; never coerce a malformed foreign key.
+        private fun JSONObject.number(key: String): Number = get(key).also {
+            require(it is Number) { "Expected numeric field: $key" }
+        } as Number
+        private fun JSONObject.exactLong(key: String): Long = BigDecimal(number(key).toString()).longValueExact()
+        private fun JSONObject.exactInt(key: String): Int = BigDecimal(number(key).toString()).intValueExact()
+        private fun JSONObject.decimal(key: String): Double = number(key).toDouble().also { require(it.isFinite()) }
+        private fun JSONObject.string(key: String): String = get(key).also {
+            require(it is String) { "Expected text field: $key" }
+        } as String
+        private fun JSONObject.boolean(key: String): Boolean = get(key).also {
+            require(it is Boolean) { "Expected boolean field: $key" }
+        } as Boolean
+        private fun checkJsonDepth(text: String) {
+            var depth = 0
+            var quoted = false
+            var escaped = false
+            var quote = '"'
+            for (c in text) {
+                if (quoted) {
+                    if (escaped) escaped = false
+                    else if (c == '\\') escaped = true
+                    else if (c == quote) quoted = false
+                } else when (c) {
+                    // Android's JSON parser also permits single-quoted strings.
+                    '"', '\'' -> { quoted = true; quote = c }
+                    '{', '[' -> { depth++; require(depth <= 16) { "Backup nesting too deep" } }
+                    '}', ']' -> { depth--; require(depth >= 0) { "Unbalanced backup" } }
+                }
+            }
+            require(depth == 0 && !quoted) { "Unbalanced backup" }
+        }
+        fun parseBackup(text:String):BackupData {
+            require(text.length <= MAX_BACKUP_BYTES && text.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES){"Backup exceeds 10 MiB"}
+            checkJsonDepth(text)
+            val root=JSONObject(text)
+            val version = root.exactInt("version")
+            require(root.string("format") == "lesson-backup" && version in 1..BACKUP_VERSION) { "Unsupported backup format" }
+            fun<T> rows(key:String,block:(JSONObject)->T):List<T>{val a=root.getJSONArray(key);require(a.length()<=MAX_ROWS);return (0 until a.length()).map{block(a.getJSONObject(it))}}
+            val subjects=rows("subjects"){SubjectEntity(it.exactLong("id"),it.string("name"),it.exactInt("color"))}
+            val lessons = rows("lessons") { row ->
+                LessonEntity(
+                    id = row.exactLong("id"),
+                    subjectId = row.exactLong("subjectId"),
+                    dayOfWeek = row.exactInt("day"),
+                    startMinute = row.exactInt("start"),
+                    durationMinutes = row.exactInt("duration"),
+                    room = row.string("room"),
+                    recurrence = if (version == 1 || !row.has("recurrence")) LessonRecurrence.WEEKLY
+                        else LessonRecurrence.valueOf(row.string("recurrence")),
+                    teacher = if (version == 1 || row.isNull("teacher")) null
+                        else row.string("teacher")
+                )
+            }
+            val homework=rows("homework"){HomeworkEntity(it.exactLong("id"),it.exactLong("subjectId"),it.string("text"),it.exactLong("due"),it.boolean("completed"))}
+            val grades=rows("grades"){GradeEntity(it.exactLong("id"),it.exactLong("subjectId"),it.decimal("value"),it.decimal("max"),it.decimal("weight"),it.exactLong("date"),it.string("label"))}
+            val notes=rows("notes"){NoteEntity(it.exactLong("id"),it.string("title"),it.string("text"),it.exactLong("updatedAt"))}
+            val books=rows("books"){BookEntity(it.exactLong("id"),it.string("title"),it.string("uri"),it.string("mimeType"))}
+            fun unique(ids:List<Long>){require(ids.all{it in 1..MAX_ID}&&ids.size==ids.toSet().size){"Invalid or duplicate IDs"}}
+            unique(subjects.map{it.id});unique(lessons.map{it.id});unique(homework.map{it.id});unique(grades.map{it.id});unique(notes.map{it.id});unique(books.map{it.id})
+            val ids=subjects.map{it.id}.toSet();require((lessons.map{it.subjectId}+homework.map{it.subjectId}+grades.map{it.subjectId}).all{it in ids}){"Broken subject references"}
+            return BackupData(subjects,lessons,homework,grades,notes,books)
+        }
+    }
+}
+data class BackupData(val subjects:List<SubjectEntity>,val lessons:List<LessonEntity>,val homework:List<HomeworkEntity>,val grades:List<GradeEntity>,val notes:List<NoteEntity>,val books:List<BookEntity>)
+
+object LessonMath {
+    fun weightedPercentage(grades:List<GradeEntity>):Double?=if(grades.isEmpty())null else grades.sumOf{it.value/it.maxValue*it.weight}/grades.sumOf{it.weight}*100.0
+    fun activeLesson(lessons:List<LessonEntity>,day:Int,minute:Int)=lessons.filter{it.dayOfWeek==day&&minute>=it.startMinute&&minute<it.startMinute+it.durationMinutes}.minByOrNull{it.startMinute}
+    fun nextLesson(lessons:List<LessonEntity>,day:Int,minute:Int)=lessons.filter{it.dayOfWeek==day&&it.startMinute>minute}.minByOrNull{it.startMinute}
+}

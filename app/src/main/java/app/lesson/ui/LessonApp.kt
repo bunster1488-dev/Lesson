@@ -1,0 +1,265 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package app.lesson.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.room.withTransaction
+import app.lesson.ai.AiScreen
+import app.lesson.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+@Composable fun LessonApp(vm:LessonViewModel=viewModel()) {
+    val preferences by vm.preferences.collectAsStateWithLifecycle()
+    val words = Words(if(preferences.language=="system") Locale.getDefault().language else preferences.language)
+    CompositionLocalProvider(LocalWords provides words) {
+        LessonTheme(preferences) { AppContent(vm,preferences) }
+    }
+}
+
+@Composable private fun AppContent(vm:LessonViewModel,prefs:Preferences) {
+    val w=LocalWords.current; val context=LocalContext.current; val scope=rememberCoroutineScope()
+    val destinationStates=rememberSaveableStateHolder()
+    val snackbar=remember { SnackbarHostState() }; val haptic=LocalHapticFeedback.current
+    val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
+    val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
+    val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
+    var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    val clock = rememberLessonTime()
+    val today = remember { derivedStateOf { clock.value.toLocalDate() } }.value
+    val selectedDate = if (tab == 1) plannerDate else today.toEpochDay()
+    var form by rememberSaveable { mutableStateOf<EditRequest?>(null) }; var parentForm by rememberSaveable{mutableStateOf<EditRequest?>(null)}
+    val editorStates=rememberSaveableStateHolder()
+    fun finishForm(){form?.let{editorStates.removeState(editorKey(it))};form=parentForm;parentForm=null}
+     var addMenu by rememberSaveable { mutableStateOf(false) }
+    var mainMenu by rememberSaveable{mutableStateOf(false)}
+    var readingBookId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var aiOpen by rememberSaveable { mutableStateOf(false) }
+    var calculatorOpen by rememberSaveable { mutableStateOf(false) }
+    val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
+    var query by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableIntStateOf(0) }
+    var pendingImport by remember { mutableStateOf<Pair<String, BackupData>?>(null) }
+    var pendingSubjectDelete by remember { mutableStateOf<SubjectEntity?>(null) }
+    var busy by remember { mutableStateOf(false) }; var confirmRecovery by remember{mutableStateOf(false)}
+    fun failure() { scope.launch { snackbar.showSnackbar(w.t("Operation failed. Please try again.","Не удалось выполнить действие. Повторите попытку.","Operația a eșuat. Încearcă din nou.")) } }
+    fun add(type:String) { addMenu=false; form=EditRequest(type) }
+    val undoAction by vm.undo.collectAsStateWithLifecycle()
+    LaunchedEffect(undoAction){undoAction?.let{action->if(snackbar.showSnackbar(w.deleted,w.undo,duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed)vm.restore(action)else vm.dismissUndo(action)}}
+    LaunchedEffect(vm,w.language){vm.errors.collect{snackbar.showSnackbar(w.t("Could not read or save data. Check storage and try again.","Не удалось прочитать или сохранить данные. Проверьте свободное место.","Datele nu au putut fi citite sau salvate. Verifică spațiul disponibil."))}}
+    fun remove(entity:Any){vm.remove(entity)}
+    fun toggle(item:HomeworkEntity) { scope.launch { try { vm.dao.toggleHomeworkCompleted(item.id); if(prefs.haptics)haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch(e:Exception) { failure() } } }
+    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri-> if(uri!=null) scope.launch {
+        busy=true
+        try { val json=withContext(Dispatchers.IO){vm.repository.exportJson()}; withContext(Dispatchers.IO){ context.contentResolver.openOutputStream(uri,"wt")?.use { it.write(json.toByteArray()) } ?: error("No stream") }; snackbar.showSnackbar(w.t("Backup saved", "Копия сохранена", "Copie salvată")) } catch(e:Exception){failure()} finally {busy=false}
+    } }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            try {
+                pendingImport = withContext(Dispatchers.IO) {
+                    val json = context.contentResolver.openInputStream(uri)?.use { input ->
+                        val buffer = ByteArray(8192)
+                        val output = java.io.ByteArrayOutputStream()
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            require(output.size() + count <= LessonRepository.MAX_BACKUP_BYTES)
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString("UTF-8")
+                    } ?: error("No stream")
+                    json to LessonRepository.parseBackup(json)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure()
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val bookImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->if(uri!=null) scope.launch {
+        try { withContext(Dispatchers.IO) { context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); var title=w.t("Document","Документ","Document"); context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst())title=it.getString(0) }; vm.dao.upsertBook(BookEntity(id=(java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1),title=title.take(500),uri=uri.toString(),mimeType=context.contentResolver.getType(uri)?:"application/octet-stream")) } } catch(e:Exception){failure()}
+    } }
+    val readingBook = books.firstOrNull { it.id == readingBookId }
+    if (readingBook != null) {
+        Scaffold { padding ->
+            Box(Modifier.padding(padding)) {
+                DocumentReader(readingBook, onBack = { readingBookId = null })
+            }
+        }
+        return
+    }
+    if (aiOpen || calculatorOpen) {
+        val close = { aiOpen = false; calculatorOpen = false }
+        BackHandler(onBack = close)
+        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+            TopAppBar(title = { Text(if (aiOpen) "AI Engine" else calculatorTitle) }, navigationIcon = {
+                IconButton(onClick = close) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
+                }
+            })
+        }) { padding ->
+            Box(Modifier.padding(padding)) {
+                if (aiOpen) AiScreen()
+                else destinationStates.SaveableStateProvider("calculator") {
+                    val history by vm.calculatorHistory.collectAsStateWithLifecycle()
+                    CalculatorScreen(prefs, history, vm::saveCalculation)
+                }
+            }
+        }
+        return
+    }
+    BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
+    Scaffold(containerColor=MaterialTheme.colorScheme.background,snackbarHost={SnackbarHost(snackbar)},
+        bottomBar={if(!settings) LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion)}
+    ) { padding->
+        Column(Modifier.fillMaxSize().padding(padding).widthIn(max=900.dp).blur(if(mainMenu&&!prefs.reducedMotion)10.dp else 0.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start=24.dp,end=12.dp,top=8.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if(settings)"Lesson" else today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",w.locale)).replaceFirstChar{it.titlecase(w.locale)},fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if(settings)w.settings else listOf(w.today,w.planner,w.progress,w.library)[tab],style = MaterialTheme.typography.headlineMedium, fontSize=30.sp,letterSpacing=(-1).sp)
+                }
+                if(!settings&&(subjects.isNotEmpty()||tab>=2))IconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
+                IconButton(onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
+            }
+            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(settings) {
+                SettingsScreen(prefs,{vm.preferences(it)},onExport={export.launch("Lesson-${LocalDate.now()}.json")},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true})
+            } else {
+                destinationStates.SaveableStateProvider(if(tab<=1) "planner" else tab.toString()) { when(tab) {
+                    0,1 -> PlannerScreen(subjects,lessons,homework,selectedDate,{plannerDate=it;if(tab==0)tab=1},tab==0,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)},onToggle={toggle(it)},clock=clock)
+                    2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
+                    3 -> LibraryScreen(
+                        notes, books, query, { query = it },
+                        onAdd = { add("note") },
+                        onImport = { bookImport.launch(arrayOf("application/pdf", "text/plain", "image/*")) },
+                        onEdit = { form = EditRequest("note", it) },
+                        onDelete = { remove(it) },
+                        onOpen = { book ->
+                            if (book.mimeType.equals("application/pdf", ignoreCase = true) ||
+                                book.title.endsWith(".pdf", ignoreCase = true)) {
+                                readingBookId = book.id
+                            } else {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW)
+                                            .setDataAndType(Uri.parse(book.uri), book.mimeType)
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    )
+                                } catch (e: Exception) { failure() }
+                            }
+                        },
+                        onAi = { aiOpen = true }
+                    )
+                } }
+            }
+        }
+    }
+    if(mainMenu)ModalBottomSheet(onDismissRequest={mainMenu=false},containerColor=MaterialTheme.colorScheme.surface){
+        Column(Modifier.padding(horizontal=20.dp).padding(bottom=28.dp)){
+            Text("Lesson", style = MaterialTheme.typography.headlineSmall, fontSize=26.sp,letterSpacing=(-.7).sp)
+            ListItem(headlineContent={Text(w.library)},leadingContent={Icon(Icons.Outlined.AutoStories,null)},trailingContent={Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,null)},modifier=Modifier.clickable{mainMenu=false;tab=3},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+            ListItem(
+                headlineContent = { Text(calculatorTitle) },
+                leadingContent = { Icon(Icons.Outlined.Calculate, null) },
+                modifier = Modifier.clickable { mainMenu = false; calculatorOpen = true },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+            )
+            ListItem(
+                headlineContent = { Text("AI Engine") },
+                leadingContent = { Icon(Icons.Outlined.AutoAwesome, null) },
+                modifier = Modifier.clickable { mainMenu = false; aiOpen = true },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+            )
+            ListItem(headlineContent={Text(w.settings)},leadingContent={Icon(Icons.Outlined.Tune,null)},modifier=Modifier.clickable{mainMenu=false;settings=true},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+            ListItem(headlineContent={Text(w.add)},leadingContent={Icon(Icons.Outlined.Add,null)},modifier=Modifier.clickable{mainMenu=false;addMenu=true},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+        }
+    }
+    if(addMenu) ModalBottomSheet(onDismissRequest={addMenu=false},containerColor=MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal=24.dp).padding(bottom=32.dp)) {
+            Text(w.t("Make room for learning","Всё для учёбы","Totul pentru studiu"),fontSize=24.sp,fontWeight=FontWeight.Medium)
+            Spacer(Modifier.height(12.dp))
+            listOf("subject" to w.subject,"lesson" to w.lesson,"homework" to w.homework,"grade" to w.grade,"note" to w.note).forEach{(type,title)->
+                ListItem(headlineContent={Text(title)},leadingContent={Icon(when(type){"subject"->Icons.Outlined.Palette;"lesson"->Icons.Outlined.Schedule;"homework"->Icons.AutoMirrored.Outlined.Assignment;"grade"->Icons.Outlined.Insights;else->Icons.AutoMirrored.Outlined.Notes},null)},modifier=Modifier.clickable {add(type)},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+            }
+        }
+    }
+    form?.let { savedRequest ->
+        val request=if(savedRequest.editing&&savedRequest.entity==null)savedRequest.copy(entity=when(savedRequest.type){"subject"->subjects.firstOrNull{it.id==savedRequest.recordId};"lesson"->lessons.firstOrNull{it.id==savedRequest.recordId};"homework"->homework.firstOrNull{it.id==savedRequest.recordId};"grade"->grades.firstOrNull{it.id==savedRequest.recordId};"note"->notes.firstOrNull{it.id==savedRequest.recordId};else->null})else savedRequest
+        if(!request.editing||request.entity!=null) editorStates.SaveableStateProvider(editorKey(request)) { EditSheet(request,subjects,selectedDate,onDismiss={finishForm()},onSave={entity->
+        when(entity) {is SubjectEntity->vm.dao.upsertSubject(entity);is LessonEntity->vm.dao.upsertLesson(entity);is HomeworkEntity->vm.dao.upsertHomework(entity);is GradeEntity->vm.dao.upsertGrade(entity);is NoteEntity->vm.dao.upsertNote(entity)}
+    },onAddSubject={parentForm=request;form=EditRequest("subject")},onDeleteSubject={pendingSubjectDelete=it}) } }
+    if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={TextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
+    pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={TextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={TextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
+    pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){vm.repository.importJson(json)};pendingImport=null;snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={TextButton(enabled=!busy,onClick={pendingImport=null}){Text(w.cancel)}}) }
+}
+
+@Composable fun SectionTitle(title:String,action:String?=null,onAction:()->Unit={}) {
+    Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontSize=18.sp, modifier=Modifier.weight(1f));if(action!=null)TextButton(onClick=onAction){Text(action)}
+    }
+}
+@Composable fun EmptyPanel(title:String,description:String,button:String,onClick:()->Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical=12.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoStories,null,tint=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp));Text(title.replace('\n',' '),style=MaterialTheme.typography.titleLarge,fontSize=21.sp,lineHeight=27.sp,letterSpacing=(-.4).sp)
+        }
+        Spacer(Modifier.height(8.dp));Text(description,fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,lineHeight=21.sp)
+        Spacer(Modifier.height(8.dp));TextButton(onClick=onClick,contentPadding=PaddingValues(horizontal=0.dp)){Icon(Icons.Outlined.Add,null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(button)}
+        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,modifier=Modifier.padding(top=8.dp))
+    }
+}
+@Composable fun ItemMenu(onEdit:()->Unit,onDelete:()->Unit) {
+    val w=LocalWords.current;var open by remember{mutableStateOf(false)}
+    Box { IconButton(onClick={open=true}){Icon(Icons.Outlined.MoreHoriz,w.t("More actions","Действия","Mai multe acțiuni"))}
+        DropdownMenu(expanded=open,onDismissRequest={open=false}) {
+            DropdownMenuItem(text={Text(w.edit)},onClick={open=false;onEdit()});DropdownMenuItem(text={Text(w.delete)},onClick={open=false;onDelete()})
+        }
+    }
+}
+fun time(minute:Int):String = "%02d:%02d".format(minute/60,minute%60)

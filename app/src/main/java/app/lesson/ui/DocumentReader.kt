@@ -1,0 +1,86 @@
+package app.lesson.ui
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.lesson.data.BookEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
+import java.io.Closeable
+
+private class PdfSession(val renderer: PdfRenderer) : Closeable {
+    val pageCount = renderer.pageCount
+    override fun close() = renderer.close()
+}
+
+/** A real offline PDF reader. Only one rendered page is retained; zoom is a GPU transform. */
+@Composable fun DocumentReader(book:BookEntity,onBack:()->Unit) {
+    val w=LocalWords.current;val context=LocalContext.current
+    var page by rememberSaveable(book.uri){mutableIntStateOf(0)}
+    var session by remember(book.uri){mutableStateOf<PdfSession?>(null)}
+    var bitmap by remember(book.uri, page){mutableStateOf<Bitmap?>(null)}
+    var problem by remember(book.uri){mutableStateOf(false)}
+    var loading by remember(book.uri){mutableStateOf(true)}
+    var zoom by remember(page){mutableFloatStateOf(1f)};var panX by remember(page){mutableFloatStateOf(0f)};var panY by remember(page){mutableFloatStateOf(0f)}
+    BackHandler(onBack=onBack)
+    LaunchedEffect(book.uri) {
+        var opened:PdfSession?=null
+        try {
+            withContext(Dispatchers.IO) {
+                val fd=context.contentResolver.openFileDescriptor(Uri.parse(book.uri),"r")?:error("Unavailable file")
+                try{opened=PdfSession(PdfRenderer(fd))}catch(e:Exception){fd.close();throw e}
+            }
+            session=opened;page=page.coerceIn(0,(opened!!.pageCount-1).coerceAtLeast(0))
+            awaitCancellation()
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true;loading=false}
+        finally{withContext(NonCancellable+Dispatchers.IO){opened?.let{current->synchronized(current){current.close()}}}}
+    }
+    LaunchedEffect(session,page) {
+        val current=session?:return@LaunchedEffect
+        loading=true;problem=false
+        try {
+            val rendered=withContext(Dispatchers.IO){synchronized(current){
+                current.renderer.openPage(page).use{pdfPage->
+                    val scale=minOf(1440f/pdfPage.width,4096f/pdfPage.height);val width=(pdfPage.width*scale).toInt().coerceAtLeast(1);val height=(pdfPage.height*scale).toInt().coerceAtLeast(1)
+                    Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also{it.eraseColor(android.graphics.Color.WHITE);pdfPage.render(it,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)}
+                }
+            }}
+            bitmap=rendered
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true}catch(e:OutOfMemoryError){problem=true}finally{loading=false}
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,w.library)};Text(book.title,modifier=Modifier.weight(1f),maxLines=2)}
+        Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
+            if(problem)Column(Modifier.padding(24.dp)){Text(w.t("This PDF could not be opened. Check file access, encryption and available memory.","Не удалось открыть PDF. Проверьте доступ к файлу, защиту паролем и свободную память.","PDF-ul nu a putut fi deschis. Verifică accesul, criptarea și memoria disponibilă."));TextButton(onClick=onBack){Text(w.library)}}
+            else bitmap?.let{image->Image(image.asImageBitmap(),w.t("Page","Страница","Pagina")+" ${page+1}",modifier=Modifier.fillMaxSize().pointerInput(page){detectTransformGestures{_,pan,scale,_->zoom=(zoom*scale).coerceIn(1f,4f);panX=if(zoom>1) (panX+pan.x).coerceIn(-size.width*(zoom-1)/2,size.width*(zoom-1)/2)else 0f;panY=if(zoom>1)(panY+pan.y).coerceIn(-size.height*(zoom-1)/2,size.height*(zoom-1)/2)else 0f}}.graphicsLayer{scaleX=zoom;scaleY=zoom;translationX=panX;translationY=panY})}
+            if(loading)CircularProgressIndicator()
+        }
+        val pages=session?.pageCount?:0
+        Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            IconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
+            Text(if(pages==0)"—"else "${page+1} / $pages",modifier=Modifier.semantics{contentDescription=w.t("Page","Страница","Pagina")+" ${page+1} / $pages"})
+            TextButton(enabled=zoom!=1f,onClick={zoom=1f;panX=0f;panY=0f}){Text("100%")}
+            IconButton(enabled=page+1<pages&&!loading,onClick={page++}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,w.t("Next page","Следующая страница","Pagina următoare"))}
+        }
+    }
+}

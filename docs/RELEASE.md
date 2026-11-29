@@ -1,0 +1,63 @@
+# Release engineering
+
+## Current status
+
+Development package `app.lesson`, versionCode 1 / versionName `0.1.0-dev`. One application and one feature set. No release has been published, no owner signing key generated, no public licence chosen. Source build support is not a certification of product readiness.
+
+Toolchain is pinned: Gradle8.11.1 / AGP8.10.1 / Kotlin2.0.21 / KSP2.0.21-1.0.28 / Compose BOM2024.12.01 / compile/target SDK36 / JDK17. The wrapper distribution SHA-256 and checked-in bootstrap JAR are verified against official Gradle checksums. Explicit dependency versions and committed Room schemas provide repeatable build inputs; bit-for-bit APK reproducibility has not been established (JDK/SDK patch levels, unsigned ZIP metadata and debug keys vary).
+
+## Build modes
+
+- `scripts/build.sh debug`: testDebugUnitTest + lintDebug + assembleDebug, then local SHA-256 report.
+- `scripts/build.sh verify`: same checks plus minified/shrunk unsigned assembleRelease, for verification only.
+- `scripts/build.sh release`: requires explicit existing signing configuration before testReleaseUnitTest + lintRelease + assembleRelease. No debug-signing fallback.
+
+Direct `./gradlew :app:assembleRelease` without an owner key intentionally produces an **unsigned** verification artifact, not an installable public update. Signed builds need the same application identity and release certificate across updates. Retain the owner key securely with independent offline backups; it is never included in source or CI artifacts.
+
+## Optional owner signing configuration
+
+Provide all four environment variables:
+
+```
+LESSON_KEYSTORE_PATH
+LESSON_KEYSTORE_PASSWORD
+LESSON_KEY_ALIAS
+LESSON_KEY_PASSWORD
+```
+
+Or create ignored `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Relative keystore paths resolve against repository root. Never commit either the key or the properties file. No signing secrets are written to the generated build report. Verify certificate fingerprints and package/version with Android Build Tools `apksigner verify --verbose --print-certs` and `aapt dump badging` before distribution.
+
+There is no publication workflow and no automatic upload. GitHub Actions only produces verification artifacts; device tests are manual opt-in to conserve free CI minutes. Actions are pinned to resolved commit SHAs. Runner/JDK patch versions and Maven availability remain external inputs.
+
+## Update and rollback release gates
+
+Before any public release:
+
+1. Complete the requirement matrix and independent completeness/security/design/QA audits.
+2. Run unit, Room and UI tests, including restore interruption, process death, API26/35/36, large fonts, all three languages and offline use.
+3. Test actual local model inference on supported low/high memory devices; benchmark startup, frame time, battery, native ABI compatibility and APK size.
+4. Preserve Room schema history. Add explicit forward migrations with tests before increasing schema version. Never use destructive migration fallback.
+5. Test installation over the prior signed release with real data; verify certificate continuity. Export a validated recovery copy before updates. Android package downgrades are restricted and an older app cannot safely read a newer schema by assumption: provide a tested compatible restore path before advertising version rollback.
+6. Agree project licence, model redistribution permissions, signing-key ownership and public publishing destination. Until then do not label the artifact production-ready.
+
+The existing restore snapshot reverses a data restore only; it does not establish APK rollback safety. Imported model binaries and linked textbook files require separate retention.
+
+## Checksum evidence gathered in pass1
+
+- Gradle8.10.2 ZIP: `31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26`
+- Gradle8.10.2 wrapper JAR: `2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046`
+- Sources: [official ZIP checksum](https://services.gradle.org/distributions/gradle-8.10.2-bin.zip.sha256), [official wrapper checksum](https://services.gradle.org/distributions/gradle-8.10.2-wrapper.jar.sha256), [Gradle wrapper verification](https://docs.gradle.org/8.10.2/userguide/gradle_wrapper.html#sec:verification).
+
+Build/test/lint execution is centralized in Agent00 to avoid shared output races. Agent12 has not independently run Gradle or a cloud workflow.
+
+## Pass2: current platform and pipeline audit
+
+As of 2026-11-28, official [Google Play target requirements](https://developer.android.com/google/play/requirements/target-sdk) require API36 for new phone apps and updates from 2026-08-31; the extension deadline was 2026-11-01. Therefore the initial SDK35 inputs were upgraded to compile/target36. [AGP8.10 compatibility](https://developer.android.com/build/releases/agp-8-10-0-release-notes) supports API36 with Gradle8.11.1 and JDK17; Build Tools35.0.0 remains its documented baseline. This is a build/platform upgrade, not a claim of completed Play submission.
+
+Current Gradle8.11.1 distribution SHA-256: `f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6`. Bootstrap JAR SHA is unchanged between these verified Gradle releases. Both wrapper scripts were replaced from the matching upstream8.11.1 tag. The earlier8.10.2 hashes above are retained as historical pass1 evidence, not active inputs.
+
+Rechecked every CI action through its official GitHub repository API. Pass2 found two refs resolved to annotated tag objects rather than commits; followed the tag chain and replaced both with commit IDs (`gradle/actions` `ed408507eac070d1f99cc633dbcf757c94c7933a`, emulator runner `a421e43855164a8197daf9d8d40fe71c6996bb0d`). Other action refs already point to commits. Workflow YAML and shell syntax parse successfully. Compile SDK36 is installed explicitly in both CI jobs; API35 remains a useful emulator regression target. API26 and API36 runtime tests remain required.
+
+Inspected actual pre-upgrade verification3 evidence:30 unit tests,3 API35 Compose tests, zero failures/errors/skips; lint zero errors and24 warnings. These counts describe that specific earlier source/toolchain state only. Final post-upgrade builds and unsigned R8 verification are owned by Agent00; passing earlier tests does not validate later edits automatically.
+
+`readelf -lW` on the merged MediaPipe ARM64 and x86_64 binaries reports all LOAD alignment `0x4000` (16KiB). This confirms ELF alignment for those inspected binaries; it does not prove every SDK, APK ZIP alignment or real16KiB runtime. Follow the [official16KiB testing guidance](https://developer.android.com/guide/practices/page-sizes) and run an actual16KiB environment before release. No release gate is waived.
