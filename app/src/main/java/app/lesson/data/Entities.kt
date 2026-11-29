@@ -158,3 +158,5 @@ data class BookTextPage(val pageNumber: Int, val text: String) {
 }
 
 data class BookTextMatch(val bookId: Long, val title: String, val pageNumber: Int, val text: String)
+
+data class IndexedBookTextPage(val bookId: Long, val title: String, val pageNumber: Int, val text: String)

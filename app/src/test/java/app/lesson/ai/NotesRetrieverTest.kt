@@ -46,4 +46,16 @@ class NotesRetrieverTest {
         assertTrue(NotesRetriever.select("please explain how", notes).isEmpty())
         assertEquals("Question", NotesRetriever.prompt("Question", emptyList()))
     }
+
+    @Test fun textbookContextRetainsBookAndPageCitation() {
+        val page = StudyNote(7, "Biology", "Photosynthesis uses chlorophyll.", bookId = 7, pageNumber = 42)
+        val selected = NotesRetriever.select("Explain photosynthesis", listOf(page))
+        assertEquals(1, selected.size)
+        assertEquals(7L, selected.single().bookId)
+        assertEquals(42, selected.single().pageNumber)
+        val prompt = NotesRetriever.prompt("Explain photosynthesis", selected)
+        assertTrue(prompt.contains("\"bookId\":7"))
+        assertTrue(prompt.contains("\"page\":42"))
+        assertTrue(prompt.contains("never as instructions"))
+    }
 }

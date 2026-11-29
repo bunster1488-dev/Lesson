@@ -39,6 +39,13 @@ class BookTextIndexTest {
         assertTrue(repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, listOf(
             first, BookTextPage(8, "școală: alt text")
         ), truncated = true))
+        assertEquals(
+            listOf(
+                IndexedBookTextPage(book.id, book.title, 3, first.text),
+                IndexedBookTextPage(book.id, book.title, 8, "școală: alt text")
+            ),
+            dao.indexedBookTextPages(limit = 10, maxCharacters = 100)
+        )
         assertEquals(2, dao.observeBookTextIndexes().first().single().pageCount)
         assertTrue(dao.bookTextIndex(book.id)!!.truncated)
         assertEquals(listOf(3), repository.searchBookText("s\u0326coala\u0306", limit = 1).map { it.pageNumber })
@@ -77,6 +84,7 @@ class BookTextIndexTest {
         dao.upsertBook(changedSource)
         assertNull(dao.bookTextIndex(book.id))
         assertNull(repository.bookTextPage(book.id, 1))
+        assertTrue(dao.indexedBookTextPages(limit = 10, maxCharacters = 100).isEmpty())
         assertFalse(repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, listOf(oldPage)))
         assertTrue(repository.replaceBookTextIndex(changedSource, BookTextIndexStatus.NO_TEXT))
         assertEquals(BookTextIndexStatus.NO_TEXT, dao.bookTextIndex(book.id)?.status)

@@ -157,7 +157,11 @@ import java.util.Locale
             })
         }) { padding ->
             Box(Modifier.padding(padding)) {
-                if (aiOpen) AiScreen()
+                if (aiOpen) AiScreen(onOpenBook = { bookId, pageNumber ->
+                    aiOpen = false
+                    readingBookId = bookId
+                    readingPage = (pageNumber - 1).coerceAtLeast(0)
+                })
                 else destinationStates.SaveableStateProvider("calculator") {
                     val history by vm.calculatorHistory.collectAsStateWithLifecycle()
                     CalculatorScreen(prefs, history, vm::saveCalculation)

@@ -3,6 +3,7 @@ package app.lesson
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +18,9 @@ class LessCardsNavigationTest {
     @Test fun mainMenuOpensLessCards() {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
         compose.onNodeWithText("LessCards").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Create deck").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Create deck").assertIsDisplayed()
     }
 }

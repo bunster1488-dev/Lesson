@@ -112,18 +112,20 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    @Synchronized fun generate(prompt: String, gpu: Boolean, useNotes: Boolean = false) {
+    @Synchronized fun generate(prompt: String, gpu: Boolean, useNotes: Boolean = false, useTextbooks: Boolean = false) {
         if (mutable.value.busy || !model.isFile || prompt.isBlank()) return
         if (model.length() > maximumModelBytes) {
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes) }
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks) }
         val operationCancellation = AtomicBoolean(false)
         cancelled = operationCancellation
         worker.execute {
             try {
-                val snippets = if (useNotes) retrieveNotes(prompt, operationCancellation) else emptyList()
+                val snippets = if (useNotes || useTextbooks) kotlinx.coroutines.runBlocking {
+                    retrieveSources(prompt, useNotes, useTextbooks, operationCancellation)
+                } else emptyList()
                 if (operationCancellation.get()) throw CancellationException()
                 MediaPipeProvider(app, model, gpu, operationCancellation).use { engine ->
                     provider = engine
@@ -156,13 +158,27 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun retrieveNotes(question: String, operationCancellation: AtomicBoolean): List<StudySnippet> {
+    private suspend fun retrieveSources(
+        question: String,
+        useNotes: Boolean,
+        useTextbooks: Boolean,
+        operationCancellation: AtomicBoolean
+    ): List<StudySnippet> {
         val notes = mutableListOf<StudyNote>()
-        val query = SimpleSQLiteQuery("SELECT id, title, substr(text, 1, ${NotesRetriever.MAX_NOTE_CHARS}) FROM notes ORDER BY updatedAt DESC, id DESC LIMIT ${NotesRetriever.MAX_NOTES}")
-        LessonDatabase.get(app).query(query).use { cursor ->
-            while (cursor.moveToNext()) {
+        val database = LessonDatabase.get(app)
+        if (useNotes) {
+            val query = SimpleSQLiteQuery("SELECT id, title, substr(text, 1, ${NotesRetriever.MAX_NOTE_CHARS}) FROM notes ORDER BY updatedAt DESC, id DESC LIMIT ${NotesRetriever.MAX_NOTES}")
+            database.query(query).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (operationCancellation.get()) throw CancellationException()
+                    notes += StudyNote(cursor.getLong(0), cursor.getString(1), cursor.getString(2))
+                }
+            }
+        }
+        if (useTextbooks) {
+            database.dao().indexedBookTextPages(NotesRetriever.MAX_NOTES, NotesRetriever.MAX_NOTE_CHARS).forEach { page ->
                 if (operationCancellation.get()) throw CancellationException()
-                notes += StudyNote(cursor.getLong(0), cursor.getString(1), cursor.getString(2))
+                notes += StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber)
             }
         }
         return NotesRetriever.select(question, notes)

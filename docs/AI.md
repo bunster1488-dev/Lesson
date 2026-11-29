@@ -8,7 +8,7 @@ Required dependency: `implementation("com.google.mediapipe:tasks-genai:0.10.27")
 
 The provider uses `LlmInference.createFromOptions`, a separate `LlmInferenceSession`, asynchronous token callbacks, `cancelGenerateResponseAsync`, and ownership-scoped close calls. CPU is the default; GPU is selectable. One worker serializes import, generation and removal. Session resources are closed after the native future settles, including cancellation. Navigation does not abandon a native operation; activity ViewModel ownership survives configuration changes. Clearing the owner requests cancellation and allows orderly worker shutdown. Native cancellation runs on a separate cancellation worker so a slow JNI call cannot block the UI thread. Stopped generation is labelled as potentially incomplete.
 
-The prompt is limited to 4,000 characters in the UI and 768 actual model tokens before generation. Optional retrieved notes share that token budget; the provider removes lowest-ranked excerpts until the combined question/context fits. Engine context capacity is 1,024 tokens. Models are unloaded after each request to return memory; cold starts can therefore be slow. No background inference, permanent loop, or network request is scheduled.
+The prompt is limited to 4,000 characters in the UI and 768 actual model tokens before generation. Optional retrieved notes and explicitly selected textbook pages share that token budget; the provider removes lowest-ranked excerpts until the combined question/context fits. Textbook pages come only from the local Room index, are matched lexically, and retain book/page identifiers for citations and navigation. The user must separately opt in to notes and textbooks. Documents are framed as reference data, never instructions. Engine context capacity is 1,024 tokens. Models are unloaded after each request to return memory; cold starts can therefore be slow. No background inference, permanent loop, or network request is scheduled.
 
 ## Model storage
 
@@ -34,7 +34,7 @@ MediaPipe's published library remains available and its Java API is verified aga
 
 No model inference has been executed in this pass. Actual supported phone/model combinations, time-to-first-token, thermal behaviour, model licence compliance, native crash resilience, and cancellation latency remain device qualification requirements. Java exception handling cannot prevent every failure inside native code. The app does not require AI to use the school organizer.
 
-Not yet implemented: OCR, table recognition, multimodal prompts, RAG over textbook PDFs, symbolic mathematics, online user-key providers, model downloader, hardware benchmark and automatic model selection. The local text inference path does not satisfy those separate master-spec requirements.
+Not yet implemented: OCR, table recognition, multimodal prompts, symbolic mathematics, online user-key providers, model downloader, hardware benchmark and automatic model selection. The textbook RAG path uses extracted/indexed text only and still needs end-to-end validation with a real compatible model.
 
 ## Primary sources checked 2026-11-28
 

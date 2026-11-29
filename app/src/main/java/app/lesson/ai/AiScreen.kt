@@ -22,7 +22,7 @@ import app.lesson.ui.LocalWords
 import java.util.Locale
 
 /** Library destination; model import and inference never require network access or a key. */
-@Composable fun AiScreen() {
+@Composable fun AiScreen(onOpenBook: (Long, Int) -> Unit = { _, _ -> }) {
     val vm: AiViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val w = LocalWords.current
@@ -30,6 +30,7 @@ import java.util.Locale
     var prompt by rememberSaveable { mutableStateOf("") }
     var gpu by rememberSaveable { mutableStateOf(false) }
     var useNotes by rememberSaveable { mutableStateOf(false) }
+    var useTextbooks by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importModel(uri)
@@ -67,6 +68,15 @@ import java.util.Locale
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
+                    Text(w.t("Use indexed textbooks", "Использовать учебники с индексом", "Folosește manualele indexate"))
+                    Text(w.t("Search only textbooks you imported and indexed. Excerpts and page citations stay on this device.", "Ищите только в импортированных и проиндексированных учебниках. Фрагменты и ссылки на страницы остаются на устройстве.", "Caută doar în manualele importate și indexate. Fragmentele și paginile citate rămân pe dispozitiv."), style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = useTextbooks, onCheckedChange = { useTextbooks = it }, enabled = !state.busy)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
                     Text(w.t("Use my study notes", "Использовать мои конспекты", "Folosește notițele mele"))
                     Text(w.t("Add matching excerpts from recent notes to this question. They remain on this device.", "Добавить подходящие фрагменты недавних конспектов к вопросу. Они останутся на устройстве.", "Adaugă la întrebare fragmente relevante din notițele recente. Acestea rămân pe dispozitiv."), style = MaterialTheme.typography.bodySmall)
                 }
@@ -81,7 +91,7 @@ import java.util.Locale
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 TextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
-            } else Button(onClick = { vm.generate(prompt, gpu, useNotes) }, enabled = state.modelBytes > 0 && prompt.isNotBlank()) { Text(w.t("Ask locally", "Спросить локально", "Întreabă local")) }
+            } else Button(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks) }, enabled = state.modelBytes > 0 && prompt.isNotBlank()) { Text(w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
         state.problem?.let { problem -> item {
             Text(when (problem) {
@@ -94,15 +104,21 @@ import java.util.Locale
             }, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         } }
         if (state.sources.isNotEmpty()) item {
-            Text(w.t("Notes used as context", "Конспекты в контексте", "Notițe folosite drept context"), style = MaterialTheme.typography.titleMedium)
+            Text(w.t("Study sources used", "Учебные источники", "Surse de studiu folosite"), style = MaterialTheme.typography.titleMedium)
             state.sources.forEachIndexed { index, source ->
-                Text("[${index + 1}] ${source.title}", style = MaterialTheme.typography.titleSmall)
+                val citationTitle = buildString {
+                    append("[${index + 1}] ${source.title}")
+                    source.pageNumber?.let { append(" · ${w.t("page", "стр.", "pag.")} $it") }
+                }
+                if (source.bookId != null && source.pageNumber != null) {
+                    TextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(citationTitle) }
+                } else Text(citationTitle, style = MaterialTheme.typography.titleSmall)
                 Text(source.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
             }
         }
         if (state.retrievalAttempted && !state.busy && state.sources.isEmpty()) item {
-            Text(w.t("No relevant note excerpts were added. Try a more specific question.", "Подходящие фрагменты не добавлены. Попробуйте более конкретный вопрос.", "Nu au fost adăugate fragmente relevante. Încearcă o întrebare mai precisă."), style = MaterialTheme.typography.bodySmall)
+            Text(w.t("No relevant study excerpts were added. Try a more specific question.", "Подходящие фрагменты не найдены. Попробуйте более конкретный вопрос.", "Nu au fost găsite fragmente relevante. Încearcă o întrebare mai precisă."), style = MaterialTheme.typography.bodySmall)
         }
         if (state.stopped && !state.busy) item {
             Text(w.t("Stopped. Any response shown may be incomplete.", "Остановлено. Показанный ответ может быть неполным.", "Oprit. Răspunsul afișat poate fi incomplet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
