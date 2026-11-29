@@ -186,6 +186,29 @@ class EditorAndHomeworkTest {
         assertTrue(opened.get())
     }
 
+    @Test fun upcomingExamOffersVisibleAiPreparationEntry() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val exam = HomeworkEntity(10, 1, "Fractions and ratios", date, kind = "EXAM")
+        val regular = HomeworkEntity(11, 1, "Read chapter", date)
+        val prepared = AtomicReference<HomeworkEntity?>(null)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 10, 0))
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = emptyList(), homework = listOf(exam, regular),
+                        selectedDate = date, onDate = {}, todayMode = true, onAdd = {}, onEdit = {},
+                        onDelete = {}, onToggle = {}, clock = clock,
+                        onPrepareExam = { prepared.set(it) }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("prepare-exam-10").assertIsDisplayed().performClick()
+        assertEquals(exam.id, prepared.get()?.id)
+        compose.onNodeWithTag("prepare-exam-11").assertDoesNotExist()
+    }
+
     @Test fun tripleDownSwipeOpensQuickAccessOnlyAfterThreeSeparateSwipesOnCompactScreen() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)

@@ -240,6 +240,14 @@ import java.util.Locale
                             aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
                             aiLessonSessionKey = lesson.id.toString() + ":" + today.toString()
                             quickLessonPage = 0
+                        },
+                        onPrepareExam = { task ->
+                            aiLessonSubjectId = task.subjectId
+                            val subjectName = subjects.firstOrNull { it.id == task.subjectId }?.name.orEmpty()
+                            val due = LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMMM yyyy", w.locale))
+                            aiLessonContext = "EXAM_PREP:$subjectName · ${task.text} · $due"
+                            aiLessonSessionKey = "exam:${task.id}"
+                            quickLessonPage = 1
                         }
                     )
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})

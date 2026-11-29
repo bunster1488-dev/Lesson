@@ -69,7 +69,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onSetLessonDayClosed: ((Long, Boolean) -> Unit)? = null,
     onStudyLesson: (LessonEntity) -> Unit = {},
     onQuickAccess: (LessonEntity) -> Unit = onStudyLesson,
-    quickLessonGestureEnabled: Boolean = true
+    quickLessonGestureEnabled: Boolean = true,
+    onPrepareExam: (HomeworkEntity) -> Unit = {}
 ) {
     val w = LocalWords.current
     val now by clock
@@ -210,6 +211,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
                     val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
                     Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
+                        TextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
+                            Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
+                        }
+                    }
                 }
                 ItemMenu({onEdit(EditRequest("homework",task))},{onDelete(task)})
             }

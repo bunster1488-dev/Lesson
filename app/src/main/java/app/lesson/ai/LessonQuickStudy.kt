@@ -56,6 +56,8 @@ fun LessonStudyAssistantScreen(
     val vm: AiViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val w = LocalWords.current
+    val examPreparation = lessonContext.startsWith("EXAM_PREP:")
+    val displayContext = if (examPreparation) lessonContext.removePrefix("EXAM_PREP:") else lessonContext
     var prompt by rememberSaveable(sessionKey) { mutableStateOf("") }
     var useTextbooks by rememberSaveable(sessionKey) { mutableStateOf(true) }
     LaunchedEffect(sessionKey, subjectId, lessonContext) {
@@ -81,8 +83,8 @@ fun LessonStudyAssistantScreen(
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(lessonContext, style = MaterialTheme.typography.titleMedium)
-                    Text(w.t("Focused local study helper", "Учебный помощник по уроку", "Asistent local pentru lecție"), style = MaterialTheme.typography.bodySmall)
+                    Text(if (examPreparation) w.t("Exam preparation", "Подготовка к контрольной", "Pregătire pentru test") else displayContext, style = MaterialTheme.typography.titleMedium)
+                    Text(displayContext.takeIf { examPreparation } ?: w.t("Focused local study helper", "Учебный помощник по уроку", "Asistent local pentru lecție"), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -113,7 +115,7 @@ fun LessonStudyAssistantScreen(
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(w.t("Explain the main idea", "Объясни главное", "Explică ideea principală"), w.t("Give me a hint", "Дай подсказку", "Dă-mi un indiciu"), w.t("Check my reasoning", "Проверь ход решения", "Verifică raționamentul")).forEach { seed ->
+                (if (examPreparation) listOf(w.t("Make a revision plan", "Составь план повторения", "Fă un plan de recapitulare"), w.t("Quiz me one question at a time", "Проверь меня вопросами по одному", "Testează-mă cu câte o întrebare"), w.t("Explain the hardest topic", "Объясни самую сложную тему", "Explică subiectul cel mai dificil")) else listOf(w.t("Explain the main idea", "Объясни главное", "Explică ideea principală"), w.t("Give me a hint", "Дай подсказку", "Dă-mi un indiciu"), w.t("Check my reasoning", "Проверь ход решения", "Verifică raționamentul"))).forEach { seed ->
                     AssistChip(onClick = { prompt = seed }, label = { Text(seed) })
                 }
             }
