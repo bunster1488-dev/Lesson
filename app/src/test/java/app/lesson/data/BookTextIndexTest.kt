@@ -44,7 +44,7 @@ class BookTextIndexTest {
                 IndexedBookTextPage(book.id, book.title, 3, first.text),
                 IndexedBookTextPage(book.id, book.title, 8, "școală: alt text")
             ),
-            dao.indexedBookTextPages(limit = 10, maxCharacters = 100)
+            dao.indexedBookTextPages(limit = 10, maxCharacters = 100, subjectId = subject.id)
         )
         assertEquals(2, dao.observeBookTextIndexes().first().single().pageCount)
         assertTrue(dao.bookTextIndex(book.id)!!.truncated)
@@ -84,7 +84,7 @@ class BookTextIndexTest {
         dao.upsertBook(changedSource)
         assertNull(dao.bookTextIndex(book.id))
         assertNull(repository.bookTextPage(book.id, 1))
-        assertTrue(dao.indexedBookTextPages(limit = 10, maxCharacters = 100).isEmpty())
+        assertTrue(dao.indexedBookTextPages(limit = 10, maxCharacters = 100, subjectId = subject.id).isEmpty())
         assertFalse(repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, listOf(oldPage)))
         assertTrue(repository.replaceBookTextIndex(changedSource, BookTextIndexStatus.NO_TEXT))
         assertEquals(BookTextIndexStatus.NO_TEXT, dao.bookTextIndex(book.id)?.status)

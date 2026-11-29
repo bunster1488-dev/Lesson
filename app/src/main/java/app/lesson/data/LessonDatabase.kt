@@ -81,11 +81,11 @@ interface LessonDao {
         JOIN book_text_indexes AS indexes ON indexes.bookId = pages.bookId
         JOIN books ON books.id = indexes.bookId
             AND books.uri = indexes.sourceUri AND books.mimeType = indexes.sourceMimeType
-        WHERE indexes.status = 'READY'
+        WHERE indexes.status = 'READY' AND (:subjectId IS NULL OR books.subjectId = :subjectId)
         ORDER BY books.id, pages.pageNumber
         LIMIT :limit
     """)
-    suspend fun indexedBookTextPages(limit: Int, maxCharacters: Int): List<IndexedBookTextPage>
+    suspend fun indexedBookTextPages(limit: Int, maxCharacters: Int, subjectId: Long?): List<IndexedBookTextPage>
 
     @Query("""
         SELECT pages.bookId, books.title, pages.pageNumber, pages.text

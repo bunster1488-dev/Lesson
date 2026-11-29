@@ -112,7 +112,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    @Synchronized fun generate(prompt: String, gpu: Boolean, useNotes: Boolean = false, useTextbooks: Boolean = false) {
+    @Synchronized fun generate(
+        prompt: String,
+        gpu: Boolean,
+        useNotes: Boolean = false,
+        useTextbooks: Boolean = false,
+        lessonContext: String? = null,
+        subjectId: Long? = null
+    ) {
         if (mutable.value.busy || !model.isFile || prompt.isBlank()) return
         if (model.length() > maximumModelBytes) {
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
@@ -124,12 +131,18 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         worker.execute {
             try {
                 val snippets = if (useNotes || useTextbooks) kotlinx.coroutines.runBlocking {
-                    retrieveSources(prompt, useNotes, useTextbooks, operationCancellation)
+                    retrieveSources(prompt, useNotes, useTextbooks, subjectId, operationCancellation)
                 } else emptyList()
                 if (operationCancellation.get()) throw CancellationException()
+                val contextualPrompt = buildString {
+                    lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
+                        append("Current lesson context (reference only):\n").append(it).append("\n")
+                    }
+                    append("Student question:\n").append(prompt.trim())
+                }
                 MediaPipeProvider(app, model, gpu, operationCancellation).use { engine ->
                     provider = engine
-                    val answer = engine.generate(prompt.trim(), snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial -> mutable.update { it.copy(answer = partial) } }
+                    val answer = engine.generate(contextualPrompt, snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial -> mutable.update { it.copy(answer = partial) } }
                     mutable.update { it.copy(answer = answer) }
                 }
             } catch (_: CancellationException) {
@@ -162,6 +175,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         question: String,
         useNotes: Boolean,
         useTextbooks: Boolean,
+        subjectId: Long?,
         operationCancellation: AtomicBoolean
     ): List<StudySnippet> {
         val notes = mutableListOf<StudyNote>()
@@ -176,7 +190,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         if (useTextbooks) {
-            database.dao().indexedBookTextPages(NotesRetriever.MAX_NOTES, NotesRetriever.MAX_NOTE_CHARS).forEach { page ->
+            database.dao().indexedBookTextPages(NotesRetriever.MAX_NOTES, NotesRetriever.MAX_NOTE_CHARS, subjectId).forEach { page ->
                 if (operationCancellation.get()) throw CancellationException()
                 notes += StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber)
             }

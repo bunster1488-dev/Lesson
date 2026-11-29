@@ -22,7 +22,11 @@ import app.lesson.ui.LocalWords
 import java.util.Locale
 
 /** Library destination; model import and inference never require network access or a key. */
-@Composable fun AiScreen(onOpenBook: (Long, Int) -> Unit = { _, _ -> }) {
+@Composable fun AiScreen(
+    lessonContext: String? = null,
+    lessonSubjectId: Long? = null,
+    onOpenBook: (Long, Int) -> Unit = { _, _ -> }
+) {
     val vm: AiViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val w = LocalWords.current
@@ -39,6 +43,17 @@ import java.util.Locale
         item {
             Text(w.t("Local study assistant", "Локальный помощник", "Asistent local"), style = MaterialTheme.typography.headlineSmall)
             Text(w.t("Your model runs on this device. Questions and answers stay here.", "Модель работает на этом устройстве. Вопросы и ответы остаются здесь.", "Modelul rulează pe acest dispozitiv. Întrebările și răspunsurile rămân aici."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        lessonContext?.let { context ->
+            item {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(
+                        w.t("Current lesson · $context", "Текущий урок · $context", "Lecția curentă · $context"),
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
         }
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -91,7 +106,7 @@ import java.util.Locale
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 TextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
-            } else Button(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks) }, enabled = state.modelBytes > 0 && prompt.isNotBlank()) { Text(w.t("Ask locally", "Спросить локально", "Întreabă local")) }
+            } else Button(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId) }, enabled = state.modelBytes > 0 && prompt.isNotBlank()) { Text(w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
         state.problem?.let { problem -> item {
             Text(when (problem) {

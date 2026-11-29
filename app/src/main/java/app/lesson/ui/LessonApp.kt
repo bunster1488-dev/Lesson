@@ -85,6 +85,8 @@ import java.util.Locale
     var importSubject by rememberSaveable { mutableStateOf<Long?>(null) }
     var readingBookId by rememberSaveable { mutableStateOf<Long?>(null) }
     var aiOpen by rememberSaveable { mutableStateOf(false) }
+    var aiLessonContext by rememberSaveable { mutableStateOf<String?>(null) }
+    var aiLessonSubjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     var calculatorOpen by rememberSaveable { mutableStateOf(false) }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
@@ -147,7 +149,7 @@ import java.util.Locale
         return
     }
     if (aiOpen || calculatorOpen) {
-        val close = { aiOpen = false; calculatorOpen = false }
+        val close = { aiOpen = false; calculatorOpen = false; aiLessonContext = null; aiLessonSubjectId = null }
         BackHandler(onBack = close)
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             TopAppBar(title = { Text(if (aiOpen) "AI Engine" else calculatorTitle) }, navigationIcon = {
@@ -157,7 +159,10 @@ import java.util.Locale
             })
         }) { padding ->
             Box(Modifier.padding(padding)) {
-                if (aiOpen) AiScreen(onOpenBook = { bookId, pageNumber ->
+                if (aiOpen) AiScreen(
+                    lessonContext = aiLessonContext,
+                    lessonSubjectId = aiLessonSubjectId,
+                    onOpenBook = { bookId, pageNumber ->
                     aiOpen = false
                     readingBookId = bookId
                     readingPage = (pageNumber - 1).coerceAtLeast(0)
@@ -194,7 +199,13 @@ import java.util.Locale
                         todayMode = tab == 0,
                         onAdd = { add(it) }, onEdit = { form = it }, onDelete = { remove(it) },
                         onToggle = { toggle(it) }, clock = clock, closedLessonDays = closedLessonDays,
-                        onSetLessonDayClosed = vm::setLessonDayClosed
+                        onSetLessonDayClosed = vm::setLessonDayClosed,
+                        onStudyLesson = { lesson ->
+                            aiLessonSubjectId = lesson.subjectId
+                            val subjectName = subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
+                            aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
+                            aiOpen = true
+                        }
                     )
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
                     3 -> LibraryScreen(
@@ -260,7 +271,7 @@ import java.util.Locale
             LessonMenuOption(w.library, Icons.Outlined.AutoStories) { tab = 3 },
             LessonMenuOption("LessCards", Icons.Outlined.Style) { lessCardsOpen = true },
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
-            LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiOpen = true },
+            LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true },
             LessonMenuOption(w.settings, Icons.Outlined.Tune) { settings = true },
             LessonMenuOption(w.add, Icons.Outlined.Add) { addMenu = true }
         ),

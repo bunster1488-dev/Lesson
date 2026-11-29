@@ -65,7 +65,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onToggle: (HomeworkEntity) -> Unit,
     clock: State<LocalDateTime> = rememberLessonTime(),
     closedLessonDays: Set<Long> = emptySet(),
-    onSetLessonDayClosed: ((Long, Boolean) -> Unit)? = null
+    onSetLessonDayClosed: ((Long, Boolean) -> Unit)? = null,
+    onStudyLesson: (LessonEntity) -> Unit = {}
 ) {
     val w = LocalWords.current
     val now by clock
@@ -90,7 +91,13 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
     val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
-    val active = if (date == today) LessonTimetable.currentOrNext(dayLessons, now.hour * 60 + now.minute) else null
+    val minuteOfDay = now.hour * 60 + now.minute
+    val lessonState = if (todayMode) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
+    val active = when (val state = lessonState) {
+        is LessonContextState.Active -> state.lesson
+        is LessonContextState.Upcoming -> state.lesson
+        else -> if (!todayMode && date == today) LessonTimetable.currentOrNext(dayLessons, minuteOfDay) else null
+    }
     LazyColumn(Modifier.fillMaxSize(),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
         item {
             if(subjects.isNotEmpty()||!todayMode) {
@@ -129,7 +136,15 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     Text(if (dayClosed) w.reopenLessonDay else w.closeLessonDay)
                 }
             }
-            if(active!=null) {
+            if (lessonState is LessonContextState.Active) {
+                ActiveLessonCard(
+                    state = lessonState,
+                    subjectName = subjectMap[lessonState.lesson.subjectId]?.name.orEmpty(),
+                    nextSubjectName = lessonState.nextLesson?.let { subjectMap[it.subjectId]?.name },
+                    now = now,
+                    onStudy = { onStudyLesson(lessonState.lesson) }
+                )
+            } else if(active!=null) {
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),color=MaterialTheme.colorScheme.primary,fontSize=13.sp)}
@@ -199,6 +214,66 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={TextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={TextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
 }
 
+
+@Composable
+private fun ActiveLessonCard(
+    state: LessonContextState.Active,
+    subjectName: String,
+    nextSubjectName: String?,
+    now: LocalDateTime,
+    onStudy: () -> Unit
+) {
+    val words = LocalWords.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                Spacer(Modifier.width(9.dp))
+                Text(words.t("IN CLASS", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.weight(1f))
+                Text("${time(state.lesson.startMinute)} — ${time(state.lesson.startMinute + state.lesson.durationMinutes)}", style = MaterialTheme.typography.labelMedium)
+            }
+            Text(
+                subjectName,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 2,
+                modifier = Modifier.semantics { contentDescription = words.t("Current lesson", "Текущий урок", "Lecția curentă") + ": $subjectName" }
+            )
+            Text(
+                time(now.hour * 60 + now.minute),
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { contentDescription = words.t("Current time", "Текущее время", "Ora curentă") + " " + time(now.hour * 60 + now.minute) }
+            )
+            LinearProgressIndicator(
+                progress = { state.progress },
+                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+            )
+            Text(
+                words.t("${state.remainingMinutes} min until the break", "До перемены ${state.remainingMinutes} мин", "${state.remainingMinutes} min până la pauză"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                when {
+                    nextSubjectName != null -> words.t("Next: $nextSubjectName · ${state.laterLessons + 1} lessons left", "Далее: $nextSubjectName · осталось уроков: ${state.laterLessons + 1}", "Urmează: $nextSubjectName · mai sunt ${state.laterLessons + 1} lecții")
+                    else -> words.t("Last lesson today", "Последний урок сегодня", "Ultima lecție de azi")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(onClick = onStudy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(words.t("Study this lesson", "Помощник по уроку", "Învață pentru această lecție"))
+            }
+        }
+    }
+}
 
 @Composable private fun PlannerDateControls(date:LocalDate,today:LocalDate,selectedDate:Long,onDate:(Long)->Unit,onChooseMonth:()->Unit) {
     val w=LocalWords.current

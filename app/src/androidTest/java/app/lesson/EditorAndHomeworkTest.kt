@@ -125,7 +125,7 @@ class EditorAndHomeworkTest {
         }
         compose.onNodeWithText("Week B").performScrollTo().performClick()
         compose.onNodeWithText("Teacher (optional)").performScrollTo().performTextInput("Éva Павлова")
-        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { saved.get() }
         val lesson = runBlocking { db.dao().allLessons().single() }
         assertEquals(LessonRecurrence.WEEK_B, lesson.recurrence)
@@ -157,6 +157,29 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("10:").assertExists()
         end.performTextInput("20")
         compose.onNodeWithText("10:20").assertExists()
+    }
+
+    @Test fun activeLessonShowsClockProgressAndExplicitStudyEntry() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val lesson = LessonEntity(5, 1, 6, 9 * 60, 45, room = "Room 4")
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
+        val opened = AtomicBoolean(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                        onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
+                        clock = clock, onStudyLesson = { opened.set(it.id == lesson.id) }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Current lesson: Mathematics").assertIsDisplayed()
+        compose.onNodeWithText("09:15").assertIsDisplayed()
+        compose.onNodeWithText("30 min until the break").assertIsDisplayed()
+        compose.onNodeWithText("Study this lesson").performClick()
+        assertTrue(opened.get())
     }
 
     @Test fun subjectEditorValidatesAndPersistsUnicodeNameAfterStateRestore() {

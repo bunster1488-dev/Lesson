@@ -35,4 +35,20 @@ class LessonTimetableTest {
         assertEquals(next, LessonTimetable.currentOrNext(lessons, 525))
         assertNull(LessonTimetable.currentOrNext(lessons, 585))
     }
+
+    @Test fun contextStateTracksUpcomingActiveBreakAndFinishedLessons() {
+        val first = LessonEntity(1, 1, 1, 540, 45)
+        val second = LessonEntity(2, 1, 1, 600, 40)
+        assertEquals(LessonContextState.Empty, LessonTimetable.contextState(emptyList(), 550))
+        assertEquals(LessonContextState.Upcoming(first, 5, 1), LessonTimetable.contextState(listOf(first, second), 535))
+        val active = LessonTimetable.contextState(listOf(first, second), 555) as LessonContextState.Active
+        assertEquals(first, active.lesson)
+        assertEquals(15, active.elapsedMinutes)
+        assertEquals(30, active.remainingMinutes)
+        assertEquals(1f / 3f, active.progress, 0.0001f)
+        assertEquals(second, active.nextLesson)
+        assertEquals(1, active.laterLessons)
+        assertEquals(LessonContextState.Upcoming(second, 15, 0), LessonTimetable.contextState(listOf(first, second), 585))
+        assertEquals(LessonContextState.Finished, LessonTimetable.contextState(listOf(first, second), 640))
+    }
 }
