@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Runs real Compose editors and real Room writes in an isolated test database. */
 @RunWith(AndroidJUnit4::class)
@@ -180,6 +181,27 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("30 min until the break").assertIsDisplayed()
         compose.onNodeWithText("Study this lesson").performClick()
         assertTrue(opened.get())
+    }
+
+    @Test fun lessonEditorCanReuseAPreviouslySavedPeriod() {
+        val subject = SubjectEntity(1, "Biology")
+        val saved = AtomicReference<LessonEntity?>()
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    EditSheet(
+                        EditRequest("lesson"), listOf(subject), date, {},
+                        { saved.set(it as LessonEntity) }, {},
+                        timePresets = listOf(9 * 60 to 50)
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("09:00–09:50").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { saved.get() != null }
+        assertEquals(9 * 60, saved.get()!!.startMinute)
+        assertEquals(50, saved.get()!!.durationMinutes)
     }
 
     @Test fun subjectEditorValidatesAndPersistsUnicodeNameAfterStateRestore() {

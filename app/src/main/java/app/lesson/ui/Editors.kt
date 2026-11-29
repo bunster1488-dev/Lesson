@@ -32,7 +32,7 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 
 data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null) : java.io.Serializable
-@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={}) {
+@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList()) {
     val w=LocalWords.current;val entity=request.entity;val scope=rememberCoroutineScope()
     val draftToken=rememberSaveable{java.util.UUID.randomUUID().toString()}
     val draftViewModel:NoteDraftViewModel=viewModel(key="lesson-note-drafts")
@@ -45,8 +45,8 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     LaunchedEffect(subjects){if(subjectId==0L)subjects.firstOrNull()?.let{subjectId=it.id}}
     var day by rememberSaveable{mutableIntStateOf((entity as? LessonEntity)?.dayOfWeek?:LocalDate.ofEpochDay(date).dayOfWeek.value)}
     var start by rememberSaveable{mutableStateOf((entity as? LessonEntity)?.let{time(it.startMinute)}?:"08:00")}
-    val originalDuration = (entity as? LessonEntity)?.durationMinutes ?: 45
-    var end by rememberSaveable { mutableStateOf((entity as? LessonEntity)?.let { time(it.startMinute + it.durationMinutes) } ?: time(8 * 60 + originalDuration)) }
+    var baseDuration by rememberSaveable { mutableIntStateOf((entity as? LessonEntity)?.durationMinutes ?: 45) }
+    var end by rememberSaveable { mutableStateOf((entity as? LessonEntity)?.let { time(it.startMinute + it.durationMinutes) } ?: time(8 * 60 + baseDuration)) }
     var endEdited by rememberSaveable { mutableStateOf(false) }
     var room by rememberSaveable{mutableStateOf((entity as? LessonEntity)?.room?:"")}
     var teacher by rememberSaveable { mutableStateOf((entity as? LessonEntity)?.teacher.orEmpty()) }
@@ -108,13 +108,31 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){(1..7).forEach{d->FilterChip(selected=day==d,onClick={day=d;dirty=true},label={Text(DayOfWeek.of(d).getDisplayName(TextStyle.SHORT,w.locale))})}}
+                    if (timePresets.isNotEmpty()) {
+                        Text(w.t("Reuse a saved lesson time", "Повторить время урока", "Reutilizează o oră salvată"), style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            timePresets.distinct().take(8).forEach { (presetStart, presetDuration) ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        baseDuration = presetDuration
+                                        start = time(presetStart)
+                                        end = time(presetStart + presetDuration)
+                                        endEdited = false
+                                        dirty = true
+                                    },
+                                    label = { Text("${time(presetStart)}–${time(presetStart + presetDuration)}") }
+                                )
+                            }
+                        }
+                    }
                     var timePicker by remember{mutableStateOf(false)}
                     OutlinedTextField(
                         value = start.filter(Char::isDigit),
                         onValueChange = { raw ->
                             start = raw.filter(Char::isDigit).take(4)
                             parseTime(start)?.let { startMinute ->
-                                if (!endEdited && startMinute + originalDuration <= 1440) end = time(startMinute + originalDuration)
+                                if (!endEdited && startMinute + baseDuration <= 1440) end = time(startMinute + baseDuration)
                             }
                             dirty = true
                         },
@@ -127,7 +145,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         supportingText = { if (minute == null) Text(w.t("Use 24-hour time, for example 08:30", "Введите время, например 08:30", "Introdu ora, de exemplu 08:30")) },
                         trailingIcon = { IconButton(onClick = { timePicker = true }) { Icon(Icons.Outlined.Schedule, w.t("Choose time", "Выбрать время", "Alege ora")) } }
                     )
-                    if(timePicker){val clock=rememberTimePickerState(initialHour=(minute?:480)/60,initialMinute=(minute?:480)%60,is24Hour=true);AlertDialog(onDismissRequest={timePicker=false},confirmButton={TextButton(onClick={val selected=clock.hour*60+clock.minute;start=time(selected);if(!endEdited&&selected+originalDuration<=1440)end=time(selected+originalDuration);dirty=true;timePicker=false}){Text(w.save)}},dismissButton={TextButton(onClick={timePicker=false}){Text(w.cancel)}},text={TimePicker(clock)})}
+                    if(timePicker){val clock=rememberTimePickerState(initialHour=(minute?:480)/60,initialMinute=(minute?:480)%60,is24Hour=true);AlertDialog(onDismissRequest={timePicker=false},confirmButton={TextButton(onClick={val selected=clock.hour*60+clock.minute;start=time(selected);if(!endEdited&&selected+baseDuration<=1440)end=time(selected+baseDuration);dirty=true;timePicker=false}){Text(w.save)}},dismissButton={TextButton(onClick={timePicker=false}){Text(w.cancel)}},text={TimePicker(clock)})}
                     OutlinedTextField(
                         value = end.filter(Char::isDigit),
                         onValueChange = { raw -> end = raw.filter(Char::isDigit).take(4); endEdited = true; dirty = true },
