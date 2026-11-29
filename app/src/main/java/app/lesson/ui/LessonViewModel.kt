@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import app.lesson.data.*
+import app.lesson.system.LessonWidget
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -20,12 +21,28 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     val preferences = safe(prefs.flow).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Preferences())
     val subjects = safe(dao.observeSubjects()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val lessons = safe(dao.observeLessons()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val closedLessonDays = safe(dao.observeClosedLessonDays()).map { it.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val homework = safe(dao.observeHomework()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val grades = safe(dao.observeGrades()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val notes = safe(dao.observeNotes()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val books = safe(dao.observeBooks()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val calculatorHistory = safe(prefs.calculatorHistory)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setLessonDayClosed(epochDay: Long, closed: Boolean) {
+        viewModelScope.launch {
+            try {
+                if (closed) dao.closeLessonDay(LessonDayClosureEntity(epochDay))
+                else dao.reopenLessonDay(epochDay)
+                LessonWidget.refresh(getApplication())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errors.emit(Unit)
+            }
+        }
+    }
 
     fun saveCalculation(entry: String) {
         viewModelScope.launch {
@@ -43,13 +60,15 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     fun preferences(p:Preferences) = viewModelScope.launch {try{prefs.save(p)}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
     fun remove(entity:Any)=viewModelScope.launch {
         try {
+            var linkedBooks = emptyList<Long>()
             val linked=if(entity is SubjectEntity)database.withTransaction {
+                linkedBooks = dao.allBooks().filter { it.subjectId == entity.id }.map { it.id }
                 Triple(dao.allLessons().filter{it.subjectId==entity.id},dao.allHomework().filter{it.subjectId==entity.id},dao.allGrades().filter{it.subjectId==entity.id}).also{dao.deleteSubject(entity)}
             }else null
             when(entity){is LessonEntity->dao.deleteLesson(entity);is HomeworkEntity->dao.deleteHomework(entity);is GradeEntity->dao.deleteGrade(entity);is NoteEntity->dao.deleteNote(entity);is BookEntity->dao.deleteBook(entity)}
             undo.value=UndoAction(System.nanoTime()){
                 when(entity){
-                    is SubjectEntity->database.withTransaction{dao.upsertSubject(entity);linked?.first?.forEach{dao.upsertLesson(it)};linked?.second?.forEach{dao.upsertHomework(it)};linked?.third?.forEach{dao.upsertGrade(it)}}
+                    is SubjectEntity->database.withTransaction{dao.upsertSubject(entity);linked?.first?.forEach{dao.upsertLesson(it)};linked?.second?.forEach{dao.upsertHomework(it)};linked?.third?.forEach{dao.upsertGrade(it)}; linkedBooks.forEach { id -> if (dao.allBooks().any { it.id == id && it.subjectId == null }) dao.setBookSubject(id, entity.id) }}
                     is LessonEntity->dao.upsertLesson(entity);is HomeworkEntity->dao.upsertHomework(entity);is GradeEntity->dao.upsertGrade(entity);is NoteEntity->dao.upsertNote(entity);is BookEntity->dao.upsertBook(entity)
                 }
             }

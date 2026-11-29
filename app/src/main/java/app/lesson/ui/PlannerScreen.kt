@@ -63,7 +63,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onEdit: (EditRequest) -> Unit,
     onDelete: (Any) -> Unit,
     onToggle: (HomeworkEntity) -> Unit,
-    clock: State<LocalDateTime> = rememberLessonTime()
+    clock: State<LocalDateTime> = rememberLessonTime(),
+    closedLessonDays: Set<Long> = emptySet(),
+    onSetLessonDayClosed: ((Long, Boolean) -> Unit)? = null
 ) {
     val w = LocalWords.current
     val now by clock
@@ -81,7 +83,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val fontScale = LocalDensity.current.fontScale
     val timeWidth = maxOf(58.dp, 50.dp * fontScale)
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
-    val dayLessons = LessonTimetable.lessonsOn(lessons, date).filter { lesson ->
+    val epochDay = date.toEpochDay()
+    val dayClosed = epochDay in closedLessonDays
+    val dayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed).filter { lesson ->
         subjectMap[lesson.subjectId]?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
@@ -117,6 +121,14 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             if(!todayMode) OutlinedTextField(plannerQuery,{plannerQuery=it},Modifier.fillMaxWidth().padding(top=16.dp),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
             Spacer(Modifier.height(12.dp))
+            if (dayClosed) {
+                Text(w.noClasses, style = MaterialTheme.typography.titleMedium)
+            }
+            if (!todayMode && onSetLessonDayClosed != null) {
+                TextButton(onClick = { onSetLessonDayClosed(epochDay, !dayClosed) }) {
+                    Text(if (dayClosed) w.reopenLessonDay else w.closeLessonDay)
+                }
+            }
             if(active!=null) {
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
@@ -135,7 +147,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 EmptyPanel(w.t("Your day, in focus","Ваш день — под контролем","Ziua ta, mai clară"),w.t("Add your subjects to build your timetable. Everything stays on your device.","Добавьте предметы и своё расписание. Всё хранится на устройстве.","Adaugă disciplinele și orarul tău. Totul rămâne pe dispozitiv."),w.t("Add your first subject","Добавить первый предмет","Adaugă prima disciplină"),{onAdd("subject")})
             }
             if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
-            if(dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+            if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
         }
         items(dayLessons,key={"lesson-${it.id}"}) { lesson->
             val subject=subjectMap[lesson.subjectId]

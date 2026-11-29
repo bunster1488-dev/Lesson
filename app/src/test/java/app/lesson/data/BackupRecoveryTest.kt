@@ -3,6 +3,7 @@ package app.lesson.data
 import android.content.Context
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -70,6 +71,54 @@ class BackupRecoveryTest {
         // Undo itself keeps a recovery snapshot, so an accidental undo remains reversible.
         repository.restorePrevious()
         assertEquals(olderState, state())
+    }
+
+    @Test fun closedDaysUseV3AndSurviveImportAndRecoveryWhileOlderBackupsStayCompatible() = runBlocking {
+        populate()
+        val v1 = repository.exportJson()
+        assertEquals(1, JSONObject(v1).getInt("version"))
+        val lesson = dao.allLessons().single().copy(recurrence = LessonRecurrence.WEEK_A, teacher = "Popescu")
+        dao.upsertLesson(lesson)
+        val v2 = repository.exportJson()
+        assertEquals(2, JSONObject(v2).getInt("version"))
+
+        val closures = listOf(LessonDayClosureEntity(20_000), LessonDayClosureEntity(20_007))
+        closures.forEach { dao.closeLessonDay(it) }
+        dao.closeLessonDay(closures.first())
+        val v3 = repository.exportJson()
+        assertEquals(3, JSONObject(v3).getInt("version"))
+        assertEquals(closures, LessonRepository.parseBackup(v3).lessonDayClosures)
+
+        repository.importJson(v2)
+        assertTrue(dao.allLessonDayClosures().isEmpty())
+        assertEquals(lesson, dao.allLessons().single())
+        repository.restorePrevious()
+        assertEquals(closures, dao.allLessonDayClosures())
+        assertEquals(lesson, dao.allLessons().single())
+        assertEquals(1L, dao.allHomework().single().id)
+
+        repository.importJson(v1)
+        assertTrue(dao.allLessonDayClosures().isEmpty())
+        assertEquals(LessonRecurrence.WEEKLY, dao.allLessons().single().recurrence)
+        repository.importJson(v3)
+        assertEquals(closures, dao.allLessonDayClosures())
+        assertEquals(lesson, dao.allLessons().single())
+    }
+
+    @Test fun cardsAndReviewScheduleSurviveBackupAndUndo() = runBlocking {
+        val legacy = repository.exportJson()
+        val cards = database.lessCardsDao()
+        val deck = app.lesson.lesscards.LessCardsDeckEntity(7, "Romanian")
+        val card = app.lesson.lesscards.LessCardsCardEntity(9, 7, "bune", "good", 20_002, 4, 2)
+        cards.upsertDeck(deck)
+        cards.upsertCard(card)
+        val backup = repository.exportJson()
+        assertEquals(4, JSONObject(backup).getInt("version"))
+        repository.importJson(legacy)
+        assertTrue(cards.allDecks().isEmpty())
+        repository.restorePrevious()
+        assertEquals(listOf(deck), cards.allDecks())
+        assertEquals(listOf(card), cards.allCards())
     }
 
     @Test fun snapshotDirectoryFailureDoesNotReplaceAnyLiveData() = runBlocking {

@@ -35,3 +35,9 @@ Menu circle is physically LEFT, separate from the right floating three-tab pill.
 The clock hand, calendar rings/agenda strokes, chart bars and menu strokes animate their own vector geometry. No whole-glyph spin and no permanent loop. A local specular rim/inner reflection produces a restrained optical lens against an opaque surface on API26; this is NOT implemented backdrop blur and must not be described as such. Reduced motion disables drag tracking and deformation and snaps indicator changes. App labels remain visible and all destinations retain native selection semantics; large-font labels wrap to two lines, TalkBack gets the full untruncated localized label.
 
 Reference research was reused. Contact sheet plus 16frames at8fps over12–14s were visually inspected; no precise reference damping/framerate can be inferred from that recording. Central compile/device evidence and final pass3 remain open.
+
+## Lesson 8 dock pass
+
+The indicator deforms from velocity during drag and the release spring. The three glyphs animate a clock hand, calendar details and a staggered chart. The menu button tracks sheet-open state and the rows enter with staggered transforms. The lens uses local lighting and shape deformation. The Material sheet itself retains platform transitions, including when the app's custom motion is reduced.
+
+References reused: [Material motion physics](https://m3.material.io/styles/motion/overview/how-it-works) and the Compose documentation above.

@@ -12,11 +12,11 @@ import app.lesson.data.*
 import app.lesson.ui.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -25,15 +25,22 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Runs real Compose editors and real Room writes in an isolated test database. */
 @RunWith(AndroidJUnit4::class)
 class EditorAndHomeworkTest {
-    @get:Rule val compose = createComposeRule()
+    private val compose = createComposeRule()
     private lateinit var db: LessonDatabase
     private val date = LocalDate.of(2026, 11, 28).toEpochDay()
 
-    @Before fun createDatabase() {
-        db = Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext,
-            LessonDatabase::class.java).build()
-    }
-    @After fun closeDatabase() { db.close() }
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(object : ExternalResource() {
+        override fun before() {
+            db = Room.inMemoryDatabaseBuilder(
+                InstrumentationRegistry.getInstrumentation().targetContext,
+                LessonDatabase::class.java
+            ).build()
+        }
+
+        override fun after() {
+            db.close()
+        }
+    }).around(compose)
 
     @Test fun todayTimetableFollowsTheClockAcrossMidnight() {
         val before = LocalDateTime.of(2026, 11, 29, 23, 59)
@@ -60,6 +67,48 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("Sunday classroom").assertDoesNotExist()
     }
 
+    @Test fun plannerCanCancelAndRestoreClassesWithoutChangingHomework() {
+        val monday = LocalDate.of(2026, 11, 30).toEpochDay()
+        val subject = SubjectEntity(1, "Mathematics")
+        val lesson = LessonEntity(1, 1, 1, 480, room = "Room 17")
+        val task = HomeworkEntity(1, 1, "Read chapter three", monday)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 30, 7, 0))
+        runBlocking {
+            db.dao().upsertSubject(subject)
+            db.dao().upsertLesson(lesson)
+            db.dao().upsertHomework(task)
+        }
+        compose.setContent {
+            val dates by db.dao().observeClosedLessonDays().collectAsState(initial = emptyList())
+            val scope = rememberCoroutineScope()
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        listOf(subject), listOf(lesson), listOf(task), monday,
+                        onDate = {}, todayMode = false, onAdd = {}, onEdit = {}, onDelete = {},
+                        onToggle = {}, clock = clock, closedLessonDays = dates.toSet(),
+                        onSetLessonDayClosed = { day, closed ->
+                            scope.launch {
+                                if (closed) db.dao().closeLessonDay(LessonDayClosureEntity(day))
+                                else db.dao().reopenLessonDay(day)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Room 17").assertIsDisplayed()
+        compose.onNodeWithText("Mark as no classes").performClick()
+        compose.waitUntil(5_000) { runBlocking { db.dao().isLessonDayClosed(monday) } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Restore classes").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Room 17").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Read chapter three").assertIsDisplayed()
+        compose.onNodeWithText("Restore classes").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Room 17").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Room 17").assertIsDisplayed()
+        assertEquals(task, runBlocking { db.dao().allHomework().single() })
+    }
+
     @Test fun editorPersistsAlternatingWeekAndTeacher() {
         val subject = SubjectEntity(1, "Mathematics")
         runBlocking { db.dao().upsertSubject(subject) }
@@ -81,6 +130,33 @@ class EditorAndHomeworkTest {
         val lesson = runBlocking { db.dao().allLessons().single() }
         assertEquals(LessonRecurrence.WEEK_B, lesson.recurrence)
         assertEquals("Éva Павлова", lesson.teacher)
+    }
+
+    @Test fun lessonTimeFieldsInsertColonAndKeepEndAligned() {
+        val subject = SubjectEntity(1, "Mathematics")
+        runBlocking { db.dao().upsertSubject(subject) }
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    EditSheet(EditRequest("lesson"), listOf(subject), date, {}, {}, {})
+                }
+            }
+        }
+        val start = compose.onNodeWithText("Start time · HH:MM").performScrollTo()
+        start.performClick()
+        start.performTextClearance()
+        start.performTextInput("09")
+        compose.onNodeWithText("09:").assertExists()
+        start.performTextInput("30")
+        compose.onNodeWithText("09:30").assertExists()
+        compose.onNodeWithText("10:15").assertExists()
+        val end = compose.onNodeWithText("End time · HH:MM").performScrollTo()
+        end.performClick()
+        end.performTextClearance()
+        end.performTextInput("10")
+        compose.onNodeWithText("10:").assertExists()
+        end.performTextInput("20")
+        compose.onNodeWithText("10:20").assertExists()
     }
 
     @Test fun subjectEditorValidatesAndPersistsUnicodeNameAfterStateRestore() {

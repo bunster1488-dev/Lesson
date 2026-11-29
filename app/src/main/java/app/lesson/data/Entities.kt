@@ -37,6 +37,13 @@ data class LessonEntity(
     }
 }
 
+@Entity(tableName = "lesson_day_closures")
+data class LessonDayClosureEntity(@PrimaryKey val epochDay: Long) {
+    init {
+        require(epochDay in -719162L..2932896L)
+    }
+}
+
 @Entity(tableName = "homework", foreignKeys = [ForeignKey(entity = SubjectEntity::class,
     parentColumns = ["id"], childColumns = ["subjectId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index("subjectId")])
@@ -87,16 +94,67 @@ data class NoteEntity(
     }
 }
 
-@Entity(tableName = "books")
+@Entity(
+    tableName = "books",
+    foreignKeys = [ForeignKey(
+        entity = SubjectEntity::class, parentColumns = ["id"], childColumns = ["subjectId"],
+        onDelete = ForeignKey.SET_NULL
+    )],
+    indices = [Index("subjectId")]
+)
 data class BookEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val uri: String,
-    val mimeType: String = "application/pdf"
+    val mimeType: String = "application/pdf",
+    val subjectId: Long? = null
 ) : java.io.Serializable {
     init {
         require(id >= 0 && title.isNotBlank() && title.length <= 500)
         require(uri.startsWith("content://") && uri.length <= 8192)
         require(mimeType.length <= 200 && mimeType.isNotBlank())
+        require(subjectId == null || subjectId > 0)
     }
 }
+
+
+enum class BookTextIndexStatus { READY, NO_TEXT, UNSUPPORTED, FAILED }
+
+@Entity(
+    tableName = "book_text_indexes",
+    foreignKeys = [ForeignKey(
+        entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"],
+        onDelete = ForeignKey.CASCADE
+    )]
+)
+data class BookTextIndexEntity(
+    @PrimaryKey val bookId: Long,
+    val sourceUri: String,
+    val sourceMimeType: String,
+    val status: BookTextIndexStatus,
+    val pageCount: Int,
+    val truncated: Boolean = false
+)
+
+@Entity(
+    tableName = "book_text_pages",
+    primaryKeys = ["bookId", "pageNumber"],
+    foreignKeys = [ForeignKey(
+        entity = BookTextIndexEntity::class, parentColumns = ["bookId"], childColumns = ["bookId"],
+        onDelete = ForeignKey.CASCADE
+    )]
+)
+data class BookTextPageEntity(
+    val bookId: Long,
+    val pageNumber: Int,
+    val text: String,
+    val normalizedText: String
+)
+
+data class BookTextPage(val pageNumber: Int, val text: String) {
+    companion object {
+        const val MAX_PAGE_CHARACTERS = 16_000
+    }
+}
+
+data class BookTextMatch(val bookId: Long, val title: String, val pageNumber: Int, val text: String)

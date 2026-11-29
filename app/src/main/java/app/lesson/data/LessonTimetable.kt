@@ -13,7 +13,8 @@ object LessonTimetable {
         return if (weeks % 2 == 0L) LessonRecurrence.WEEK_A else LessonRecurrence.WEEK_B
     }
 
-    fun lessonsOn(lessons: List<LessonEntity>, date: LocalDate): List<LessonEntity> {
+    fun lessonsOn(lessons: List<LessonEntity>, date: LocalDate, dayClosed: Boolean = false): List<LessonEntity> {
+        if (dayClosed) return emptyList()
         val week = alternatingWeek(date)
         return lessons.filter {
             it.dayOfWeek == date.dayOfWeek.value &&

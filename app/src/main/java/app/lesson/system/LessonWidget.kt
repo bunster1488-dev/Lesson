@@ -44,14 +44,18 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             val now = LocalDateTime.now()
             val today = now.toLocalDate()
             val minute = now.hour * 60 + now.minute
-            val next = LessonTimetable.currentOrNext(LessonTimetable.lessonsOn(dao.allLessons(), today), minute)
+            val dayClosed = dao.isLessonDayClosed(today.toEpochDay())
+            val todayLessons = LessonTimetable.lessonsOn(dao.allLessons(), today, dayClosed)
+            val next = LessonTimetable.currentOrNext(todayLessons, minute)
             val count=dao.dueHomeworkCount(today.toEpochDay()+1)
             val prefs=PreferencesStore(applicationContext).flow.first()
             val w=Words(if(prefs.language=="system")Locale.getDefault().language else prefs.language)
             val views=RemoteViews(applicationContext.packageName,R.layout.widget_lesson)
             val dateLabel = today.format(DateTimeFormatter.ofPattern("d MMM", w.locale))
             views.setTextViewText(R.id.widget_header, "Lesson · $dateLabel · ${w.lessonRecurrence(LessonTimetable.alternatingWeek(today))}")
-            views.setTextViewText(R.id.widget_lesson,next?.let{subjects[it.subjectId]?.name}?:w.t("No more lessons today","Уроков на сегодня больше нет","Nicio lecție rămasă astăzi"))
+            val lessonLabel = if (dayClosed) w.noClasses else next?.let { subjects[it.subjectId]?.name }
+                ?: w.t("No more lessons today", "Уроков на сегодня больше нет", "Nicio lecție rămasă astăzi")
+            views.setTextViewText(R.id.widget_lesson, lessonLabel)
             val details = next?.let {
                 val endMinute = it.startMinute + it.durationMinutes
                 val timeRange = String.format(
@@ -60,7 +64,7 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
                 )
                 listOfNotNull(timeRange, it.teacher, it.room.takeIf(String::isNotBlank)).joinToString(" · ")
             }
-            views.setTextViewText(R.id.widget_time, details ?: w.t(
+            views.setTextViewText(R.id.widget_time, if (dayClosed) "" else details ?: w.t(
                 "Open Lesson to plan your day", "Откройте Lesson и спланируйте день", "Deschide Lesson și planifică ziua"
             ))
             views.setTextViewText(R.id.widget_tasks,w.t("$count assignments due by tomorrow","Заданий к завтра: $count","$count teme până mâine"))

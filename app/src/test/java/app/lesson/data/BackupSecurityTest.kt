@@ -57,8 +57,22 @@ class BackupSecurityTest {
         val raw = empty().toString().dropLast(1) + ",\"nested\":" + "[".repeat(10000) + "0" + "]".repeat(10000) + "}"
         rejects(raw)
     }
+    @Test fun v3RejectsMissingDuplicateAndInvalidClosureDates() {
+        fun closure(date: Any) = JSONObject().put("date", date)
+        val v3 = empty().put("version", 3)
+        rejects(v3.toString())
+        for (closures in listOf(
+            JSONArray().put(closure(20_000)).put(closure(20_000)),
+            JSONArray().put(closure("20000")),
+            JSONArray().put(closure(20_000.5)),
+            JSONArray().put(closure(2_932_897))
+        )) {
+            rejects(v3.put("lessonDayClosures", closures).toString())
+        }
+    }
+
     @Test fun futureFormatCannotReplaceData() {
-        rejects(empty().put("version", 3).toString())
+        rejects(empty().put("version", 6).toString())
     }
     @Test fun oversizedInputRejectedBeforeParsing() {
         rejects("x".repeat(LessonRepository.MAX_BACKUP_BYTES + 1))

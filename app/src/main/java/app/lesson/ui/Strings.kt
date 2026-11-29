@@ -24,6 +24,10 @@ class Words(val language: String) {
         LessonRecurrence.WEEK_A -> t("Week A", "Неделя А", "Săptămâna A")
         LessonRecurrence.WEEK_B -> t("Week B", "Неделя Б", "Săptămâna B")
     }
+    val noClasses get() = t("No classes", "Занятий нет", "Nu sunt cursuri")
+    val closeLessonDay get() = t("Mark as no classes", "Отметить день без занятий", "Marchează ziua fără cursuri")
+    val reopenLessonDay get() = t("Restore classes", "Вернуть занятия", "Restabilește cursurile")
+    val lessonDayClosures get() = t("Days marked as no classes", "Дни без занятий", "Zile marcate fără cursuri")
     val homework get() = t("Assignment", "Задание", "Temă")
     val grade get() = t("Grade", "Оценка", "Notă")
     val note get() = t("Study note", "Конспект", "Notiță")

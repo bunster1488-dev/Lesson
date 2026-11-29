@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.LocalDate
 
 /** Tests real SQLite/Room boundaries, not a fake DAO or a second implementation of the parser. */
 @RunWith(RobolectricTestRunner::class)
@@ -153,10 +154,48 @@ class RoomIntegrityTest {
     }
 
     @Test fun roomV1MigratesEveryTableAndPreservesLessonIds() = runBlocking {
+        migrateLegacyRoom(1)
+        assertEquals(LessonRepository.parseBackup(v1Backup), LessonRepository.parseBackup(repository.exportJson()))
+        val newId = dao.upsertLesson(LessonEntity(subjectId = 11, dayOfWeek = 3, startMinute = 480))
+        assertTrue(newId > 12)
+    }
+
+    @Test fun roomV2AddsClosedDatesWithoutChangingTemplatesOrHomework() = runBlocking {
+        migrateLegacyRoom(2)
+        val lesson = LessonEntity(12, 11, 2, 480, 45, "204", LessonRecurrence.WEEK_A, "Popescu")
+        val homework = HomeworkEntity(13, 11, "Read", 20000, true)
+        val expected = LessonRepository.parseBackup(v1Backup).copy(lessons = listOf(lesson))
+        assertEquals(expected, LessonRepository.parseBackup(repository.exportJson()))
+        assertTrue(dao.allLessonDayClosures().isEmpty())
+        val tuesday = LocalDate.of(2026, 1, 6)
+        val epochDay = tuesday.toEpochDay()
+        dao.closeLessonDay(LessonDayClosureEntity(epochDay))
+        assertTrue(dao.isLessonDayClosed(epochDay))
+        assertTrue(LessonTimetable.lessonsOn(dao.allLessons(), tuesday, dao.isLessonDayClosed(epochDay)).isEmpty())
+        val nextWeekA = tuesday.plusWeeks(2)
+        assertEquals(listOf(lesson), LessonTimetable.lessonsOn(
+            dao.allLessons(), nextWeekA, dao.isLessonDayClosed(nextWeekA.toEpochDay())
+        ))
+        assertEquals(homework, dao.allHomework().single())
+        dao.reopenLessonDay(epochDay)
+        assertFalse(dao.isLessonDayClosed(epochDay))
+        assertEquals(listOf(lesson), LessonTimetable.lessonsOn(dao.allLessons(), tuesday))
+    }
+
+    @Test fun roomV4AddsBookSubjectAndEmptyDerivedIndexWithoutChangingExistingRecords() = runBlocking {
+        migrateLegacyRoom(4)
+        assertEquals(BookEntity(16, "Textbook", "content://qa/books/1"), dao.allBooks().single())
+        assertNull(dao.bookTextIndex(16))
+        assertEquals(42L, db.lessCardsDao().allCards().single().id)
+        assertEquals(1, dao.setBookSubject(16, 11))
+        assertEquals(11L, dao.allBooks().single().subjectId)
+    }
+
+    private fun migrateLegacyRoom(version: Int) {
         val databaseName = "lesson-qa-migration.db"
-        val relativeSchema = "schemas/app.lesson.data.LessonDatabase/1.json"
-        val v1Schema = listOf(File(relativeSchema), File("app", relativeSchema)).first { it.isFile }
-        val schema = JSONObject(v1Schema.readText()).getJSONObject("database")
+        val relativeSchema = "schemas/app.lesson.data.LessonDatabase/$version.json"
+        val schemaFile = listOf(File(relativeSchema), File("app", relativeSchema)).first { it.isFile }
+        val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
         context.deleteDatabase(databaseName)
         context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { legacy ->
             val entities = schema.getJSONArray("entities")
@@ -174,19 +213,21 @@ class RoomIntegrityTest {
             val setup = schema.getJSONArray("setupQueries")
             for (index in 0 until setup.length()) legacy.execSQL(setup.getString(index))
             legacy.execSQL("INSERT INTO subjects VALUES (11, 'Physics', -1)")
-            legacy.execSQL("INSERT INTO lessons VALUES (12, 11, 2, 480, 45, '204')")
+            legacy.execSQL("INSERT INTO lessons (id, subjectId, dayOfWeek, startMinute, durationMinutes, room) VALUES (12, 11, 2, 480, 45, '204')")
+            if (version >= 2) legacy.execSQL("UPDATE lessons SET recurrence = 'WEEK_A', teacher = 'Popescu' WHERE id = 12")
             legacy.execSQL("INSERT INTO homework VALUES (13, 11, 'Read', 20000, 1)")
             legacy.execSQL("INSERT INTO grades VALUES (14, 11, 4.0, 5.0, 2.0, 20000, 'Quiz')")
             legacy.execSQL("INSERT INTO notes VALUES (15, 'Formula', 'E = mc²', 12345)")
             legacy.execSQL("INSERT INTO books VALUES (16, 'Textbook', 'content://qa/books/1', 'application/pdf')")
-            legacy.version = 1
+            if (version >= 4) {
+                legacy.execSQL("INSERT INTO lesscards_decks VALUES (41, 'Deck')")
+                legacy.execSQL("INSERT INTO lesscards_cards VALUES (42, 41, 'Question', 'Answer', 20000, 2, 1)")
+            }
+            legacy.version = version
         }
         db.close()
         db = Room.databaseBuilder(context, LessonDatabase::class.java, databaseName)
             .allowMainThreadQueries().build()
-        assertEquals(LessonRepository.parseBackup(v1Backup), LessonRepository.parseBackup(repository.exportJson()))
-        val newId = dao.upsertLesson(LessonEntity(subjectId = 11, dayOfWeek = 3, startMinute = 480))
-        assertTrue(newId > 12)
     }
 
     @Test fun completedAndDeletedHomeworkSurviveDatabaseReopen() = runBlocking {

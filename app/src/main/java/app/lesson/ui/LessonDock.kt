@@ -63,6 +63,7 @@ fun LessonDock(
     onSelect: (Int) -> Unit,
     onMenu: () -> Unit,
     reducedMotion: Boolean,
+    menuOpen: Boolean = false,
 ) {
     val w = LocalWords.current
     val labels = listOf(w.today, w.planner, w.progress)
@@ -76,6 +77,12 @@ fun LessonDock(
     val latestSelected by rememberUpdatedState(selected)
     var dragging by remember { mutableStateOf(false) }
     var fingerPosition by remember { mutableFloatStateOf(initial) }
+    var fingerVelocity by remember { mutableFloatStateOf(0f) }
+    val hovered by remember(rtl) {
+        derivedStateOf {
+            if (dragging) physical(fingerPosition.roundToInt().coerceIn(0, 2)) else -1
+        }
+    }
     var skipSelectionAnimation by remember { mutableStateOf<Int?>(null) }
     var pillWidth by remember { mutableIntStateOf(1) }
     val sources = remember { List(3) { MutableInteractionSource() } }
@@ -94,6 +101,7 @@ fun LessonDock(
     LaunchedEffect(reducedMotion, rtl) {
         if (reducedMotion) {
             dragging = false
+            fingerVelocity = 0f
             position.snapTo(physical(selected.coerceIn(0, 2)).toFloat())
         }
     }
@@ -103,7 +111,7 @@ fun LessonDock(
         } else if (!dragging && selected in 0..2) {
             val target = physical(selected).toFloat()
             if (reducedMotion) position.snapTo(target)
-            else position.animateTo(target, spring(dampingRatio = 0.72f, stiffness = 430f))
+            else position.animateTo(target, spring(dampingRatio = 0.62f, stiffness = 385f))
         }
     }
     val scheme = MaterialTheme.colorScheme
@@ -128,7 +136,7 @@ fun LessonDock(
                     .background(panel)
                     .dockEdge(ink, edge, 40f)
                     .selectable(
-                        selected = selected == -1,
+                        selected = menuOpen || selected == -1,
                         interactionSource = menuSource,
                         indication = null,
                         role = Role.Button,
@@ -140,7 +148,7 @@ fun LessonDock(
                 contentAlignment = Alignment.Center,
             ) {
                 CompositionLocalProvider(LocalContentColor provides ink) {
-                    LessonMenuIcon(selected == -1, reducedMotion, Modifier.size(25.dp))
+                    LessonMenuIcon(menuOpen, reducedMotion, Modifier.size(25.dp))
                 }
             }
             Box(
@@ -174,10 +182,15 @@ fun LessonDock(
                                 scope.launch { position.stop() }
                                 dragging = true
                                 fingerPosition = coordinate(start.position.x)
+                                fingerVelocity = 0f
                                 tracker.addPosition(start.uptimeMillis, start.position)
                                 val released = horizontalDrag(start.id) { change ->
                                     change.consume()
                                     tracker.addPosition(change.uptimeMillis, change.position)
+                                    val elapsed = (change.uptimeMillis - change.previousUptimeMillis).coerceAtLeast(1)
+                                    val instant = ((change.position.x - change.previousPosition.x) / cell * 1000f / elapsed)
+                                        .coerceIn(-12f, 12f)
+                                    fingerVelocity = fingerVelocity * 0.36f + instant * 0.64f
                                     fingerPosition = coordinate(change.position.x)
                                 }
                                 val velocity = (tracker.calculateVelocity().x / cell).coerceIn(-12f, 12f)
@@ -196,7 +209,7 @@ fun LessonDock(
                                     dragging = false
                                     position.animateTo(
                                         resting.toFloat(),
-                                        spring(dampingRatio = 0.72f, stiffness = 430f),
+                                        spring(dampingRatio = 0.62f, stiffness = 385f),
                                         initialVelocity = if (released) velocity else 0f,
                                     )
                                 }
@@ -206,37 +219,60 @@ fun LessonDock(
             ) {
                 val lensPath = remember { Path() }
                 Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
-                    val p = pressure.value.coerceIn(-0.15f, 1.1f)
+                    val press = pressure.value.coerceIn(0f, 1f)
                     val index = if (dragging) fingerPosition else position.value
-                    val speed = if (dragging) 0f else position.velocity
-                    val stretch = if (reducedMotion) 0f else (abs(speed) * 0.012f).coerceAtMost(0.18f)
+                    val velocity = if (dragging) fingerVelocity else position.velocity
+                    val direction = if (reducedMotion) 0f else (velocity / 7f).coerceIn(-1f, 1f)
+                    val stretch = abs(direction) * 0.31f
                     val cell = size.width / 3f
-                    val width = cell - 8.dp.toPx()
-                    val height = size.height - 10.dp.toPx()
-                    val lensWidth = width * (1f + stretch + 0.035f * p)
-                    val lensHeight = height * (1f - stretch * 0.19f - p * 0.035f)
-                    val center = Offset((index + 0.5f) * cell, size.height / 2f)
-                    val left = (center.x - lensWidth / 2f).coerceIn(3.dp.toPx(), (size.width - lensWidth - 3.dp.toPx()).coerceAtLeast(3.dp.toPx()))
-                    val top = center.y - lensHeight / 2f
-                    val radius = lensHeight / 2f
+                    val width = (cell - 8.dp.toPx()) * (1f + stretch + 0.12f * press)
+                    val height = (size.height - 10.dp.toPx()) * (1f - 0.21f * stretch - 0.09f * press)
+                    val centerX = (index + 0.5f + direction * 0.07f) * cell
+                    val left = (centerX - width / 2f)
+                        .coerceIn(3.dp.toPx(), (size.width - width - 3.dp.toPx()).coerceAtLeast(3.dp.toPx()))
+                    val right = left + width
+                    val top = (size.height - height) / 2f
+                    val bottom = top + height
+                    val leftCurve = (height * (0.48f - 0.11f * direction)).coerceAtMost(width / 2f)
+                    val rightCurve = (height * (0.48f + 0.11f * direction)).coerceAtMost(width / 2f)
+                    val middle = size.height / 2f
                     val alpha = visibility.value
-                    drawRoundRect(lensFill, Offset(left, top), Size(lensWidth, lensHeight), CornerRadius(radius), alpha = alpha)
-                    // A local specular rim and inner reflection. This is opaque optical shading,
-                    // not a claim of backdrop blur; content contrast does not depend on the effect.
-                    val reflection = Brush.linearGradient(
-                        listOf(ink.copy(alpha = 0.22f * alpha), ink.copy(alpha = 0.035f * alpha), Color.Transparent),
-                        start = Offset(left, top), end = Offset(left + lensWidth, top + lensHeight),
-                    )
-                    drawRoundRect(reflection, Offset(left + 0.5.dp.toPx(), top + 0.5.dp.toPx()), Size(lensWidth - 1.dp.toPx(), lensHeight - 1.dp.toPx()), CornerRadius(radius), style = Stroke(0.8.dp.toPx()))
                     lensPath.reset()
-                    lensPath.moveTo(left + radius, top + 2.dp.toPx())
-                    lensPath.cubicTo(left + lensWidth * .4f, top + 1.dp.toPx(), left + lensWidth * .66f, top + 2.dp.toPx(), left + lensWidth - radius * .5f, top + radius * .16f)
-                    drawPath(lensPath, ink.copy(alpha = 0.055f * alpha), style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
+                    lensPath.moveTo(left + leftCurve, top)
+                    lensPath.lineTo(right - rightCurve, top)
+                    lensPath.quadraticBezierTo(right, top, right, middle)
+                    lensPath.quadraticBezierTo(right, bottom, right - rightCurve, bottom)
+                    lensPath.lineTo(left + leftCurve, bottom)
+                    lensPath.quadraticBezierTo(left, bottom, left, middle)
+                    lensPath.quadraticBezierTo(left, top, left + leftCurve, top)
+                    lensPath.close()
+                    val fill = Brush.verticalGradient(
+                        listOf(
+                            androidx.compose.ui.graphics.lerp(lensFill, ink, 0.17f + 0.07f * press),
+                            lensFill,
+                            androidx.compose.ui.graphics.lerp(lensFill, panel, 0.26f)
+                        ),
+                        startY = top, endY = bottom
+                    )
+                    drawPath(lensPath, fill, alpha = alpha)
+                    val rim = Brush.linearGradient(
+                        listOf(ink.copy(alpha = 0.44f), ink.copy(alpha = 0.14f), ink.copy(alpha = 0.28f)),
+                        start = Offset(left, top), end = Offset(right, bottom)
+                    )
+                    drawPath(lensPath, rim, alpha = alpha, style = Stroke(1.dp.toPx()))
+                    val highlightY = top + 4.dp.toPx()
+                    drawLine(
+                        ink.copy(alpha = alpha * (0.21f + 0.15f * abs(direction))),
+                        Offset(left + leftCurve, highlightY),
+                        Offset(right - rightCurve, highlightY),
+                        strokeWidth = 1.dp.toPx(), cap = StrokeCap.Round
+                    )
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         labels.forEachIndexed { index, label ->
                             val active = selected == index
+                            val animatedSelection = if (hovered >= 0) hovered == index else active
                             Column(
                                 Modifier.weight(1f).heightIn(min = 54.dp)
                                     .selectable(
@@ -251,8 +287,8 @@ fun LessonDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                CompositionLocalProvider(LocalContentColor provides if (active) ink else secondaryInk) {
-                                    LessonNavIcon(index, active, reducedMotion, Modifier.size(23.dp))
+                                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) ink else secondaryInk) {
+                                    LessonNavIcon(index, animatedSelection, reducedMotion, Modifier.size(23.dp))
                                 }
                                 Text(label, color = if (active) ink else secondaryInk, fontSize = 10.sp,
                                     lineHeight = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
@@ -289,11 +325,11 @@ private fun LessonMenuIcon(open: Boolean, reducedMotion: Boolean, modifier: Modi
     Canvas(modifier.clearAndSetSemantics { }) {
         val p = progress.value.coerceIn(-.05f, 1.05f)
         val u = size.minDimension / 24f
-        val left = (5f + p * 1.5f) * u
-        val right = (19f - p * 1.5f) * u
-        // Each stroke bends inward to become the open-menu grid, without rotating the glyph.
-        drawLine(ink, Offset(left, (6f + p) * u), Offset(right, (6f + p) * u), 1.7f * u, StrokeCap.Round)
-        drawLine(ink, Offset(5f * u, 12f * u), Offset((15f + p * 4f) * u, 12f * u), 1.7f * u, StrokeCap.Round)
-        drawLine(ink, Offset(left, (18f - p) * u), Offset(right, (18f - p) * u), 1.7f * u, StrokeCap.Round)
+        fun point(x: Float, y: Float) = Offset(x * u, y * u)
+        val stroke = 1.9f * u
+        drawLine(ink, point(5f + p, 6f), point(19f - p, 6f + 12f * p), stroke, StrokeCap.Round)
+        drawLine(ink, point(5f + 6f * p, 12f), point(16f - 4f * p, 12f), stroke, StrokeCap.Round,
+            alpha = 1f - p.coerceIn(0f, 1f))
+        drawLine(ink, point(5f + p, 18f), point(19f - p, 18f - 12f * p), stroke, StrokeCap.Round)
     }
 }

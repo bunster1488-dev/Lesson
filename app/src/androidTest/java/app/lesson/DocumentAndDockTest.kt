@@ -21,7 +21,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lesson.data.BookEntity
+import app.lesson.library.DocumentTextExtraction
+import app.lesson.library.LocalDocumentText
 import app.lesson.ui.*
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -59,6 +62,18 @@ class DocumentAndDockTest {
             media += uri
             resolver.openOutputStream(uri, "w")!!.use { document.writeTo(it) }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val extracted = runBlocking {
+                LocalDocumentText.extract(
+                    InstrumentationRegistry.getInstrumentation().targetContext,
+                    uri,
+                    "application/pdf",
+                    "lesson-qa.pdf"
+                )
+            }
+            assertTrue("Generated PDF should expose a searchable text layer: $extracted", extracted is DocumentTextExtraction.Success)
+            val pages = (extracted as DocumentTextExtraction.Success).pages
+            assertEquals(listOf(0, 1), pages.map { it.pageIndex })
+            assertEquals(listOf(1), LocalDocumentText.search(pages, "page 2").map { it.pageIndex })
             val closed = AtomicInteger(0)
             compose.setContent {
                 CompositionLocalProvider(LocalWords provides Words("en")) {
@@ -87,6 +102,31 @@ class DocumentAndDockTest {
             compose.onNodeWithContentDescription("Library").performClick()
             assertEquals(1, closed.get())
         } finally { document.close() }
+    }
+
+    @Test
+    fun importedTextBookOpensAndShowsItsIndexedContents() {
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "library-reader-${System.nanoTime()}.txt")
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }) ?: error("Could not create test-owned textbook")
+        media += uri
+        resolver.openOutputStream(uri, "w")!!.use {
+            it.write("CHLOROPHYLL42 is the marker from the imported textbook.".toByteArray())
+        }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    DocumentReader(
+                        BookEntity(id = 2, title = "Imported textbook.txt", uri = uri.toString(), mimeType = "text/plain"),
+                        onBack = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("CHLOROPHYLL42 is the marker from the imported textbook.").assertIsDisplayed()
     }
 
     private fun waitForRenderedPage(page: Int) {

@@ -19,6 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,7 +45,9 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     LaunchedEffect(subjects){if(subjectId==0L)subjects.firstOrNull()?.let{subjectId=it.id}}
     var day by rememberSaveable{mutableIntStateOf((entity as? LessonEntity)?.dayOfWeek?:LocalDate.ofEpochDay(date).dayOfWeek.value)}
     var start by rememberSaveable{mutableStateOf((entity as? LessonEntity)?.let{time(it.startMinute)}?:"08:00")}
-    var duration by rememberSaveable{mutableStateOf(((entity as? LessonEntity)?.durationMinutes?:45).toString())}
+    val originalDuration = (entity as? LessonEntity)?.durationMinutes ?: 45
+    var end by rememberSaveable { mutableStateOf((entity as? LessonEntity)?.let { time(it.startMinute + it.durationMinutes) } ?: time(8 * 60 + originalDuration)) }
+    var endEdited by rememberSaveable { mutableStateOf(false) }
     var room by rememberSaveable{mutableStateOf((entity as? LessonEntity)?.room?:"")}
     var teacher by rememberSaveable { mutableStateOf((entity as? LessonEntity)?.teacher.orEmpty()) }
     var recurrence by rememberSaveable {
@@ -58,12 +63,13 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     val initialName=remember{ name }
     val needsSubject=request.type in listOf("lesson","homework","grade")
     val dueDay=runCatching{LocalDate.parse(due).toEpochDay()}.getOrNull()?.takeIf{it in -719162L..2932896L}
-    val minute=parseTime(start);val durationInt=duration.toIntOrNull()
+    val minute=parseTime(start);val endMinute=parseTime(end, allowEndOfDay = true)
+    val durationInt=if(minute!=null&&endMinute!=null&&endMinute>minute)endMinute-minute else null
     val gradeValue=value.replace(',','.').toDoubleOrNull();val maxValue=max.replace(',','.').toDoubleOrNull();val weightValue=weight.replace(',','.').toDoubleOrNull()
     val valueProblem=gradeValue==null||!gradeValue.isFinite()||gradeValue<0||(maxValue!=null&&gradeValue>maxValue)
     val maximumProblem=maxValue==null||!maxValue.isFinite()||maxValue<=0
     val weightProblem=weightValue==null||!weightValue.isFinite()||weightValue<=0||weightValue>10000
-    val durationProblem=durationInt==null||durationInt !in 1..1440||(minute!=null&&minute+durationInt>1440)
+    val durationProblem=durationInt==null||durationInt !in 1..1440
     val valid=when(request.type){
         "subject"->name.isNotBlank()&&name.length<=200
         "lesson"->subjectId>0&&minute!=null&&durationInt!=null&&durationInt in 1..1440 &&minute+durationInt<=1440&&room.length<=200&&teacher.length<=200
@@ -103,9 +109,36 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){(1..7).forEach{d->FilterChip(selected=day==d,onClick={day=d;dirty=true},label={Text(DayOfWeek.of(d).getDisplayName(TextStyle.SHORT,w.locale))})}}
                     var timePicker by remember{mutableStateOf(false)}
-                    OutlinedTextField(start,{start=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Start time · HH:MM","Начало · ЧЧ:ММ","Ora · HH:MM"))},singleLine=true,isError=minute==null,supportingText={if(minute==null)Text(w.t("Use 24-hour time, for example 08:30","Введите время, например 08:30","Introdu ora, de exemplu 08:30"))},trailingIcon={IconButton(onClick={timePicker=true}){Icon(Icons.Outlined.Schedule,w.t("Choose time","Выбрать время","Alege ora"))}})
-                    if(timePicker){val clock=rememberTimePickerState(initialHour=(minute?:480)/60,initialMinute=(minute?:480)%60,is24Hour=true);AlertDialog(onDismissRequest={timePicker=false},confirmButton={TextButton(onClick={start=time(clock.hour*60+clock.minute);dirty=true;timePicker=false}){Text(w.save)}},dismissButton={TextButton(onClick={timePicker=false}){Text(w.cancel)}},text={TimePicker(clock)})}
-                    OutlinedTextField(duration,{duration=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Duration in minutes","Длительность в минутах","Durata în minute"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true,isError=durationProblem,supportingText={if(durationProblem)Text(w.t("Use 1–1440 minutes and finish before midnight","От 1 до 1440 минут, окончание до полуночи","Între 1 și 1440 minute, cu încheiere înainte de miezul nopții"))})
+                    OutlinedTextField(
+                        value = start.filter(Char::isDigit),
+                        onValueChange = { raw ->
+                            start = raw.filter(Char::isDigit).take(4)
+                            parseTime(start)?.let { startMinute ->
+                                if (!endEdited && startMinute + originalDuration <= 1440) end = time(startMinute + originalDuration)
+                            }
+                            dirty = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(w.t("Start time · HH:MM", "Начало · ЧЧ:ММ", "Ora de început · HH:MM")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = AutoColonTimeTransformation,
+                        singleLine = true,
+                        isError = minute == null,
+                        supportingText = { if (minute == null) Text(w.t("Use 24-hour time, for example 08:30", "Введите время, например 08:30", "Introdu ora, de exemplu 08:30")) },
+                        trailingIcon = { IconButton(onClick = { timePicker = true }) { Icon(Icons.Outlined.Schedule, w.t("Choose time", "Выбрать время", "Alege ora")) } }
+                    )
+                    if(timePicker){val clock=rememberTimePickerState(initialHour=(minute?:480)/60,initialMinute=(minute?:480)%60,is24Hour=true);AlertDialog(onDismissRequest={timePicker=false},confirmButton={TextButton(onClick={val selected=clock.hour*60+clock.minute;start=time(selected);if(!endEdited&&selected+originalDuration<=1440)end=time(selected+originalDuration);dirty=true;timePicker=false}){Text(w.save)}},dismissButton={TextButton(onClick={timePicker=false}){Text(w.cancel)}},text={TimePicker(clock)})}
+                    OutlinedTextField(
+                        value = end.filter(Char::isDigit),
+                        onValueChange = { raw -> end = raw.filter(Char::isDigit).take(4); endEdited = true; dirty = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(w.t("End time · HH:MM", "Окончание · ЧЧ:ММ", "Ora de încheiere · HH:MM")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = AutoColonTimeTransformation,
+                        singleLine = true,
+                        isError = durationProblem,
+                        supportingText = { if(durationProblem) Text(w.t("End after start, before midnight", "Окончание позже начала и до полуночи", "Încheierea trebuie să fie după început și înainte de miezul nopții")) }
+                    )
                     OutlinedTextField(room,{room=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Room or location","Кабинет или место","Sala sau locul"))},singleLine=true)
                     OutlinedTextField(
                         teacher,
@@ -157,10 +190,31 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     }
     if(discard)AlertDialog(onDismissRequest={discard=false},title={Text(w.t("Discard changes?","Отменить изменения?","Renunți la modificări?"))},text={Text(w.t("Your unsaved changes will be lost.","Несохранённые изменения будут потеряны.","Modificările nesalvate vor fi pierdute."))},confirmButton={TextButton(onClick={discard=false;closeEditor()}){Text(w.t("Discard","Не сохранять","Renunță"))}},dismissButton={TextButton(onClick={discard=false}){Text(w.t("Keep editing","Продолжить","Continuă editarea"))}})
 }
-fun parseTime(value:String):Int? {
-    if(!value.matches(Regex("\\d{1,2}:\\d{2}")))return null
-    val parts=value.split(':');val h=parts[0].toIntOrNull()?:return null;val m=parts[1].toIntOrNull()?:return null
-    return if(h in 0..23 && m in 0..59)h*60+m else null
+fun parseTime(value:String, allowEndOfDay:Boolean=false):Int? {
+    val digits = value.filter(Char::isDigit)
+    val parts = when {
+        value.matches(Regex("\\d{1,2}:\\d{2}")) -> value.split(':')
+        digits.length == 4 -> listOf(digits.take(2), digits.takeLast(2))
+        else -> return null
+    }
+    val h=parts[0].toIntOrNull()?:return null;val m=parts[1].toIntOrNull()?:return null
+    return when {
+        h in 0..23 && m in 0..59 -> h*60+m
+        allowEndOfDay && h == 24 && m == 0 -> 1440
+        else -> null
+    }
+}
+
+private object AutoColonTimeTransformation : VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): TransformedText {
+        val raw = text.text.filter(Char::isDigit).take(4)
+        val shown = if (raw.length >= 2) raw.take(2) + ":" + raw.drop(2) else raw
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = if (offset <= 2 || raw.length < 2) offset else offset + 1
+            override fun transformedToOriginal(offset: Int): Int = if (offset <= 2 || raw.length < 2) offset else offset - 1
+        }
+        return TransformedText(androidx.compose.ui.text.AnnotatedString(shown), mapping)
+    }
 }
 fun number(value:Double):String=if(value%1.0==0.0)value.toLong().toString()else String.format(java.util.Locale.ROOT,"%.2f",value).trimEnd('0').trimEnd('.')
 

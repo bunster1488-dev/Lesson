@@ -5,6 +5,8 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -22,6 +24,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lesson.data.BookEntity
+import app.lesson.library.DocumentTextExtraction
+import app.lesson.library.LocalDocumentText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
@@ -34,9 +38,13 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 /** A real offline PDF reader. Only one rendered page is retained; zoom is a GPU transform. */
-@Composable fun DocumentReader(book:BookEntity,onBack:()->Unit) {
+@Composable fun DocumentReader(book:BookEntity,onBack:()->Unit, initialPage:Int = 0) {
+    if (book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)) {
+        TextDocumentReader(book, onBack)
+        return
+    }
     val w=LocalWords.current;val context=LocalContext.current
-    var page by rememberSaveable(book.uri){mutableIntStateOf(0)}
+    var page by rememberSaveable(book.uri){mutableIntStateOf(initialPage)}
     var session by remember(book.uri){mutableStateOf<PdfSession?>(null)}
     var bitmap by remember(book.uri, page){mutableStateOf<Bitmap?>(null)}
     var problem by remember(book.uri){mutableStateOf(false)}
@@ -81,6 +89,39 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
             Text(if(pages==0)"—"else "${page+1} / $pages",modifier=Modifier.semantics{contentDescription=w.t("Page","Страница","Pagina")+" ${page+1} / $pages"})
             TextButton(enabled=zoom!=1f,onClick={zoom=1f;panX=0f;panY=0f}){Text("100%")}
             IconButton(enabled=page+1<pages&&!loading,onClick={page++}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,w.t("Next page","Следующая страница","Pagina următoare"))}
+        }
+    }
+}
+
+@Composable
+private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit) {
+    val words = LocalWords.current
+    val context = LocalContext.current
+    var content by remember(book.uri) { mutableStateOf<String?>(null) }
+    var failed by remember(book.uri) { mutableStateOf(false) }
+    LaunchedEffect(book.uri) {
+        when (val result = LocalDocumentText.extract(context, Uri.parse(book.uri), "text/plain", book.title)) {
+            is DocumentTextExtraction.Success -> content = result.pages.joinToString("\n\n") { it.text }
+            else -> failed = true
+        }
+    }
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
+            Text(book.title, modifier = Modifier.weight(1f), maxLines = 2)
+        }
+        when {
+            content != null -> SelectionContainer {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
+                    item { Text(content.orEmpty(), style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+            failed -> Text(
+                words.t("This text file could not be opened.", "Не удалось открыть текстовый файл.", "Fișierul text nu a putut fi deschis."),
+                Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error
+            )
+            else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
     }
 }

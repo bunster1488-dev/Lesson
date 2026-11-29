@@ -66,3 +66,8 @@ Dispatch follows current machine load and scope isolation. No lifetime dispatch 
 - Independent pass delivered at 12:33–12:34. Verified additive Room migration defaults and identified growth of legacy backups near the 10 MiB boundary. Root restored compact v1 output for legacy-only timetable data and made v2 write only populated recurrence/teacher fields. Regression covers legacy output and round-trip of mixed rows.
 - 12:40–12:42. `/root/timetable_recurrence` independently audited parts 37–82 of the master specification, completed all 46 rows. Root integrated and verified continuous numbering 1–82 in `FEATURE_MATRIX.md`.
 - 12:43–12:50. `/root/pdf_export` performed an independent typography QA pass and authored `TypographyTest.kt`. Root integrated the unmodified Manrope and Inter variable assets with their OFL licenses. Both roles and full sample strings passed narrow-column Android 16 testing at 200% for RU/RO/EN.
+
+## Lesson 8 integration
+
+- Timetable recurrence agent added date-wide cancellations, then implemented persistent LessCards decks, cards and four review ratings. Root integrated navigation, Room v4 and backup v4.
+- PDF export agent independently reviewed dock and menu routing. Custom reduced-motion effects are disabled as before. Stock Material sheet transitions remain open for native reduced-motion polish.

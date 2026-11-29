@@ -1,0 +1,210 @@
+package app.lesson.library
+
+import android.content.Context
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+
+/** [pageIndex] is the zero-based PDF page number. Plain text uses page zero. */
+data class DocumentTextPage(val pageIndex: Int, val text: String)
+
+data class DocumentTextMatch(val pageIndex: Int, val snippet: String)
+
+sealed interface DocumentTextExtraction {
+    data class Success(val pages: List<DocumentTextPage>, val truncated: Boolean) : DocumentTextExtraction
+    data object NoText : DocumentTextExtraction
+    data object Unsupported : DocumentTextExtraction
+    data object TooLarge : DocumentTextExtraction
+    data object Unreadable : DocumentTextExtraction
+}
+
+object LocalDocumentText {
+    const val MAX_PDF_BYTES = 32 * 1024 * 1024
+    const val MAX_TXT_BYTES = 2 * 1024 * 1024
+    const val MAX_PDF_PAGES = 200
+    const val MAX_TEXT_CHARACTERS = 250_000
+    const val MAX_QUERY_CHARACTERS = 200
+    const val MAX_MATCHES = 50
+
+    suspend fun extract(
+        context: Context,
+        uri: Uri,
+        mimeType: String,
+        title: String
+    ): DocumentTextExtraction = withContext(Dispatchers.IO) {
+        try {
+            when {
+                mimeType.equals("application/pdf", true) || title.endsWith(".pdf", true) -> {
+                    if (Build.VERSION.SDK_INT >= 35) extractPdf(context, uri) else DocumentTextExtraction.Unsupported
+                }
+                mimeType.equals("text/plain", true) || title.endsWith(".txt", true) -> extractText(context, uri)
+                else -> DocumentTextExtraction.Unsupported
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: DocumentSizeException) {
+            DocumentTextExtraction.TooLarge
+        } catch (_: Exception) {
+            DocumentTextExtraction.Unreadable
+        }
+    }
+
+    /** Returns the first literal, case-insensitive occurrence on each matching page. */
+    fun search(pages: List<DocumentTextPage>, query: String): List<DocumentTextMatch> {
+        val needle = query.trim()
+        if (needle.isEmpty() || needle.length > MAX_QUERY_CHARACTERS) return emptyList()
+        return pages.asSequence().mapNotNull { page ->
+            val hit = page.text.indexOf(needle, ignoreCase = true)
+            if (hit < 0) return@mapNotNull null
+            val start = (hit - 40).coerceAtLeast(0)
+            val end = (hit + needle.length + 70).coerceAtMost(page.text.length)
+            val safeStart = if (page.text[start].isLowSurrogate() && start > 0) start - 1 else start
+            val safeEnd = utf16Boundary(page.text, end)
+            val snippet = buildString {
+                if (safeStart > 0) append('…')
+                append(page.text, safeStart, safeEnd)
+                if (safeEnd < page.text.length) append('…')
+            }
+            DocumentTextMatch(page.pageIndex, snippet)
+        }.take(MAX_MATCHES).toList()
+    }
+
+    @RequiresApi(35)
+    private suspend fun extractPdf(context: Context, uri: Uri): DocumentTextExtraction {
+        // A provider can return a pipe. PdfRenderer needs a seekable descriptor.
+        val temporaryCopy = File.createTempFile("lesson-index-", ".pdf", context.cacheDir)
+        try {
+            openInput(context, uri).use { input ->
+                temporaryCopy.outputStream().use { output -> input.copyBounded(output, MAX_PDF_BYTES) }
+            }
+            val descriptor = ParcelFileDescriptor.open(temporaryCopy, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = try {
+                PdfRenderer(descriptor)
+            } catch (failure: Exception) {
+                runCatching { descriptor.close() }
+                throw failure
+            }
+            renderer.use { document ->
+                val pages = mutableListOf<DocumentTextPage>()
+                var remaining = MAX_TEXT_CHARACTERS
+                var truncated = document.pageCount > MAX_PDF_PAGES
+                val pageCount = minOf(document.pageCount, MAX_PDF_PAGES)
+                for (index in 0 until pageCount) {
+                    currentCoroutineContext().ensureActive()
+                    if (remaining == 0) {
+                        truncated = true
+                        break
+                    }
+                    val pageText = BoundedText(remaining)
+                    document.openPage(index).use { page ->
+                        for (content in page.textContents) {
+                            currentCoroutineContext().ensureActive()
+                            pageText.add(content.text)
+                            if (pageText.truncated) break
+                        }
+                    }
+                    val text = pageText.toString()
+                    if (text.isNotEmpty()) pages.add(DocumentTextPage(index, text))
+                    remaining -= text.length
+                    if (pageText.truncated) {
+                        truncated = true
+                        break
+                    }
+                }
+                return result(pages, truncated)
+            }
+        } finally {
+            temporaryCopy.delete()
+        }
+    }
+
+    private suspend fun extractText(context: Context, uri: Uri): DocumentTextExtraction {
+        val bytes = ByteArrayOutputStream().use { output ->
+            openInput(context, uri).use { it.copyBounded(output, MAX_TXT_BYTES) }
+            output.toByteArray()
+        }
+        val (charset, skip) = when {
+            bytes.startsWithBytes(0xef, 0xbb, 0xbf) -> Charsets.UTF_8 to 3
+            bytes.startsWithBytes(0xfe, 0xff) -> Charsets.UTF_16BE to 2
+            bytes.startsWithBytes(0xff, 0xfe) -> Charsets.UTF_16LE to 2
+            else -> Charsets.UTF_8 to 0
+        }
+        val decoded = charset.newDecoder().decode(ByteBuffer.wrap(bytes, skip, bytes.size - skip)).toString()
+        if ('\u0000' in decoded) return DocumentTextExtraction.Unreadable
+        val bounded = BoundedText(MAX_TEXT_CHARACTERS).apply { add(decoded) }
+        val text = bounded.toString()
+        val pages = if (text.isEmpty()) emptyList() else listOf(DocumentTextPage(0, text))
+        return result(pages, bounded.truncated)
+    }
+
+    private fun result(pages: List<DocumentTextPage>, truncated: Boolean): DocumentTextExtraction =
+        if (pages.isEmpty() && !truncated) DocumentTextExtraction.NoText
+        else DocumentTextExtraction.Success(pages, truncated)
+
+    private fun openInput(context: Context, uri: Uri): InputStream =
+        context.contentResolver.openInputStream(uri) ?: throw IOException("Document is unavailable")
+
+    private suspend fun InputStream.copyBounded(output: OutputStream, maxBytes: Int) {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = read(buffer)
+            if (read < 0) return
+            total += read
+            if (total > maxBytes) throw DocumentSizeException()
+            output.write(buffer, 0, read)
+        }
+    }
+
+    private fun ByteArray.startsWithBytes(vararg signature: Int): Boolean =
+        size >= signature.size && signature.indices.all { (this[it].toInt() and 0xff) == signature[it] }
+
+    private fun utf16Boundary(text: String, end: Int): Int =
+        if (end > 0 && end < text.length && text[end].isLowSurrogate() && text[end - 1].isHighSurrogate()) end - 1
+        else end
+
+    private class BoundedText(private val limit: Int) {
+        private val content = StringBuilder()
+        var truncated = false
+            private set
+
+        fun add(chunk: String) {
+            var needsSpace = content.isNotEmpty()
+            var offset = 0
+            while (offset < chunk.length) {
+                val codePoint = chunk.codePointAt(offset)
+                offset += Character.charCount(codePoint)
+                if (Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)) {
+                    needsSpace = content.isNotEmpty()
+                    continue
+                }
+                val nextLength = content.length + Character.charCount(codePoint) + if (needsSpace) 1 else 0
+                if (nextLength > limit) {
+                    truncated = true
+                    return
+                }
+                if (needsSpace) content.append(' ')
+                content.appendCodePoint(codePoint)
+                needsSpace = false
+            }
+        }
+
+        override fun toString(): String = content.toString()
+    }
+
+    private class DocumentSizeException : IOException()
+}
