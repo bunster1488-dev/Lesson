@@ -153,10 +153,11 @@ interface LessonDao {
 @Database(entities = [SubjectEntity::class, LessonEntity::class, HomeworkEntity::class,
     GradeEntity::class, NoteEntity::class, BookEntity::class, LessonDayClosureEntity::class,
     LessCardsDeckEntity::class, LessCardsCardEntity::class, BookTextIndexEntity::class, BookTextPageEntity::class],
-    version = 5, exportSchema = true,
+    version = 6, exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
-        AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)
+        AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6)
     ])
 abstract class LessonDatabase : RoomDatabase() {
     abstract fun dao(): LessonDao

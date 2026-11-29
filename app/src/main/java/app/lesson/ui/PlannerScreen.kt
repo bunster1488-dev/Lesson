@@ -198,6 +198,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
                 Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
+                    if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
+                        if(task.importance>1) AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(if(task.importance==3)w.t("Urgent","Срочно","Urgent") else w.t("Important","Важно","Important"))})
+                    }
                     Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
                     val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
                     Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)

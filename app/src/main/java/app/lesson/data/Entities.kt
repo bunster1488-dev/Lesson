@@ -52,12 +52,16 @@ data class HomeworkEntity(
     val subjectId: Long,
     val text: String,
     val dueEpochDay: Long,
-    val completed: Boolean = false
+    val completed: Boolean = false,
+    @ColumnInfo(defaultValue = "'HOMEWORK'") val kind: String = "HOMEWORK",
+    @ColumnInfo(defaultValue = "1") val importance: Int = 1
 ) : java.io.Serializable {
     init {
         require(id >= 0 && subjectId > 0)
         require(text.isNotBlank() && text.length <= 20000)
         require(dueEpochDay in -719162L..2932896L)
+        require(kind in setOf("HOMEWORK", "EXAM"))
+        require(importance in 1..3)
     }
 }
 

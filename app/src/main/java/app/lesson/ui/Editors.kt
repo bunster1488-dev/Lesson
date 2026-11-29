@@ -54,6 +54,8 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
         mutableStateOf((entity as? LessonEntity)?.recurrence ?: LessonRecurrence.WEEKLY)
     }
     var due by rememberSaveable{mutableStateOf(LocalDate.ofEpochDay(when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->date}).toString())}
+    var homeworkKind by rememberSaveable { mutableStateOf((entity as? HomeworkEntity)?.kind ?: "HOMEWORK") }
+    var importance by rememberSaveable { mutableIntStateOf((entity as? HomeworkEntity)?.importance ?: 1) }
     var value by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.value?.let{number(it)}?:"")}
     var max by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.maxValue?.let{number(it)}?:"10")}
     var weight by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.weight?.let{number(it)}?:"1")}
@@ -92,6 +94,17 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             }
             if(request.type!="lesson")OutlinedTextField(name,{name=it;dirty=true;error=false},Modifier.fillMaxWidth(),label={Text(when(request.type){"subject"->w.t("Subject name","Название предмета","Numele disciplinei");"grade"->w.t("Assessment label (optional)","Название работы (необязательно)","Denumirea evaluării (opțional)");"homework"->w.t("What needs to be done?","Что нужно сделать?","Ce trebuie făcut?");else->w.t("Title","Заголовок","Titlu")})},singleLine=request.type!="homework",minLines=if(request.type=="homework")3 else 1)
             when(request.type){
+                "homework"->{
+                    Text(w.t("Assignment type", "Тип задания", "Tipul sarcinii"), color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        FilterChip(homeworkKind=="HOMEWORK",{homeworkKind="HOMEWORK";dirty=true},label={Text(w.t("Homework", "Домашнее задание", "Temă"))})
+                        FilterChip(homeworkKind=="EXAM",{homeworkKind="EXAM";dirty=true},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
+                    }
+                    Text(w.t("Importance", "Важность", "Importanță"), color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        (1..3).forEach { level -> FilterChip(importance==level,{importance=level;dirty=true},label={Text(when(level){1->w.t("Normal","Обычная","Normală");2->w.t("Important","Важная","Importantă");else->w.t("Urgent","Срочная","Urgentă")})}) }
+                    }
+                }
                 "subject"->{Text(w.t("Subject colour","Цвет предмета","Culoarea disciplinei"));Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){SubjectColors.forEachIndexed{i,c->Box(Modifier.size(48.dp).selectable(color==c.toArgb(),onClick={color=c.toArgb();dirty=true},role=Role.RadioButton).padding(6.dp).background(c,CircleShape).semantics{contentDescription=w.t("Colour","Цвет","Culoare")+" ${i+1}"},contentAlignment=Alignment.Center){if(color==c.toArgb())Icon(Icons.Outlined.Check,null,tint=Color.Black)}}}}
                 "lesson"->{
                     Text(w.t("Repeat", "Повтор", "Repetare"), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -197,7 +210,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                             request.recordId, subjectId, day, minute!!, durationInt!!, room.trim(),
                             recurrence, teacher.trim().ifEmpty { null }
                         )
-                        "homework"->HomeworkEntity(request.recordId,subjectId,name.trim(),dueDay!!,(entity as? HomeworkEntity)?.completed?:false)
+                        "homework"->HomeworkEntity(request.recordId,subjectId,name.trim(),dueDay!!,(entity as? HomeworkEntity)?.completed?:false,homeworkKind,importance)
                         "grade"->GradeEntity(request.recordId,subjectId,gradeValue!!,maxValue!!,weightValue!!,dueDay!!,name.trim())
                         else->NoteEntity(request.recordId,name.trim(),text)
                     }

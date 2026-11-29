@@ -221,7 +221,7 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("Subject name").performTextInput("Învățământ — Алгебра")
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Învățământ — Алгебра").assertExists()
-        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10000) { saved.get() }
         runBlocking { assertEquals("Învățământ — Алгебра", db.dao().allSubjects().single().name) }
     }
@@ -230,26 +230,37 @@ class EditorAndHomeworkTest {
         val subject = SubjectEntity(1, "Matematică")
         runBlocking { db.dao().upsertSubject(subject) }
         val saved = AtomicBoolean(false)
+        val saveFailure = AtomicReference<Throwable?>(null)
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     EditSheet(EditRequest("homework"), listOf(subject), date, {}, { value ->
-                        db.dao().upsertHomework(value as HomeworkEntity)
-                        saved.set(true)
+                        try {
+                            db.dao().upsertHomework(value as HomeworkEntity)
+                            saved.set(true)
+                        } catch (failure: Throwable) {
+                            saveFailure.set(failure)
+                            throw failure
+                        }
                     }, {})
                 }
             }
         }
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("What needs to be done?").performTextInput("Read pages 8–10")
-        compose.onNodeWithText("Save").assertIsEnabled().performClick()
-        compose.waitUntil(10000) { saved.get() }
+        compose.onNodeWithText("Test / exam").performClick()
+        compose.onNodeWithText("Urgent").performClick()
+        compose.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(10000) { saved.get() || saveFailure.get() != null }
+        assertTrue("Homework save failed: ${saveFailure.get()}", saved.get())
         runBlocking {
             val task = db.dao().allHomework().single()
             assertEquals("Read pages 8–10", task.text)
             assertEquals(1L, task.subjectId)
             assertEquals(date, task.dueEpochDay)
             assertFalse(task.completed)
+            assertEquals("EXAM", task.kind)
+            assertEquals(3, task.importance)
         }
     }
 
