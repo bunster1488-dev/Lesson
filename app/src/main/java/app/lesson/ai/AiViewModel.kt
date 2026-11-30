@@ -108,10 +108,12 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         get() = LocalModelCatalog.recommended(memoryBytes, directory.usableSpace, Process.is64Bit())
     fun partialDownloadBytes(recommendation: LocalModelRecommendation): Long = File(directory, "${recommendation.id}.part").takeIf { it.isFile }?.length() ?: 0L
 
-    fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String) {
-        runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, apiKey) }
-            .onSuccess { mutable.update { it.copy(remoteConfigured = true, problem = null) } }
-            .onFailure { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) } }
+    fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String): Boolean {
+        return runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, apiKey) }
+            .fold(
+                onSuccess = { mutable.update { it.copy(remoteConfigured = true, problem = null) }; true },
+                onFailure = { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) }; false }
+            )
     }
 
     fun setRemoteEnabled(enabled: Boolean) {

@@ -19,8 +19,9 @@ class LessCardsNavigationTest {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
         compose.onNodeWithText("LessCards").performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Create deck").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Create your first deck").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Create deck").assertIsDisplayed()
+        compose.onNodeWithText("Build a deck that sticks").assertIsDisplayed()
+        compose.onNodeWithText("Create your first deck").assertIsDisplayed()
     }
 }

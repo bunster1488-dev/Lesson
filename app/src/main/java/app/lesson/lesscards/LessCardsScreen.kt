@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -213,7 +214,39 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, onBack: () -
             }
             else -> {
                 val dueByDeck = remember(cards, today) { cards.filter { it.dueEpochDay <= today }.groupingBy { it.deckId }.eachCount() }
-                LazyColumn(
+                if (decks.isEmpty()) Box(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(
+                            Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Icon(Icons.Outlined.Style, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                words.t("Build a deck that sticks", "Создайте колоду для повторения", "Creează un set ușor de repetat"),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                words.t(
+                                    "Collect questions and answers by subject. Lesson will bring cards back when it is time to review.",
+                                    "Собирайте вопросы и ответы по предметам. Lesson напомнит карточки к повторению в нужный момент.",
+                                    "Adună întrebări și răspunsuri pe discipline. Lesson îți va readuce fișele când vine timpul să le repeți."
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(onClick = { openEditor("deck") }, modifier = Modifier.fillMaxWidth()) {
+                                Text(words.t("Create your first deck", "Создать первую колоду", "Creează primul set"))
+                            }
+                        }
+                    }
+                } else LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)

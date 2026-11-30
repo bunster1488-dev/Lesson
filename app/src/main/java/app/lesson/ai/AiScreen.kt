@@ -63,6 +63,12 @@ import kotlinx.coroutines.withContext
     var remoteModel by rememberSaveable { mutableStateOf("") }
     var remoteKey by rememberSaveable { mutableStateOf("") }
     var remoteConsent by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        RemoteAiConfigStore.load(context)?.let { saved ->
+            remoteEndpoint = saved.endpoint
+            remoteModel = saved.model
+        }
+    }
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
             prompt = initialPrompt
@@ -118,27 +124,30 @@ import kotlinx.coroutines.withContext
                         Text(w.t("Try anonymous community gateway (experimental)", "Попробовать анонимный шлюз (экспериментально)", "Încearcă gateway anonim (experimental)"))
                     }
                     Button(enabled = !state.busy, onClick = {
-                        vm.saveRemoteConfig("https://api.llmfaucet.dev/v1", "auto", "free")
-                        vm.setRemoteEnabled(true)
-                        remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free"
+                        if (vm.saveRemoteConfig("https://api.llmfaucet.dev/v1", "auto", "free")) {
+                            vm.setRemoteEnabled(true)
+                            remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free"
+                        }
                     }) { Text(w.t("Connect free AI automatically", "Подключить бесплатный AI", "Conectează AI gratuit")) }
                     TextButton(onClick = { remoteEndpoint = "https://openrouter.ai/api/v1"; remoteModel = "openrouter/free"; remoteKey = "" }) { Text("OpenRouter · free models (API key required)") }
                     TextButton(onClick = { remoteEndpoint = "https://api.groq.com/openai/v1"; remoteModel = "llama-3.3-70b-versatile"; remoteKey = "" }) { Text("Groq · free tier (own key required)") }
                     TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys"))) } }) { Text(w.t("Create Groq key", "Получить ключ Groq", "Creează cheia Groq")) }
                     TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))) } }) { Text(w.t("Create OpenRouter key", "Получить ключ OpenRouter", "Creează cheia OpenRouter")) }
                     Text(w.t("The anonymous gateway claims 20 requests per IP per day and internal fallback; it is experimental with no uptime guarantee. OpenRouter free routes require your own key. Limits and providers may change. Lesson never embeds a shared API secret.", "Анонимный шлюз заявляет до 20 запросов с IP в сутки и резервные источники, но работает экспериментально без гарантии доступности. Бесплатные модели OpenRouter требуют ваш ключ. Лимиты меняются; общего встроенного секрета в Lesson нет.", "Gateway-ul anonim declară 20 de cereri/IP/zi și fallback, dar este experimental. Modelele gratuite OpenRouter necesită cheia ta. Limitele se pot schimba; Lesson nu include secrete comune."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = !state.busy)
-                    OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = !state.busy)
-                    OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !state.busy)
-                    TextButton(enabled = !state.busy, onClick = {
+                    val canEditRemote = !state.busy || state.importing
+                    OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
+                    OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
+                    OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (state.remoteConfigured) w.t("API key · saved, enter to replace", "API-ключ · сохранён, введите новый для замены", "Cheie API · salvată, introdu pentru înlocuire") else w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = canEditRemote)
+                    TextButton(enabled = canEditRemote, onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         remoteKey = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                     }) { Text(w.t("Paste key from clipboard", "Вставить ключ из буфера", "Lipește cheia din clipboard")) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !state.busy && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey); remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
-                        if (state.remoteConfigured) TextButton(enabled = !state.busy, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
+                        Button(enabled = canEditRemote && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { if (vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)) remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
+                        if (state.remoteConfigured) TextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
                     }
                     if (state.remoteConfigured) {
+                        Text(w.t("Provider settings are saved on this phone; the API key is encrypted and hidden. Enter a new key above only when replacing it.", "Настройки провайдера сохранены на этом телефоне; API-ключ зашифрован и скрыт. Введите новый ключ выше только для замены.", "Setările furnizorului sunt salvate pe acest telefon; cheia API este criptată și ascunsă. Introdu o cheie nouă doar pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Checkbox(state.remoteEnabled, { vm.setRemoteEnabled(it) }, enabled = !state.busy)
                             Text(w.t("Use this provider", "Использовать этот API", "Folosește acest API"))
@@ -172,6 +181,7 @@ import kotlinx.coroutines.withContext
                         Text(w.t("No one-tap model is recommended for this device's RAM, storage, or 64-bit runtime. You can still import a compatible model manually.", "Для этого объёма памяти, свободного места или 64-битной среды сейчас нет модели для установки в один тап. Совместимую модель можно импортировать вручную.", "Nu este recomandat un model cu instalare directă pentru memoria, spațiul sau mediul 64-bit al acestui dispozitiv. Poți importa manual un model compatibil."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     recommendations.forEach { model ->
+                        val modelInstalled = state.modelBytes == model.sizeBytes && state.digest.equals(model.sha256, ignoreCase = true)
                         Text(model.title, style = MaterialTheme.typography.titleSmall)
                         Text("${model.sizeBytes / (1024 * 1024)} MB · ${model.license} · MediaPipe .task", style = MaterialTheme.typography.bodySmall)
                         Text(w.t("Needs at least 4 GB RAM and about 800 MB free storage. Download is resumable and checked against SHA-256. Model quality and speed depend on phone; Russian performance has not been benchmarked in Lesson.", "Нужно не менее 4 ГБ ОЗУ и около 800 МБ свободного места. Загрузка возобновляется и проверяется по SHA-256. Качество и скорость зависят от телефона; русский язык в Lesson ещё не тестировался.", "Necesită cel puțin 4 GB RAM și aproximativ 800 MB liberi. Descărcarea poate fi reluată și verificată SHA-256. Calitatea și viteza depind de telefon; rusa nu a fost evaluată în Lesson."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -179,8 +189,12 @@ import kotlinx.coroutines.withContext
                             LinearProgressIndicator(progress = { (state.downloadBytes.toFloat() / state.downloadTotal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                             Text("${state.downloadBytes / (1024 * 1024)} / ${state.downloadTotal / (1024 * 1024)} MB", style = MaterialTheme.typography.labelSmall)
                         }
-                        Button(enabled = !state.busy, onClick = { vm.downloadModel(model) }) {
-                            Text(if (vm.partialDownloadBytes(model) > 0) w.t("Resume download · ", "Продолжить загрузку · ", "Reia descărcarea · ") + "${vm.partialDownloadBytes(model) / (1024 * 1024)} MB" else w.t("Download model · about 521 MiB", "Скачать модель · около 521 МиБ", "Descarcă modelul · aproximativ 521 MiB"))
+                        if (modelInstalled) {
+                            Text(w.t("Installed · ready to use", "Установлена · готова к работе", "Instalată · gata de utilizare"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        } else {
+                            Button(enabled = !state.busy, onClick = { vm.downloadModel(model) }) {
+                                Text(if (vm.partialDownloadBytes(model) > 0) w.t("Resume download · ", "Продолжить загрузку · ", "Reia descărcarea · ") + "${vm.partialDownloadBytes(model) / (1024 * 1024)} MB" else w.t("Download model · about 521 MiB", "Скачать модель · около 521 МиБ", "Descarcă modelul · aproximativ 521 MiB"))
+                            }
                         }
                     }
                     Text(if (state.modelBytes > 0) state.modelName else w.t("Add a compatible model", "Добавьте совместимую модель", "Adaugă un model compatibil"), style = MaterialTheme.typography.titleMedium)
