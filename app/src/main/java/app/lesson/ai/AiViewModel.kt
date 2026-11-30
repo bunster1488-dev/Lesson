@@ -3,6 +3,7 @@ package app.lesson.ai
 import android.app.ActivityManager
 import android.app.Application
 import android.net.Uri
+import android.os.Environment
 import android.os.Process
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.room.withTransaction
@@ -23,6 +24,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.net.HttpURLConnection
+import java.net.URL
 
 internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG }
 internal data class AiState(
@@ -42,8 +45,33 @@ internal data class AiState(
     val studySession: LessonStudySession? = null,
     val studyHistory: List<LessonStudySession> = emptyList(),
     val remoteConfigured: Boolean = false,
-    val remoteEnabled: Boolean = false
+    val remoteEnabled: Boolean = false,
+    val downloadBytes: Long = 0,
+    val downloadTotal: Long = 0,
+    val downloadPartialBytes: Long = 0
 )
+
+internal data class LocalModelRecommendation(
+    val id: String, val title: String, val sizeBytes: Long, val sha256: String,
+    val url: String, val license: String, val minimumRamBytes: Long,
+    val minimumFreeBytes: Long, val note: String
+)
+
+internal object LocalModelCatalog {
+    val qwen05b = LocalModelRecommendation(
+        id = "qwen25-05b-mediapipe",
+        title = "Qwen2.5 0.5B Instruct · MediaPipe",
+        sizeBytes = 546_660_344L,
+        sha256 = "e608953f169aeb1bd7b9155fec2559825e08453fc209b84eda3a781ed0452fd2",
+        url = "https://huggingface.co/diamondbelema/edu-hive-llm-models/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        license = "Apache-2.0",
+        minimumRamBytes = 4L * 1024 * 1024 * 1024,
+        minimumFreeBytes = 800L * 1024 * 1024,
+        note = "Compact converted model. Language quality and speed vary by device; local inference is not yet benchmarked in Lesson."
+    )
+    fun recommended(totalRamBytes: Long, freeBytes: Long, is64Bit: Boolean): List<LocalModelRecommendation> =
+        if (is64Bit && totalRamBytes >= qwen05b.minimumRamBytes && freeBytes >= qwen05b.minimumFreeBytes) listOf(qwen05b) else emptyList()
+}
 
 internal class AiViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.applicationContext
@@ -76,6 +104,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     val memoryBytes: Long = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Application.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }.totalMem
+    val recommendedModels: List<LocalModelRecommendation>
+        get() = LocalModelCatalog.recommended(memoryBytes, directory.usableSpace, Process.is64Bit())
+    fun partialDownloadBytes(recommendation: LocalModelRecommendation): Long = File(directory, "${recommendation.id}.part").takeIf { it.isFile }?.length() ?: 0L
 
     fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String) {
         runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, apiKey) }
@@ -231,6 +262,68 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             } finally {
                 temporary.delete()
                 mutable.update { it.copy(busy = false, importing = false, stopping = false) }
+            }
+        }
+    }
+
+    @Synchronized fun downloadModel(recommendation: LocalModelRecommendation) {
+        if (mutable.value.busy || recommendation !in listOf(LocalModelCatalog.qwen05b)) return
+        if (memoryBytes < recommendation.minimumRamBytes || !Process.is64Bit() || directory.usableSpace < recommendation.minimumFreeBytes) {
+            mutable.update { it.copy(problem = AiProblem.MEMORY) }; return
+        }
+        mutable.update { it.copy(busy = true, importing = true, stopping = false, copiedBytes = 0, downloadBytes = partialDownloadBytes(recommendation), downloadTotal = recommendation.sizeBytes, problem = null) }
+        val operationCancellation = AtomicBoolean(false)
+        cancelled = operationCancellation
+        worker.execute {
+            val part = File(directory, "${recommendation.id}.part")
+            val verified = File(directory, "${recommendation.id}.verified.task")
+            var connection: HttpURLConnection? = null
+            try {
+                var offset = if (part.isFile) part.length() else 0L
+                if (offset > recommendation.sizeBytes) { part.delete(); offset = 0 }
+                if (directory.usableSpace < recommendation.minimumFreeBytes) error("STORAGE")
+                connection = (URL(recommendation.url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20_000; readTimeout = 30_000; instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Lesson-Android/8.14")
+                    if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+                }
+                val status = connection.responseCode
+                if (offset > 0 && status != HttpURLConnection.HTTP_PARTIAL) { part.delete(); error("RESTART") }
+                if (offset == 0L && status != HttpURLConnection.HTTP_OK) error("NETWORK")
+                val expectedLength = connection.getHeaderFieldLong("Content-Length", -1L)
+                if (offset == 0L && expectedLength > 0 && expectedLength != recommendation.sizeBytes) error("FORMAT")
+                val digest = MessageDigest.getInstance("SHA-256")
+                // Resume is only safe if existing bytes are included in the integrity digest.
+                if (offset > 0) part.inputStream().use { input ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                }
+                connection.inputStream.use { input -> FileOutputStream(part, offset > 0).use { output ->
+                    val buffer = ByteArray(256 * 1024); var received = offset
+                    while (true) {
+                        if (operationCancellation.get()) throw CancellationException()
+                        val count = input.read(buffer); if (count < 0) break
+                        received += count; if (received > recommendation.sizeBytes) error("FORMAT")
+                        output.write(buffer, 0, count); digest.update(buffer, 0, count)
+                        mutable.update { it.copy(copiedBytes = received, downloadBytes = received) }
+                    }
+                    output.fd.sync()
+                } }
+                if (part.length() != recommendation.sizeBytes) error("INCOMPLETE")
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(recommendation.sha256, ignoreCase = true)) { part.delete(); error("CHECKSUM") }
+                Files.move(part.toPath(), verified.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                Files.move(verified.toPath(), model.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                metadata.edit().putString("name", recommendation.title).putString("sha256", actual).commit()
+                mutable.update { it.copy(modelName = recommendation.title, modelBytes = recommendation.sizeBytes, digest = actual, answer = "") }
+            } catch (_: CancellationException) {
+                // Keep partial data so the next attempt can resume.
+            } catch (error: Exception) {
+                if (error.message == "RESTART") mutable.update { it.copy(problem = AiProblem.IMPORT, downloadPartialBytes = 0) }
+                else mutable.update { it.copy(problem = when (error.message) { "STORAGE" -> AiProblem.STORAGE; "MEMORY" -> AiProblem.MEMORY; "FORMAT", "CHECKSUM" -> AiProblem.FORMAT; else -> AiProblem.IMPORT }, downloadPartialBytes = part.length().coerceAtMost(recommendation.sizeBytes)) }
+            } finally {
+                connection?.disconnect(); verified.delete()
+                mutable.update { it.copy(busy = false, importing = false, stopping = false, downloadBytes = 0, downloadTotal = 0, downloadPartialBytes = part.length().coerceAtMost(recommendation.sizeBytes)) }
             }
         }
     }

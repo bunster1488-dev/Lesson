@@ -49,13 +49,17 @@ MediaPipe's published library remains available and its Java API is verified aga
 
 No model inference has been executed in this pass. Actual supported phone/model combinations, time-to-first-token, thermal behaviour, model licence compliance, native crash resilience, and cancellation latency remain device qualification requirements. Java exception handling cannot prevent every failure inside native code. The app does not require AI to use the school organizer.
 
-Not yet implemented: image input to the local LLM (multimodal prompts), arbitrary generated image/video, general Mermaid/SVG rendering, symbolic mathematics, online user-key providers, model downloader, hardware benchmark and automatic model selection. The textbook RAG path uses extracted/indexed text only; its context selection needs end-to-end validation with a real compatible model.
+Local model catalog: the AI settings screen can recommend a public MediaPipe `.task` conversion of Qwen2.5-0.5B-Instruct on 64-bit devices reporting at least 4 GiB RAM and 800 MiB free app storage. It is 546,660,344 bytes (about 521 MiB) and distributed under Apache-2.0 via Hugging Face; the app resumes partial downloads, checks the pinned SHA-256 before atomically replacing the installed model, and retains the old model if verification fails. The file URL redirects to Hugging Face's public Xet CDN. Availability, upstream conversion provenance, actual Lesson inference, Russian quality, speed, heat and battery use have not been independently qualified. No model is bundled in the APK. Other hardware profiles are left without an automatic recommendation until a compatible, publicly downloadable artifact is validated; manual import remains available.
+
+Not yet implemented: image input to the local LLM (multimodal prompts), arbitrary generated image/video, general Mermaid/SVG rendering, symbolic mathematics, online user-key providers, hardware benchmark and automatic model selection. The textbook RAG path uses extracted/indexed text only; its context selection needs end-to-end validation with a real compatible model.
 
 ## Primary sources checked 2026-11-28
 
 - [Google AI Edge Android LLM guide](https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/android) — current destination points to LiteRT-LM; historical MediaPipe guide documents the pinned artifact.
 - [Published SDK POM](https://dl.google.com/dl/android/maven2/com/google/mediapipe/tasks-genai/0.10.27/tasks-genai-0.10.27.pom) — availability and licence verified by HTTP 200.
 - [MediaPipe session source](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/java/com/google/mediapipe/tasks/genai/llminference/LlmInferenceSession.java) — async completion and explicit cancellation API.
+- [Public Qwen MediaPipe conversion](https://huggingface.co/diamondbelema/edu-hive-llm-models/blob/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task) — public `.task` file metadata and advertised SHA-256; checked for direct download redirect on 2026-11-30.
+- [Qwen2.5-0.5B model card](https://huggingface.co/Qwen/Qwen2.5-0.5B) — upstream model licence and base-model details.
 - SDK class signatures additionally inspected with JDK 17 `javap` against `tasks-genai-0.10.27.aar`, including session option builder and CPU/GPU backend enum.
 
 

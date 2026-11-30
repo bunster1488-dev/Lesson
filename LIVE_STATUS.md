@@ -1,5 +1,9 @@
 # LIVE STATUS · 30.11.2026 · Europe/Chisinau
 
+- **APK 8.14 собран:** [arm64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-arm64-debug.apk>) SHA `e448264b6711dad977c36f8ff4bd7f156419b755dd3af86627bffec09b8d2630` · [x86_64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-x86_64-debug.apk>) SHA `7e7a8a49764596eaa4329f730bbfc8576f477d04789edcb26d0de61bb42afde1`; debug signing.
+- AI получил прямую загрузку рекомендуемой модели для 64-bit устройств с ≥4 GiB RAM: публичная MediaPipe Qwen2.5-0.5B `.task` (~521 MiB), resumable download, SHA-256 до атомарной установки; русское качество и скорость не тестировались. Нет полного сетевого download smoke-check.
+- Проверено: 2 целевых JVM-теста модели; `assembleDebug`; APK установлен и запущен на Android 15/API 35, fatal exception не найден; `git diff --check` чистый.
+
 - **APK 8.13 готов локально:** [arm64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.13-arm64-debug.apk>) · [x86_64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.13-x86_64-debug.apk>); debug-сборка, не опубликованный GitHub Release.
 - Главные модули теперь можно включать, выключать и перетаскивать; замены вручную или из OCR связываются с классом и датой, отмены и «домой после урока» меняют эффективное расписание.
 - Live Update теперь включает минутные низкочастотные обновления progress во время перемены, публичную видимость на lock screen и монохромную иконку; dock selection залит сплошным серым.

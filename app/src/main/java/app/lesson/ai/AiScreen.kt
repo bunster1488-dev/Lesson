@@ -154,11 +154,38 @@ import kotlinx.coroutines.withContext
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(w.t("Recommended models for this phone", "Рекомендуемые модели для этого телефона", "Modele recomandate pentru acest telefon"), style = MaterialTheme.typography.titleMedium)
+                    val recommendations = vm.recommendedModels
+                    if (recommendations.isEmpty()) {
+                        Text(w.t("No one-tap model is recommended for this device's RAM, storage, or 64-bit runtime. You can still import a compatible model manually.", "Для этого объёма памяти, свободного места или 64-битной среды сейчас нет модели для установки в один тап. Совместимую модель можно импортировать вручную.", "Nu este recomandat un model cu instalare directă pentru memoria, spațiul sau mediul 64-bit al acestui dispozitiv. Poți importa manual un model compatibil."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    recommendations.forEach { model ->
+                        Text(model.title, style = MaterialTheme.typography.titleSmall)
+                        Text("${model.sizeBytes / (1024 * 1024)} MB · ${model.license} · MediaPipe .task", style = MaterialTheme.typography.bodySmall)
+                        Text(w.t("Needs at least 4 GB RAM and about 800 MB free storage. Download is resumable and checked against SHA-256. Model quality and speed depend on phone; Russian performance has not been benchmarked in Lesson.", "Нужно не менее 4 ГБ ОЗУ и около 800 МБ свободного места. Загрузка возобновляется и проверяется по SHA-256. Качество и скорость зависят от телефона; русский язык в Lesson ещё не тестировался.", "Necesită cel puțin 4 GB RAM și aproximativ 800 MB liberi. Descărcarea poate fi reluată și verificată SHA-256. Calitatea și viteza depind de telefon; rusa nu a fost evaluată în Lesson."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (state.downloadTotal > 0 && state.busy) {
+                            LinearProgressIndicator(progress = { (state.downloadBytes.toFloat() / state.downloadTotal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            Text("${state.downloadBytes / (1024 * 1024)} / ${state.downloadTotal / (1024 * 1024)} MB", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Button(enabled = !state.busy, onClick = { vm.downloadModel(model) }) {
+                            Text(if (vm.partialDownloadBytes(model) > 0) w.t("Resume download · ", "Продолжить загрузку · ", "Reia descărcarea · ") + "${vm.partialDownloadBytes(model) / (1024 * 1024)} MB" else w.t("Download model · about 521 MiB", "Скачать модель · около 521 МиБ", "Descarcă modelul · aproximativ 521 MiB"))
+                        }
+                    }
                     Text(if (state.modelBytes > 0) state.modelName else w.t("Add a compatible model", "Добавьте совместимую модель", "Adaugă un model compatibil"), style = MaterialTheme.typography.titleMedium)
-                    Text(w.t("Import a MediaPipe .task/.bin model (32 MB–4 GB), such as a converted Gemma 3 1B. Download it separately and accept its licence. GGUF files are not compatible.", "Импортируйте модель MediaPipe .task/.bin (32 МБ–4 ГБ), например конвертированную Gemma 3 1B. Скачайте её отдельно и примите лицензию. GGUF не поддерживается.", "Importă un model MediaPipe .task/.bin (32 MB–4 GB), de exemplu Gemma 3 1B convertit. Descarcă-l separat și acceptă licența. Fișierele GGUF nu sunt compatibile."), style = MaterialTheme.typography.bodyMedium)
+                    Text(w.t("Import a compatible MediaPipe .task/.bin model. GGUF files are not supported by this engine.", "Импортируйте совместимую модель MediaPipe .task/.bin. Формат GGUF этот движок не поддерживает.", "Importă un model MediaPipe .task/.bin compatibil. Acest motor nu acceptă GGUF."), style = MaterialTheme.typography.bodyMedium)
                     if (vm.maximumModelBytes < AiViewModel.MAX_MODEL_BYTES) Text(w.t("32-bit runtime: choose a model up to 512 MB.", "32-битная среда: выберите модель до 512 МБ.", "Mediu pe 32 de biți: alege un model de cel mult 512 MB."), style = MaterialTheme.typography.bodySmall)
                     Text(w.t("Device memory: ", "Память устройства: ", "Memoria dispozitivului: ") + gib(vm.memoryBytes) + " GB. " + w.t("Large models need a recent phone and enough free memory; compatibility is checked when generating.", "Крупным моделям нужен современный телефон и свободная память; совместимость проверяется при генерации.", "Modelele mari necesită un telefon recent și memorie liberă; compatibilitatea se verifică la generare."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (state.modelBytes > 0) Text("${gib(state.modelBytes)} GB · SHA-256\n${state.digest}", style = MaterialTheme.typography.bodySmall)
+                    if (state.importing && state.downloadTotal == 0L) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(w.t("Installing model…", "Установка модели…", "Se instalează modelul…"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (state.problem != null) Text(when (state.problem) {
+                        AiProblem.STORAGE -> w.t("Not enough free storage for the download.", "Недостаточно свободного места для загрузки.", "Spațiu liber insuficient pentru descărcare.")
+                        AiProblem.MEMORY -> w.t("This phone does not meet the model's minimum requirements.", "Телефон не соответствует минимальным требованиям модели.", "Telefonul nu îndeplinește cerințele minime ale modelului.")
+                        AiProblem.FORMAT -> w.t("The downloaded file failed size or SHA-256 verification. The existing model was kept.", "Файл не прошёл проверку размера или SHA-256. Прежняя модель сохранена.", "Fișierul nu a trecut verificarea dimensiunii sau SHA-256. Modelul existent a fost păstrat.")
+                        else -> w.t("Download or model operation failed. Check internet and retry.", "Не удалось выполнить загрузку. Проверьте интернет и повторите попытку.", "Descărcarea a eșuat. Verifică internetul și încearcă din nou.")
+                    }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     FilledTonalButton(enabled = !state.busy, onClick = { import.launch(arrayOf("*/*")) }) { Text(w.t("Import model", "Импорт модели", "Importă modelul")) }
                     TextButton(onClick = {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/android"))) }
