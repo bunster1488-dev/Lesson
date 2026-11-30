@@ -19,6 +19,8 @@
 - API 36, physical Redmi/OEM, large-font accessibility, populated timetable/grades/AI screens, portrait/landscape pair remain to inspect.
 - A real AI screen screenshot was captured; provider network flow and successful inference still need end-to-end validation.
 - Main content previously ignored its 900 dp cap because `fillMaxSize` imposed a minimum width before `widthIn`. Reordered the container to center content inside a 900 dp maximum. Verified screenshots at 1080×2400 and 1920×1080: the wide layout is centered and bounded while the phone layout remains full-width.
+- AI screen now applies an 840 dp centered content cap; compile succeeded. A separate wide AI screenshot after this cap still needs capturing.
+- UI tests: `TypographyTest`, `HomeCustomizationTest` (2 cases) passed on API 35. `LessCardsNavigationTest` failed at its first menu click with “No compose hierarchies found”; reproduce with a stable foreground activity before changing navigation.
 
 ## Current visual direction
 
