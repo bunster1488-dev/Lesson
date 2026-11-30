@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class OcrCandidate(val text: String, val confidence: Float)
-data class DiaryOcrResult(val cyrillic: List<OcrCandidate>, val latin: List<OcrCandidate>, val elapsedMs: Long)
+data class DiaryOcrResult(val cyrillic: List<OcrCandidate>, val latin: List<OcrCandidate>, val elapsedMs: Long, val source: String = "PP-OCRv6 · local")
 
 /** Two independent PP-OCRv6 recognition heads share the same on-device text detector. */
 object DiaryOcr {

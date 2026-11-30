@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,13 +16,18 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.Alignment
 import app.lesson.ui.LocalWords
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
 @Composable fun DiaryScanScreen(onBack: () -> Unit, onAnalyze: (String) -> Unit) {
     val context = LocalContext.current
@@ -32,50 +38,107 @@ import kotlinx.coroutines.withContext
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var hasCloudKey by remember { mutableStateOf(CloudVisionOcr.hasKey(context)) }
+    var cloudKeyInput by remember { mutableStateOf("") }
+    var cloudOcrEnabled by rememberSaveable { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    suspend fun scan(bitmap: Bitmap) {
+        val ocr = if (cloudOcrEnabled) {
+            check(hasCloudKey && CloudVisionOcr.hasKey(context)) { "Сохраните ключ Cloud Vision и включите облачное распознавание." }
+            CloudVisionOcr.recognize(context, bitmap)
+        } else DiaryOcr.recognize(context, bitmap)
+        result = ocr
+        text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
+    }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             busy = true; problem = null; result = null
             try {
                 val decoded = withContext(Dispatchers.IO) { decodeBounded(context, uri) }
                 bitmap = decoded
-                val ocr = DiaryOcr.recognize(context, decoded)
-                result = ocr
-                text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
-            } catch (_: Exception) { problem = w.t("Could not read this image. Try a clearer, evenly lit photo.", "Не удалось распознать снимок. Попробуйте более чёткое фото при ровном освещении.", "Imaginea nu a putut fi citită. Încearcă o fotografie mai clară și iluminată uniform.") }
+                scan(decoded)
+            } catch (e: Exception) { problem = e.message ?: w.t("Could not read this image. Try a clearer, evenly lit photo.", "Не удалось распознать снимок. Попробуйте более чёткое фото при ровном освещении.", "Imaginea nu a putut fi citită. Încearcă o fotografie mai clară și iluminată uniform.") }
             finally { busy = false }
         }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { captured ->
-        if (captured != null) scope.launch {
-            bitmap = captured; busy = true; problem = null; result = null
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        val uri = cameraUri
+        if (captured && uri != null) scope.launch {
+            busy = true; problem = null; result = null
             try {
-                val ocr = DiaryOcr.recognize(context, captured)
-                result = ocr
-                text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
-            } catch (_: Exception) { problem = w.t("Could not recognize the photo. Try importing a higher-resolution image.", "Не удалось распознать снимок. Попробуйте импортировать фото в более высоком разрешении.", "Fotografia nu a putut fi recunoscută. Încearcă o imagine cu rezoluție mai mare.") }
-            finally { busy = false }
+                val decoded = withContext(Dispatchers.IO) { decodeBounded(context, uri) }
+                bitmap = decoded
+                scan(decoded)
+            } catch (e: Exception) { problem = e.message ?: w.t("Could not recognize the photo. Try importing a higher-resolution image.", "Не удалось распознать снимок. Попробуйте импортировать фото в более высоком разрешении.", "Fotografia nu a putut fi recunoscută. Încearcă o imagine cu rezoluție mai mare.") }
+            finally {
+                withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(uri, null, null) } }
+                cameraUri = null
+                busy = false
+            }
+        } else if (uri != null) {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+            cameraUri = null
         }
+    }
+    fun takeFullResolutionPhoto() {
+        runCatching {
+            val directory = File(context.cacheDir, "diary-captures").apply { mkdirs() }
+            val file = File.createTempFile("lesson-diary-${UUID.randomUUID()}-", ".jpg", directory)
+            val outputUri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            cameraUri = outputUri
+            camera.launch(outputUri)
+        }.onFailure { problem = w.t("No camera app is available.", "Не удалось открыть камеру.", "Nu este disponibilă nicio aplicație pentru cameră.") }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(w.t("Scan school diary", "Сканировать дневник", "Scanează agenda școlară"), style = MaterialTheme.typography.headlineSmall)
-        Text(w.t("Runs on this phone: text regions are read by two independent models, then combined for review.", "Распознавание выполняется на телефоне: два независимых распознавателя читают строки, затем объединяют результат для проверки.", "Rulează pe telefon: două modele independente citesc textul, apoi combină rezultatul pentru verificare."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(w.t("Automatic record creation also needs a compatible local AI model in AI Engine. If none is installed, the scan waits while you add one. For small handwriting, choose the original full-resolution photo.", "Для автоматического создания записей нужна совместимая локальная модель в AI Engine. Если её ещё нет, скан подождёт, пока вы добавите модель. Для мелкого почерка выбирайте исходное фото в полном разрешении.", "Crearea automată necesită și un model AI local compatibil. Dacă lipsește, scanarea așteaptă instalarea lui. Pentru scris mic, alege fotografia originală la rezoluție completă."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(w.t("Choose cloud recognition for handwritten pages, or keep local OCR for offline use.", "Для рукописных страниц включите облачное распознавание; локальный OCR остаётся доступен офлайн.", "Alege recunoașterea cloud pentru scrisul de mână sau păstrează OCR local offline."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(w.t("Cloud Vision handwriting OCR", "Облачный OCR почерка", "OCR cloud pentru scris de mână"), style = MaterialTheme.typography.titleMedium)
+                Text(w.t("Google Cloud Vision has 1,000 free OCR units per project each month. Lesson caps this device at 900 scans. Russian handwriting is experimental, so review every result. A Google Cloud project and API key are required.", "Google Cloud Vision даёт 1 000 бесплатных OCR-запросов на проект в месяц. Lesson ограничивает этот телефон 900 сканами. Кириллический рукописный OCR экспериментальный — проверяйте результат. Нужны проект Google Cloud и API-ключ.", "Google Cloud Vision oferă 1.000 unități OCR gratuite lunar per proiect. Lesson limitează dispozitivul la 900 scanări. Scrisul chirilic este experimental; verifică rezultatele. Este necesar un proiect Google Cloud și o cheie API."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!hasCloudKey || cloudKeyInput.isNotBlank()) {
+                    OutlinedTextField(value = cloudKeyInput, onValueChange = { cloudKeyInput = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Google Cloud API key", "Ключ API Google Cloud", "Cheie API Google Cloud")) }, visualTransformation = PasswordVisualTransformation(), supportingText = { Text(if (hasCloudKey) w.t("Enter a new key to replace the saved key.", "Введите новый ключ, чтобы заменить сохранённый.", "Introdu o cheie nouă pentru a o înlocui pe cea salvată.") else w.t("Encrypted with Android Keystore on this device.", "Ключ будет зашифрован Android Keystore на этом телефоне.", "Cheia va fi criptată local cu Android Keystore.")) })
+                } else Text(w.t("API key is saved securely on this phone.", "API-ключ сохранён в защищённом хранилище телефона.", "Cheia API este salvată securizat pe acest telefon."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (cloudKeyInput.isNotBlank()) Button(onClick = {
+                        runCatching { CloudVisionOcr.saveKey(context, cloudKeyInput); cloudKeyInput = ""; hasCloudKey = true; problem = null }
+                            .onFailure { problem = it.message ?: "Не удалось сохранить ключ." }
+                    }) { Text(w.t("Save key", "Сохранить ключ", "Salvează cheia")) }
+                    if (hasCloudKey) TextButton(onClick = { CloudVisionOcr.clearKey(context); hasCloudKey = false; cloudOcrEnabled = false }) { Text(w.t("Remove key", "Удалить ключ", "Elimină cheia")) }
+                    TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/apis/library/vision.googleapis.com"))) } }) { Text(w.t("Get API key", "Получить ключ", "Obține cheia")) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(w.t("Send this diary photo to Google", "Отправить фото дневника в Google", "Trimite fotografia agendei la Google"))
+                        Text(w.t("Off until enabled; a photo is sent only after you choose it.", "Выключено, пока вы не включите; фото отправится только после выбора.", "Dezactivat până îl activezi; fotografia se trimite numai după alegere."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = cloudOcrEnabled, onCheckedChange = { cloudOcrEnabled = it }, enabled = hasCloudKey)
+                }
+                if (hasCloudKey) Text(w.t("This device: ${CloudVisionOcr.monthlyUsage(context)}/900 scans this month.", "Этот телефон: ${CloudVisionOcr.monthlyUsage(context)}/900 сканов в этом месяце.", "Acest dispozitiv: ${CloudVisionOcr.monthlyUsage(context)}/900 scanări luna aceasta."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(onClick = { camera.launch(null) }, enabled = !busy) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
+            FilledTonalButton(onClick = ::takeFullResolutionPhoto, enabled = !busy) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
             OutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
         }
-        if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (cloudOcrEnabled) w.t("Sending the selected page securely over HTTPS for handwriting recognition…", "Передаём выбранную страницу по HTTPS для распознавания почерка…", "Pagina aleasă este trimisă prin HTTPS pentru recunoașterea scrisului…") else w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         result?.let { ocr ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("PP-OCRv6 · ${ocr.elapsedMs} ms", style = MaterialTheme.typography.titleMedium)
+                    Text("${ocr.source} · ${ocr.elapsedMs} ms", style = MaterialTheme.typography.titleMedium)
                     Text(w.t("Low-confidence text is marked [?]. Review every line before using it.", "Строки с низкой уверенностью помечены [?]. Проверьте их перед использованием.", "Textul cu încredere scăzută este marcat [?]. Verifică fiecare rând."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(w.t("Cyrillic model", "Кириллическая модель", "Model chirilic") + " · ${ocr.cyrillic.size}", style = MaterialTheme.typography.labelLarge)
-                    Text(ocr.cyrillic.joinToString("\n") { "${(it.confidence * 100).toInt()}%  ${it.text}" }.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(w.t("Latin model", "Латинская модель", "Model latin") + " · ${ocr.latin.size}", style = MaterialTheme.typography.labelLarge)
-                    Text(ocr.latin.joinToString("\n") { "${(it.confidence * 100).toInt()}%  ${it.text}" }.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall)
+                    if (ocr.source.startsWith("Google Cloud Vision")) {
+                        Text(w.t("Cloud OCR result", "Облачный результат OCR", "Rezultat OCR cloud"), style = MaterialTheme.typography.labelLarge)
+                        Text(ocr.cyrillic.joinToString("\n") { "${(it.confidence * 100).toInt()}%  ${it.text}" }.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(w.t("Cyrillic model", "Кириллическая модель", "Model chirilic") + " · ${ocr.cyrillic.size}", style = MaterialTheme.typography.labelLarge)
+                        Text(ocr.cyrillic.joinToString("\n") { "${(it.confidence * 100).toInt()}%  ${it.text}" }.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(w.t("Latin model", "Латинская модель", "Model latin") + " · ${ocr.latin.size}", style = MaterialTheme.typography.labelLarge)
+                        Text(ocr.latin.joinToString("\n") { "${(it.confidence * 100).toInt()}%  ${it.text}" }.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })

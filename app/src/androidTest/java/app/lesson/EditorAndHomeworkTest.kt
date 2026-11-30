@@ -306,6 +306,26 @@ class EditorAndHomeworkTest {
         assertFalse(opened)
     }
 
+    @Test fun visibleQuickAccessButtonOpensPanelWithoutGesture() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
+        var opened = false
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                        onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
+                        clock = clock, quickLessonGestureEnabled = true, onStudyLesson = { opened = true }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("lesson-quick-access-button").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
+
     @Test fun tripleDownSwipeOpensQuickAccessOnWideScreen() {
         val subject = SubjectEntity(1, "Biology")
         val lesson = LessonEntity(6, 1, 6, 9 * 60, 45)

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.graphics.Color
 import app.lesson.MainActivity
 import app.lesson.R
 
@@ -21,7 +22,8 @@ object LessonLiveUpdate {
         subject: String,
         summary: String,
         secondsRemaining: Int,
-        progress: Float
+        progress: Float,
+        remainingLabel: String = "Remaining"
     ) {
         val app = context.applicationContext
         val manager = app.getSystemService(NotificationManager::class.java)
@@ -31,7 +33,10 @@ object LessonLiveUpdate {
                     .apply { description = "Time remaining in the current lesson" }
             )
         }
-        val body = summary
+        val seconds = secondsRemaining.coerceAtLeast(0)
+        val countdown = "%02d:%02d".format(seconds / 60, seconds % 60)
+        // Keep the compact notification line short enough to survive OEM truncation.
+        val details = summary.lineSequence().map(String::trim).filter(String::isNotBlank).take(2).joinToString(" · ").take(56)
         val open = PendingIntent.getActivity(
             app, ID, Intent(app, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -39,20 +44,19 @@ object LessonLiveUpdate {
         val publicVersion = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_lesson)
             .setContentTitle("Lesson in progress")
-            .setContentText("Your current class is in progress")
+            .setContentText("Class is in progress")
             .setCategory(Notification.CATEGORY_PROGRESS)
             .build()
         val extras = Bundle().apply { putBoolean("android.requestPromotedOngoing", true) }
         val notification = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_lesson)
             .setContentTitle(subject)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setWhen(System.currentTimeMillis() + secondsRemaining.coerceAtLeast(0) * 1_000L)
+            .setContentText("$countdown · $remainingLabel")
+            .setSubText(details.take(42))
+            .setWhen(System.currentTimeMillis() + seconds * 1_000L)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
-            .setTimeoutAfter(secondsRemaining.coerceAtLeast(0) * 1_000L + 30_000L)
-            .setProgress(100, (progress.coerceIn(0f, 1f) * 100).toInt(), false)
+            .setTimeoutAfter(seconds * 1_000L + 30_000L)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
@@ -60,6 +64,21 @@ object LessonLiveUpdate {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addExtras(extras)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 36) {
+                    val accent = Color.rgb(211, 255, 101)
+                    val style = Notification.ProgressStyle()
+                        .setProgress((progress.coerceIn(0f, 1f) * 1_000).toInt())
+                        .setStyledByProgress(true)
+                        .addProgressSegment(Notification.ProgressStyle.Segment(1_000).setColor(accent))
+                        .addProgressPoint(Notification.ProgressStyle.Point(1_000).setColor(accent))
+                    setStyle(style)
+                } else {
+                    setContentText("$countdown · $remainingLabel")
+                    setStyle(Notification.BigTextStyle().bigText("$countdown · $remainingLabel\n$details"))
+                    setProgress(100, (progress.coerceIn(0f, 1f) * 100).toInt(), false)
+                }
+            }
             .build()
         runCatching { manager.notify(ID, notification) }
     }

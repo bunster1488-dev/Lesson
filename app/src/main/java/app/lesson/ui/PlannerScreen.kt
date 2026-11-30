@@ -195,8 +195,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             } else if(active!=null) {
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
-                    Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),color=MaterialTheme.colorScheme.primary,fontSize=13.sp)}
-                    Spacer(Modifier.height(10.dp));Text(subjectMap[active.subjectId]?.name?:"",fontSize=26.sp,fontWeight=FontWeight.Medium,lineHeight=32.sp)
+                    Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),style=MaterialTheme.typography.titleSmall.copy(fontSize=13.sp,lineHeight=16.sp),color=MaterialTheme.colorScheme.primary)}
+                    Spacer(Modifier.height(10.dp));Text(subjectMap[active.subjectId]?.name?:"",style=MaterialTheme.typography.headlineSmall.copy(fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold))
                     val timeRange = "${time(active.startMinute)} — ${time(active.startMinute + active.durationMinutes)}"
                     Text(
                         listOfNotNull(timeRange, active.room.takeIf { it.isNotBlank() }, active.teacher)
@@ -412,6 +412,13 @@ private fun ActiveLessonFocusScreen(
             words.t("$totalLessons lessons · ${state.laterLessons + 1} left", "Уроков сегодня: $totalLessons · осталось: ${state.laterLessons + 1}", "$totalLessons lecții · mai sunt ${state.laterLessons + 1}"),
             color = Color(0xFF77777E), style = MaterialTheme.typography.labelSmall
         )
+        Spacer(Modifier.height(10.dp))
+        TextButton(
+            onClick = onStudy,
+            modifier = Modifier.testTag("lesson-quick-access-button").heightIn(min = 48.dp)
+        ) {
+            Text(words.t("QUICK ACCESS · EXAM MODE", "БЫСТРЫЙ ДОСТУП · КОНТРОЛЬНАЯ", "ACCES RAPID · TEST"), color = Color(0xFFBDBDC3), style = MaterialTheme.typography.labelMedium)
+        }
     }
     }
 }

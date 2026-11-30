@@ -85,6 +85,16 @@ import kotlinx.coroutines.withContext
         if (uri != null) vm.importModel(uri)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (autoAnalysisPending && state.modelBytes == 0L) item {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(w.t("OCR text is ready; automatic field extraction is waiting for AI Engine.", "OCR-текст готов; разбор записей ждёт модель AI Engine.", "Textul OCR este gata; extragerea automată așteaptă modelul AI Engine."), style = MaterialTheme.typography.titleSmall)
+                    Text(w.t("Cloud Vision may perform the OCR step when enabled. Turning the recognized text into timetable, homework and grade entries still requires a compatible Lesson AI model; suggested entries are shown for review before saving.", "При включённом Cloud Vision само распознавание выполняется через API. Для преобразования текста в уроки, задания и оценки пока нужна совместимая AI-модель Lesson; перед сохранением записи можно проверить.", "Cloud Vision poate efectua pasul OCR când este activat. Transformarea textului recunoscut în orar, teme și note necesită încă un model AI Lesson compatibil; înregistrările sunt afișate pentru verificare înainte de salvare."), style = MaterialTheme.typography.bodySmall)
+                    Text(w.t("Import a compatible MediaPipe model below. The diary scan itself already used Cloud Vision when you enabled it.", "Импортируйте совместимую модель MediaPipe ниже. Само распознавание страницы уже выполнено через Cloud Vision, если вы его включили.", "Importă mai jos un model MediaPipe compatibil. Pagina a fost deja recunoscută cu Cloud Vision dacă ai activat opțiunea."), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { import.launch(arrayOf("*/*")) }) { Text(w.t("Choose model now", "Выбрать модель", "Alege modelul")) }
+                }
+            }
+        }
         item {
             Text(w.t("Local study assistant", "Локальный помощник", "Asistent local"), style = MaterialTheme.typography.headlineSmall)
             Text(w.t("Your model runs on this device. Questions and answers stay here.", "Модель работает на этом устройстве. Вопросы и ответы остаются здесь.", "Modelul rulează pe acest dispozitiv. Întrebările și răspunsurile rămân aici."), color = MaterialTheme.colorScheme.onSurfaceVariant)

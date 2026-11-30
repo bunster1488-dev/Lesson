@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -129,12 +130,13 @@ import java.util.Locale
                 context = context,
                 subject = subjects.firstOrNull { it.id == state.lesson.subjectId }?.name.orEmpty(),
                 summary = w.t(
-                    "${state.remainingMinutes} min left · ${nextName ?: "No next lesson"} · $breakDescription",
-                    "До конца ${state.remainingMinutes} мин · далее: ${nextName ?: "уроков нет"} · $breakDescription",
-                    "Mai sunt ${state.remainingMinutes} min · urmează: ${nextName ?: "nimic"} · $breakDescription"
+                    "Next · ${nextName ?: "No next lesson"}\n$breakDescription",
+                    "Далее · ${nextName ?: "уроков нет"}\n$breakDescription",
+                    "Urmează · ${nextName ?: "nimic"}\n$breakDescription"
                 ),
                 secondsRemaining = (state.remainingMinutes * 60 - clock.value.second).coerceAtLeast(0),
-                progress = state.progress
+                progress = state.progress,
+                remainingLabel = w.t("Remaining", "До конца", "Rămân")
             )
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
@@ -170,6 +172,7 @@ import java.util.Locale
     val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
     var query by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableIntStateOf(0) }
     var pendingImport by remember { mutableStateOf<Pair<String, BackupData>?>(null) }
+    var pendingDiaryPlan by remember { mutableStateOf<DiaryImportPlan?>(null) }
     var pendingSubjectDelete by remember { mutableStateOf<SubjectEntity?>(null) }
     var busy by remember { mutableStateOf(false) }; var confirmRecovery by remember{mutableStateOf(false)}
     fun failure() { scope.launch { snackbar.showSnackbar(w.t("Operation failed. Please try again.","Не удалось выполнить действие. Повторите попытку.","Operația a eșuat. Încearcă din nou.")) } }
@@ -299,21 +302,8 @@ $recognized"""
                     onInitialPromptConsumed = { aiInitialPrompt = "" },
                     onAutoAnalysisResult = { answer ->
                         val plan = DiaryImportPlan.parse(answer, diaryTranscript)
-                        scope.launch {
-                            try {
-                                val write = withContext(Dispatchers.IO) { plan.write(vm.database) }
-                                val message = if (write.added > 0) w.t(
-                                    "Added ${write.added} diary records. ${write.duplicates} duplicates skipped; ${write.omitted} unclear records left out.",
-                                    "Добавлено записей: ${write.added}. Дубликатов пропущено: ${write.duplicates}; неразборчивых записей пропущено: ${write.omitted}.",
-                                    "Înregistrări adăugate: ${write.added}. Duplicate omise: ${write.duplicates}; rânduri neclare omise: ${write.omitted}."
-                                ) else w.t(
-                                    "No record met the confidence and evidence checks. Nothing was added; review the AI result.",
-                                    "Ни одна запись не прошла проверки уверенности и источника. Ничего не добавлено; проверьте ответ ИИ.",
-                                    "Nicio înregistrare nu a trecut verificările. Nu s-a adăugat nimic; verifică răspunsul AI."
-                                )
-                                snackbar.showSnackbar(message)
-                            } catch (_: Exception) { failure() }
-                        }
+                        pendingDiaryPlan = plan
+                        aiOpen = false
                     },
                     onOpenBook = { bookId, pageNumber ->
                     aiOpen = false
@@ -475,6 +465,44 @@ $recognized"""
         if(!request.editing||request.entity!=null) editorStates.SaveableStateProvider(editorKey(request)) { EditSheet(request,subjects,selectedDate,onDismiss={finishForm()},onSave={entity->
         when(entity) {is SubjectEntity->vm.dao.upsertSubject(entity);is LessonEntity->vm.dao.upsertLesson(entity);is HomeworkEntity->vm.dao.upsertHomework(entity);is GradeEntity->vm.dao.upsertGrade(entity);is NoteEntity->vm.dao.upsertNote(entity)}
     },onAddSubject={parentForm=request;form=EditRequest("subject")},onDeleteSubject={pendingSubjectDelete=it},timePresets=savedLessonTimes) } }
+    pendingDiaryPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) pendingDiaryPlan = null },
+            title = { Text(w.t("Review diary entries", "Проверьте записи дневника", "Verifică înregistrările")) },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(w.t("Nothing is saved until you confirm. Unclear or unsupported lines are left out.", "Записи не сохранятся, пока вы не подтвердите. Неразборчивые строки пропускаются.", "Nimic nu se salvează până nu confirmi. Rândurile neclare sunt omise."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (plan.size == 0) Text(w.t("No entry passed the source and confidence checks. Try a sharper photo or correct the recognized text.", "Ни одна запись не прошла проверку источника и уверенности. Попробуйте чёткий снимок или исправьте распознанный текст.", "Nicio înregistrare nu a trecut verificarea. Încearcă o fotografie mai clară sau corectează textul."))
+                    plan.lessons.forEach { item ->
+                        Text("${w.t("TIMETABLE", "РАСПИСАНИЕ", "ORAR")} · ${item.subject}\n${DayOfWeek.of(item.weekday).getDisplayName(TextStyle.FULL, w.locale)} · ${time(item.startMinute)}–${time(item.startMinute + item.durationMinutes)}${item.room.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("diary-proposal-lesson"))
+                    }
+                    plan.homework.forEach { item ->
+                        val date = LocalDate.ofEpochDay(item.dueDay).format(DateTimeFormatter.ofPattern("d MMM yyyy", w.locale))
+                        Text("${if (item.kind == "EXAM") w.t("TEST", "КОНТРОЛЬНАЯ", "TEST") else w.t("HOMEWORK", "ДОМАШНЕЕ ЗАДАНИЕ", "TEMĂ")} · ${item.subject}\n${item.text}\n$date · ${item.importance}/3", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("diary-proposal-homework"))
+                    }
+                    plan.grades.forEach { item ->
+                        val date = LocalDate.ofEpochDay(item.day).format(DateTimeFormatter.ofPattern("d MMM yyyy", w.locale))
+                        Text("${w.t("GRADE", "ОЦЕНКА", "NOTĂ")} · ${item.subject}\n${item.value}/${item.max} · $date${item.label.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("diary-proposal-grade"))
+                    }
+                    if (plan.omitted > 0) Text(w.t("${plan.omitted} unclear or unsupported lines were omitted.", "Пропущено неразборчивых или неподтверждённых строк: ${plan.omitted}.", "Rânduri neclare sau fără dovezi omise: ${plan.omitted}."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && plan.size > 0, onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            val result = withContext(Dispatchers.IO) { plan.write(vm.database) }
+                            pendingDiaryPlan = null
+                            LessonWidget.refresh(context)
+                            snackbar.showSnackbar(w.t("Added ${result.added} records; ${result.duplicates} duplicates skipped.", "Добавлено записей: ${result.added}; дубликатов пропущено: ${result.duplicates}.", "Înregistrări adăugate: ${result.added}; duplicate omise: ${result.duplicates}."))
+                        } catch (_: Exception) { failure() } finally { busy = false }
+                    }
+                }) { Text(w.t("Add ${plan.size} records", "Добавить: ${plan.size}", "Adaugă ${plan.size}")) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pendingDiaryPlan = null }) { Text(w.cancel) } }
+        )
+    }
     if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={TextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
     pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={TextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={TextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
     pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){vm.repository.importJson(json)};pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={TextButton(enabled=!busy,onClick={pendingImport=null}){Text(w.cancel)}}) }
