@@ -55,7 +55,7 @@ import java.time.format.DateTimeFormatter
         DatePickerDialog(
             onDismissRequest = { choosingDates = false },
             confirmButton = {
-                TextButton(
+                LessonTextButton(
                     enabled = picker.selectedEndDateMillis != null,
                     onClick = {
                         startDate = picker.selectedStartDateMillis?.let { Math.floorDiv(it, MILLIS_PER_DAY) }
@@ -64,7 +64,7 @@ import java.time.format.DateTimeFormatter
                     }
                 ) { Text(w.t("Apply", "Применить", "Aplică")) }
             },
-            dismissButton = { TextButton(onClick = { choosingDates = false }) { Text(w.cancel) } }
+            dismissButton = { LessonTextButton(onClick = { choosingDates = false }) { Text(w.cancel) } }
         ) {
             DateRangePicker(state = picker, modifier = Modifier.heightIn(max = 460.dp))
         }
@@ -77,11 +77,11 @@ import java.time.format.DateTimeFormatter
                 val periodLabel = if (first == null || last == null) filterLabel else {
                     "${LocalDate.ofEpochDay(first).format(dateFormatter)} – ${LocalDate.ofEpochDay(last).format(dateFormatter)}"
                 }
-                TextButton(onClick = { choosingDates = true }, modifier = Modifier.weight(1f)) {
+                LessonTextButton(onClick = { choosingDates = true }, modifier = Modifier.weight(1f)) {
                     Text(periodLabel)
                 }
                 if (first != null && last != null) {
-                    TextButton(onClick = { startDate = null; endDate = null }) {
+                    LessonTextButton(onClick = { startDate = null; endDate = null }) {
                         Text(w.t("Clear dates", "Сбросить даты", "Șterge perioada"))
                     }
                 }

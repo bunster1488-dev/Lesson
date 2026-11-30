@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lesson.data.LessonAiSessionEntity
 import app.lesson.data.LessonDatabase
+import app.lesson.data.NoteEntity
 import app.lesson.ui.LessonTheme
 import app.lesson.ui.LocalWords
 import app.lesson.ui.Preferences
@@ -58,5 +59,23 @@ class LessonStudySessionRoomTest {
         compose.onNodeWithText("Continue session").assertIsDisplayed().performClick()
         assertTrue(started.get())
         appDb.dao().deleteAiSession(session.key)
+    }
+
+    @Test fun notePhotoUriSurvivesRoomReopen() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "lesson-note-photo-test.db"
+        context.deleteDatabase(name)
+        val note = NoteEntity(12, "Cell diagram", "Mitochondria", updatedAt = 1234, imageUri = "content://app.lesson.files/note-images/test.jpg")
+        val database = Room.databaseBuilder(context, LessonDatabase::class.java, name).build()
+        try {
+            database.dao().upsertNote(note)
+        } finally { database.close() }
+        val reopened = Room.databaseBuilder(context, LessonDatabase::class.java, name).build()
+        try {
+            assertEquals(note, reopened.dao().allNotes().single())
+        } finally {
+            reopened.close()
+            context.deleteDatabase(name)
+        }
     }
 }

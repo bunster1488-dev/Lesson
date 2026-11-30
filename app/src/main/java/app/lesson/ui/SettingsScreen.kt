@@ -70,10 +70,10 @@ import java.time.LocalDate
         )
         if (p.silenceDuringLessons && !dndAccessGranted) {
             Text(w.t("Android requires special Do Not Disturb access to suppress notifications. Lesson will not change sound settings until you grant it.", "Android требует специальное разрешение «Не беспокоить». Lesson не будет менять звук, пока вы его не разрешите.", "Android solicită acces special la Nu deranja. Lesson nu modifică sunetul până nu acorzi accesul."), style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
+            LessonOutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
         }
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
-        OutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
+        LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
         ListItem(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
             supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
@@ -92,24 +92,24 @@ import java.time.LocalDate
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         SectionTitle(w.t("Background Live Updates", "Фоновые Live Updates", "Live Updates în fundal"))
-        OutlinedButton(onClick=onOpenAiProvider,modifier=Modifier.fillMaxWidth()){Text(w.t("AI providers and API keys","AI-провайдеры и API-ключи","Furnizori AI și chei API"))}
+        LessonOutlinedButton(onClick=onOpenAiProvider,modifier=Modifier.fillMaxWidth()){Text(w.t("AI providers and API keys","AI-провайдеры и API-ключи","Furnizori AI și chei API"))}
         Text(w.t("Lesson schedules only the next class boundary. Android's countdown keeps ticking without a background service; if exact alarms are unavailable, the system may delay the update to save battery.", "Lesson ставит сигнал только на ближайшую границу урока. Секундомер Android продолжает идти без фонового сервиса; без точных будильников система может задержать обновление ради экономии батареи.", "Lesson programează doar următoarea limită a lecției. Cronometrul Android continuă fără serviciu în fundal; fără alarme exacte, sistemul poate întârzia actualizarea pentru a economisi bateria."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            OutlinedButton(onClick=onRequestPreciseSchedule, modifier=Modifier.fillMaxWidth()) {
+            LessonOutlinedButton(onClick=onRequestPreciseSchedule, modifier=Modifier.fillMaxWidth()) {
                 Text(w.t("Allow precise schedule updates", "Разрешить точные обновления расписания", "Permite actualizări precise ale orarului"))
             }
         }
         SectionTitle(w.t("One-off shortened timetable", "Разовое сокращённое расписание", "Orar scurtat temporar"))
         Text(w.t("Choose one day, one week or two weeks. Existing lesson entries are kept; the bell times are recalculated for these dates only.", "Выберите один день, неделю или две. Существующие уроки сохранятся, а время звонков пересчитается только на выбранные даты.", "Alege o zi, o săptămână sau două. Lecțiile existente rămân; orele se recalculează doar pentru datele selectate."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick={chooseShortStart=true}, modifier=Modifier.fillMaxWidth()) {
+        LessonOutlinedButton(onClick={chooseShortStart=true}, modifier=Modifier.fillMaxWidth()) {
             Text(w.t("Starts: ", "Начало: ", "Începe: ") + LocalDate.ofEpochDay(shortStartDay))
         }
         if (chooseShortStart) {
             val picker = rememberDatePickerState(initialSelectedDateMillis = shortStartDay * 86_400_000L)
             DatePickerDialog(
                 onDismissRequest = { chooseShortStart = false },
-                confirmButton = { TextButton(onClick={picker.selectedDateMillis?.let{shortStartDay=Math.floorDiv(it,86_400_000L)};chooseShortStart=false}) { Text(w.save) } },
-                dismissButton = { TextButton(onClick={chooseShortStart=false}) { Text(w.cancel) } }
+                confirmButton = { LessonTextButton(onClick={picker.selectedDateMillis?.let{shortStartDay=Math.floorDiv(it,86_400_000L)};chooseShortStart=false}) { Text(w.save) } },
+                dismissButton = { LessonTextButton(onClick={chooseShortStart=false}) { Text(w.cancel) } }
             ) { DatePicker(picker) }
         }
         Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -131,14 +131,14 @@ import java.time.LocalDate
         }
         val lessonValue = shortLessonMinutes.toIntOrNull()
         val breakValue = shortBreakMinutes.toIntOrNull()
-        Button(onClick={if(lessonValue!=null&&breakValue!=null)onSetTemporaryBellOverrideRange(shortStartDay,shortRangeDays,lessonValue,breakValue)},enabled=lessonValue!=null&&lessonValue in 1..180&&breakValue!=null&&breakValue in 0..120,modifier=Modifier.fillMaxWidth()) {
+        LessonButton(onClick={if(lessonValue!=null&&breakValue!=null)onSetTemporaryBellOverrideRange(shortStartDay,shortRangeDays,lessonValue,breakValue)},enabled=lessonValue!=null&&lessonValue in 1..180&&breakValue!=null&&breakValue in 0..120,modifier=Modifier.fillMaxWidth()) {
             Text(w.t("Apply temporary bells", "Применить сокращённые звонки", "Aplică orarul scurtat"))
         }
         temporaryBellOverrides.sortedBy { it.epochDay }.forEach { override ->
             ListItem(
                 headlineContent={Text(LocalDate.ofEpochDay(override.epochDay).toString())},
                 supportingContent={Text(w.t("${override.lessonMinutes} min lessons · ${override.breakMinutes} min breaks", "Уроки ${override.lessonMinutes} мин · перемены ${override.breakMinutes} мин", "Lecții ${override.lessonMinutes} min · pauze ${override.breakMinutes} min"))},
-                trailingContent={IconButton(onClick={onDeleteTemporaryBellOverride(override.epochDay)}){Icon(Icons.Outlined.Delete,w.t("Remove","Удалить","Șterge"))}},
+                trailingContent={LessonIconButton(onClick={onDeleteTemporaryBellOverride(override.epochDay)}){Icon(Icons.Outlined.Delete,w.t("Remove","Удалить","Șterge"))}},
                 colors=ListItemDefaults.colors(containerColor=Color.Transparent)
             )
         }
@@ -148,9 +148,9 @@ import java.time.LocalDate
         }
         SectionTitle(w.t("Your data","Ваши данные","Datele tale"))
         Text(w.t("Everything is stored locally. No analytics, advertising or account. Backup files contain your school data as plain text; store them somewhere private.","Всё хранится локально. Без аналитики, рекламы и регистрации. Резервная копия содержит учебные данные в открытом виде — храните её в надёжном месте.","Totul este stocat local. Fără analiză, reclame sau cont. Copiile conțin datele școlare în text clar; păstrează-le într-un loc privat."),color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp));OutlinedButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text(w.t("Export backup","Сохранить резервную копию","Exportă copia de siguranță"))}
-        OutlinedButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text(w.t("Restore backup","Восстановить копию","Restabilește copia"))}
-        OutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo last restore","Отменить восстановление","Anulează ultima restaurare"))}
+        Spacer(Modifier.height(12.dp));LessonOutlinedButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text(w.t("Export backup","Сохранить резервную копию","Exportă copia de siguranță"))}
+        LessonOutlinedButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text(w.t("Restore backup","Восстановить копию","Restabilește copia"))}
+        LessonOutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo last restore","Отменить восстановление","Anulează ultima restaurare"))}
         app.lesson.system.SystemSettings(hasTimetableData)
         SectionTitle("Lesson")
         Text(w.t("Development build · 0.1.0\nOne app. All features free. Offline first.","Сборка для разработки · 0.1.0\nОдно приложение. Всё бесплатно. Работает офлайн.","Versiune de dezvoltare · 0.1.0\nO singură aplicație. Totul gratuit. Funcționează offline."),color=MaterialTheme.colorScheme.onSurfaceVariant)

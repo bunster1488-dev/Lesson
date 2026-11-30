@@ -116,6 +116,18 @@ fun Modifier.lessonReflectiveEdge(
     }
 }
 
+/** A restrained outline for tactile controls; it stays visible on black AMOLED surfaces. */
+fun Modifier.lessonControlOutline(color: Color, widthDp: Float = 0.9f): Modifier = drawWithCache {
+    val strokeWidth = widthDp.dp.toPx()
+    val inset = strokeWidth / 2f
+    val drawSize = Size((size.width - strokeWidth).coerceAtLeast(0f), (size.height - strokeWidth).coerceAtLeast(0f))
+    val radius = CornerRadius(drawSize.minDimension / 2f)
+    onDrawWithContent {
+        drawContent()
+        drawRoundRect(color, Offset(inset, inset), drawSize, radius, style = Stroke(strokeWidth))
+    }
+}
+
 /**
  * An opaque, readable surface with a local reflective edge, not a backdrop blur. All APIs work
  * on Lesson's API26 baseline. The edge brush is cached until dimensions/theme change.

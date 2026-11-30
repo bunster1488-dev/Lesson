@@ -96,7 +96,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
             })
             .put("homework",array(dao.allHomework()){s->JSONObject().put("id",s.id).put("subjectId",s.subjectId).put("text",s.text).put("due",s.dueEpochDay).put("completed",s.completed).put("kind",s.kind).put("importance",s.importance)})
             .put("grades",array(dao.allGrades()){s->JSONObject().put("id",s.id).put("subjectId",s.subjectId).put("value",s.value).put("max",s.maxValue).put("weight",s.weight).put("date",s.dateEpochDay).put("label",s.label)})
-            .put("notes",array(dao.allNotes()){s->JSONObject().put("id",s.id).put("title",s.title).put("text",s.text).put("updatedAt",s.updatedAt)})
+            .put("notes",array(dao.allNotes()){s->JSONObject().put("id",s.id).put("title",s.title).put("text",s.text).put("updatedAt",s.updatedAt).put("imageUri",s.imageUri ?: JSONObject.NULL)})
             .put("books", array(books) { book ->
                 JSONObject().put("id", book.id).put("title", book.title)
                     .put("uri", book.uri).put("mimeType", book.mimeType)
@@ -259,7 +259,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
             }
             val homework=rows("homework"){HomeworkEntity(it.exactLong("id"),it.exactLong("subjectId"),it.string("text"),it.exactLong("due"),it.boolean("completed"),if(it.has("kind"))it.string("kind") else "HOMEWORK",if(it.has("importance"))it.exactInt("importance") else 1)}
             val grades=rows("grades"){GradeEntity(it.exactLong("id"),it.exactLong("subjectId"),it.decimal("value"),it.decimal("max"),it.decimal("weight"),it.exactLong("date"),it.string("label"))}
-            val notes=rows("notes"){NoteEntity(it.exactLong("id"),it.string("title"),it.string("text"),it.exactLong("updatedAt"))}
+            val notes=rows("notes"){NoteEntity(it.exactLong("id"),it.string("title"),it.string("text"),it.exactLong("updatedAt"),it.optString("imageUri").takeIf { uri -> uri.isNotBlank() && uri != "null" })}
             val books = rows("books") { row ->
                 BookEntity(
                     id = row.exactLong("id"), title = row.string("title"),

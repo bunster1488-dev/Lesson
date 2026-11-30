@@ -279,7 +279,7 @@ import java.util.Locale
     if (homeWidgetsOpen) {
         BackHandler { homeWidgetsOpen = false }
         Scaffold(topBar = { TopAppBar(title = { Text(w.t("Home screen", "Главный экран", "Ecran principal")) }, navigationIcon = {
-            IconButton(onClick = { homeWidgetsOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+            LessonIconButton(onClick = { homeWidgetsOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             HomeWidgetsScreen(
                 value = prefs.homeWidgets,
@@ -293,7 +293,7 @@ import java.util.Locale
     if (scheduleScanOpen) {
         BackHandler { scheduleScanOpen = false }
         Scaffold(topBar = { TopAppBar(title = { Text(w.t("Scan replacement notice", "Сканирование замен", "Scanează înlocuirile")) }, navigationIcon = {
-            IconButton(onClick = { scheduleScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+            LessonIconButton(onClick = { scheduleScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             DiaryScanScreen(purpose = DiaryScanPurpose.SCHEDULE_CHANGES, onBack = { scheduleScanOpen = false }, onAnalyze = { scheduleOcrText = it; scheduleScanOpen = false; scheduleChangesOpen = true })
         } }
@@ -302,7 +302,7 @@ import java.util.Locale
     if (scheduleChangesOpen) {
         BackHandler { scheduleChangesOpen = false }
         Scaffold(topBar = { TopAppBar(title = { Text(w.t("Substitutions", "Замены уроков", "Înlocuiri de orar")) }, navigationIcon = {
-            IconButton(onClick = { scheduleChangesOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+            LessonIconButton(onClick = { scheduleChangesOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             ScheduleChangesScreen(changes = scheduleChanges, schoolClass = prefs.schoolClass,
                 onClassChange = { vm.preferences(prefs.copy(schoolClass = it)) },
@@ -315,7 +315,7 @@ import java.util.Locale
     if (diaryScanOpen) {
         BackHandler { diaryScanOpen = false }
         Scaffold(topBar = { TopAppBar(title = { Text(w.t("Diary scan", "Сканирование дневника", "Scanare agendă")) }, navigationIcon = {
-            IconButton(onClick = { diaryScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+            LessonIconButton(onClick = { diaryScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             DiaryScanScreen(onBack = { diaryScanOpen = false }, onAnalyze = { recognized ->
                 diaryTranscript = recognized
@@ -348,7 +348,7 @@ $recognized"""
         val page = quickLessonPage
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             TopAppBar(title = { Text(if (page == 0) w.t("Lesson quick access", "Быстрый доступ", "Acces rapid") else w.t("Lesson study assistant", "Помощник по уроку", "Asistent pentru lecție")) }, navigationIcon = {
-                IconButton(onClick = { quickLessonPage = if (page == 1) 0 else -1 }) {
+                LessonIconButton(onClick = { quickLessonPage = if (page == 1) 0 else -1 }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
                 }
             })
@@ -381,7 +381,7 @@ $recognized"""
         BackHandler(onBack = close)
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             TopAppBar(title = { Text(if (aiOpen) "AI Engine" else calculatorTitle) }, navigationIcon = {
-                IconButton(onClick = close) {
+                LessonIconButton(onClick = close) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
                 }
             })
@@ -435,20 +435,38 @@ $recognized"""
                     Text(if(settings)"Lesson" else today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",w.locale)).replaceFirstChar{it.titlecase(w.locale)},fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if(settings)w.settings else listOf(w.today,w.planner,w.progress,w.library)[tab],style = MaterialTheme.typography.headlineMedium, fontSize=30.sp,letterSpacing=(-1).sp)
                 }
-                if(!settings) IconButton(onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
-                if(!settings&&(subjects.isNotEmpty()||tab>=2))IconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
-                IconButton(onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
+                if(!settings) LessonIconButton(onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
+                if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
+                LessonIconButton(onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
             }
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            if(settings) {
+            AnimatedContent(
+                targetState = settings,
+                transitionSpec = {
+                    if (prefs.reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                    else (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { if (targetState) -it / 14 else it / 14 }) togetherWith
+                        (fadeOut(tween(120)) + slideOutHorizontally(tween(220)) { if (targetState) it / 18 else -it / 18 })
+                },
+                label = "settings-screen-transition"
+            ) { showSettings ->
+            if(showSettings) {
                 SettingsScreen(prefs,{vm.preferences(it)},onExport={export.launch("Lesson-${LocalDate.now()}.json")},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true},dndAccessGranted=dndAccess,onRequestDndAccess={requestDndAccess()},onRequestPreciseSchedule={
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
                 },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null})
             } else {
-                destinationStates.SaveableStateProvider(if(tab<=1) "planner" else tab.toString()) { when(tab) {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        if (prefs.reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                        else (fadeIn(tween(170)) + slideInHorizontally(tween(210)) { if (targetState > initialState) it / 14 else -it / 14 }) togetherWith
+                            (fadeOut(tween(110)) + slideOutHorizontally(tween(210)) { if (targetState > initialState) -it / 16 else it / 16 })
+                    },
+                    label = "main-tab-transition"
+                ) { destinationTab ->
+                destinationStates.SaveableStateProvider(if(destinationTab<=1) "planner" else destinationTab.toString()) { when(destinationTab) {
                     0, 1 -> PlannerScreen(
                         subjects, lessons, homework, selectedDate,
                         temporaryBellOverrides = temporaryBellOverrides.associateBy { it.epochDay },
@@ -559,6 +577,8 @@ $recognized"""
                         onAi = { aiOpen = true }
                     )
                 } }
+                }
+            }
             }
         }
     }
@@ -614,7 +634,7 @@ $recognized"""
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy && plan.size > 0, onClick = {
+                LessonTextButton(enabled = !busy && plan.size > 0, onClick = {
                     scope.launch {
                         busy = true
                         try {
@@ -626,17 +646,17 @@ $recognized"""
                     }
                 }) { Text(w.t("Add ${plan.size} records", "Добавить: ${plan.size}", "Adaugă ${plan.size}")) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { pendingDiaryPlan = null }) { Text(w.cancel) } }
+            dismissButton = { LessonTextButton(enabled = !busy, onClick = { pendingDiaryPlan = null }) { Text(w.cancel) } }
         )
     }
-    if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={TextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
-    pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={TextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={TextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
-    pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={TextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){vm.repository.importJson(json)};pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={TextButton(enabled=!busy,onClick={pendingImport=null}){Text(w.cancel)}}) }
+    if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={LessonTextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
+    pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={LessonTextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={LessonTextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
+    pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){vm.repository.importJson(json)};pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null}){Text(w.cancel)}}) }
 }
 
 @Composable fun SectionTitle(title:String,action:String?=null,onAction:()->Unit={}) {
     Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontSize=18.sp, modifier=Modifier.weight(1f));if(action!=null)TextButton(onClick=onAction){Text(action)}
+        Text(title, style = MaterialTheme.typography.titleMedium, fontSize=18.sp, modifier=Modifier.weight(1f));if(action!=null)LessonTextButton(onClick=onAction){Text(action)}
     }
 }
 @Composable fun EmptyPanel(title:String,description:String,button:String,onClick:()->Unit) {
@@ -646,13 +666,13 @@ $recognized"""
             Spacer(Modifier.width(10.dp));Text(title.replace('\n',' '),style=MaterialTheme.typography.titleLarge,fontSize=21.sp,lineHeight=27.sp,letterSpacing=(-.4).sp)
         }
         Spacer(Modifier.height(8.dp));Text(description,fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,lineHeight=21.sp)
-        Spacer(Modifier.height(8.dp));TextButton(onClick=onClick,contentPadding=PaddingValues(horizontal=0.dp)){Icon(Icons.Outlined.Add,null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(button)}
+        Spacer(Modifier.height(8.dp));LessonTextButton(onClick=onClick,contentPadding=PaddingValues(horizontal=0.dp)){Icon(Icons.Outlined.Add,null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(button)}
         HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,modifier=Modifier.padding(top=8.dp))
     }
 }
 @Composable fun ItemMenu(onEdit:()->Unit,onDelete:()->Unit) {
     val w=LocalWords.current;var open by remember{mutableStateOf(false)}
-    Box { IconButton(onClick={open=true}){Icon(Icons.Outlined.MoreHoriz,w.t("More actions","Действия","Mai multe acțiuni"))}
+    Box { LessonIconButton(onClick={open=true}){Icon(Icons.Outlined.MoreHoriz,w.t("More actions","Действия","Mai multe acțiuni"))}
         DropdownMenu(expanded=open,onDismissRequest={open=false}) {
             DropdownMenuItem(text={Text(w.edit)},onClick={open=false;onEdit()});DropdownMenuItem(text={Text(w.delete)},onClick={open=false;onDelete()})
         }

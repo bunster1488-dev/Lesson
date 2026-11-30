@@ -77,18 +77,18 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
         }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true}catch(e:OutOfMemoryError){problem=true}finally{loading=false}
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,w.library)};Text(book.title,modifier=Modifier.weight(1f),maxLines=2)}
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){LessonIconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,w.library)};Text(book.title,modifier=Modifier.weight(1f),maxLines=2)}
         Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
-            if(problem)Column(Modifier.padding(24.dp)){Text(w.t("This PDF could not be opened. Check file access, encryption and available memory.","Не удалось открыть PDF. Проверьте доступ к файлу, защиту паролем и свободную память.","PDF-ul nu a putut fi deschis. Verifică accesul, criptarea și memoria disponibilă."));TextButton(onClick=onBack){Text(w.library)}}
+            if(problem)Column(Modifier.padding(24.dp)){Text(w.t("This PDF could not be opened. Check file access, encryption and available memory.","Не удалось открыть PDF. Проверьте доступ к файлу, защиту паролем и свободную память.","PDF-ul nu a putut fi deschis. Verifică accesul, criptarea și memoria disponibilă."));LessonTextButton(onClick=onBack){Text(w.library)}}
             else bitmap?.let{image->Image(image.asImageBitmap(),w.t("Page","Страница","Pagina")+" ${page+1}",modifier=Modifier.fillMaxSize().pointerInput(page){detectTransformGestures{_,pan,scale,_->zoom=(zoom*scale).coerceIn(1f,4f);panX=if(zoom>1) (panX+pan.x).coerceIn(-size.width*(zoom-1)/2,size.width*(zoom-1)/2)else 0f;panY=if(zoom>1)(panY+pan.y).coerceIn(-size.height*(zoom-1)/2,size.height*(zoom-1)/2)else 0f}}.graphicsLayer{scaleX=zoom;scaleY=zoom;translationX=panX;translationY=panY})}
             if(loading)CircularProgressIndicator()
         }
         val pages=session?.pageCount?:0
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            IconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
+            LessonIconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
             Text(if(pages==0)"—"else "${page+1} / $pages",modifier=Modifier.semantics{contentDescription=w.t("Page","Страница","Pagina")+" ${page+1} / $pages"})
-            TextButton(enabled=zoom!=1f,onClick={zoom=1f;panX=0f;panY=0f}){Text("100%")}
-            IconButton(enabled=page+1<pages&&!loading,onClick={page++}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,w.t("Next page","Следующая страница","Pagina următoare"))}
+            LessonTextButton(enabled=zoom!=1f,onClick={zoom=1f;panX=0f;panY=0f}){Text("100%")}
+            LessonIconButton(enabled=page+1<pages&&!loading,onClick={page++}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,w.t("Next page","Следующая страница","Pagina următoare"))}
         }
     }
 }
@@ -108,7 +108,7 @@ private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
+            LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
             Text(book.title, modifier = Modifier.weight(1f), maxLines = 2)
         }
         when {

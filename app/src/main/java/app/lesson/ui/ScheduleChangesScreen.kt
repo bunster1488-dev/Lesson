@@ -54,12 +54,12 @@ fun ScheduleChangesScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(w.t("Schedule changes", "Замены и отмены", "Modificări de orar"), style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+            LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }
         Text(w.t("Set your class once. Changes affect only that class and date, including the live lesson countdown.", "Укажите свой класс. Замены влияют только на выбранный класс и дату, включая Live Update текущего урока.", "Setează clasa. Modificările afectează doar clasa și data alese, inclusiv Live Update."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(selectedClass, { selectedClass = it.take(30); onClassChange(it) }, Modifier.fillMaxWidth(), label = { Text(w.t("My class (e.g. 7A)", "Мой класс (например, 7А)", "Clasa mea (ex. 7A)")) }, singleLine = true)
-        OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) { Text(w.t("Date: ", "Дата: ", "Data: ") + selectedDate) }
-        OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(w.t("Scan replacement notice", "Сканировать лист замен", "Scanează lista de înlocuiri")) }
+        LessonOutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) { Text(w.t("Date: ", "Дата: ", "Data: ") + selectedDate) }
+        LessonOutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(w.t("Scan replacement notice", "Сканировать лист замен", "Scanează lista de înlocuiri")) }
 
         if (suggestions.isNotEmpty()) {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -67,7 +67,7 @@ fun ScheduleChangesScreen(
                     Text(w.t("OCR suggestions · review before saving", "Предложения OCR · проверьте перед сохранением", "Sugestii OCR · verifică înainte de salvare"), style = MaterialTheme.typography.titleSmall)
                     suggestions.forEachIndexed { index, suggestion ->
                         Text("${suggestion.className} · ${LocalDate.ofEpochDay(suggestion.epochDay)} · ${suggestion.lessonNumber}. ${changeTitle(suggestion.kind, w)}${suggestion.replacementSubject.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = {
+                        LessonTextButton(onClick = {
                             selectedClass = suggestion.className
                             onClassChange(selectedClass)
                             dateEpoch = suggestion.epochDay
@@ -102,7 +102,7 @@ fun ScheduleChangesScreen(
             OutlinedTextField(lessonNumber, { lessonNumber = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("From lesson #", "Урок №", "Lecția nr.")) }, singleLine = true)
             if (kind == "CANCELLED") OutlinedTextField(throughLesson, { throughLesson = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("Through #", "По урок №", "Până la nr.")) }, singleLine = true)
         }
-        if (kind == "HOME") TextButton(onClick = { if (lessonsForSelectedDay > 0) lessonNumber = lessonsForSelectedDay.toString() }) { Text(w.t("Set to last scheduled lesson", "Выбрать последний урок по расписанию", "Alege ultima lecție din orar")) }
+        if (kind == "HOME") LessonTextButton(onClick = { if (lessonsForSelectedDay > 0) lessonNumber = lessonsForSelectedDay.toString() }) { Text(w.t("Set to last scheduled lesson", "Выбрать последний урок по расписанию", "Alege ultima lecție din orar")) }
         if (kind == "REPLACEMENT") OutlinedTextField(subject, { subject = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(w.t("Replacement subject", "Новый предмет", "Disciplina înlocuitoare")) }, singleLine = true)
         if (kind == "REPLACEMENT" || kind == "ROOM_CHANGE") {
             OutlinedTextField(room, { room = it.take(100) }, Modifier.fillMaxWidth(), label = { Text(w.t("Room (optional)", "Кабинет (необязательно)", "Sala (opțional)")) }, singleLine = true)
@@ -110,7 +110,7 @@ fun ScheduleChangesScreen(
         }
         OutlinedTextField(note, { note = it.take(1000) }, Modifier.fillMaxWidth(), label = { Text(w.t("Note / source text", "Примечание / текст объявления", "Notă / textul anunțului")) }, minLines = 2)
         if (formError) Text(w.t("Enter a class and a valid lesson number. A replacement also needs a subject.", "Укажите класс и правильный номер урока. Для замены нужен новый предмет.", "Introdu clasa și numărul lecției. O înlocuire necesită disciplina nouă."), color = MaterialTheme.colorScheme.error)
-        Button(onClick = {
+        LessonButton(onClick = {
             val start = lessonNumber.toIntOrNull()
             val end = if (kind == "CANCELLED") throughLesson.toIntOrNull() else start
             val valid = selectedClass.isNotBlank() && start != null && start in 1..30 && end != null && end in start..30 && (kind != "REPLACEMENT" || subject.isNotBlank())
@@ -129,7 +129,7 @@ fun ScheduleChangesScreen(
                     if (change.replacementSubject.isNotBlank()) Text(change.replacementSubject)
                     if (change.room.isNotBlank() || change.teacher.isNotBlank()) Text(listOf(change.room, change.teacher).filter(String::isNotBlank).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (change.note.isNotBlank()) Text(change.note, style = MaterialTheme.typography.bodySmall)
-                    Row { TextButton(onClick = { editingId = change.id; kind = change.kind; lessonNumber = change.lessonNumber.toString(); throughLesson = change.throughLessonNumber.toString(); subject = change.replacementSubject; room = change.room; teacher = change.teacher; note = change.note }) { Text(w.t("Edit", "Изменить", "Editează")) }; IconButton(onClick = { onDelete(change.id) }) { Icon(Icons.Outlined.Delete, w.t("Delete", "Удалить", "Șterge")) } }
+                    Row { LessonTextButton(onClick = { editingId = change.id; kind = change.kind; lessonNumber = change.lessonNumber.toString(); throughLesson = change.throughLessonNumber.toString(); subject = change.replacementSubject; room = change.room; teacher = change.teacher; note = change.note }) { Text(w.t("Edit", "Изменить", "Editează")) }; LessonIconButton(onClick = { onDelete(change.id) }) { Icon(Icons.Outlined.Delete, w.t("Delete", "Удалить", "Șterge")) } }
                 }
             }
         }
@@ -138,7 +138,7 @@ fun ScheduleChangesScreen(
 
     if (showDatePicker) {
         val state = rememberDatePickerState(initialSelectedDateMillis = dateEpoch * 86_400_000L)
-        DatePickerDialog(onDismissRequest = { showDatePicker = false }, confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { dateEpoch = Math.floorDiv(it, 86_400_000L) }; showDatePicker = false }) { Text(w.save) } }, dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text(w.cancel) } }) { DatePicker(state) }
+        DatePickerDialog(onDismissRequest = { showDatePicker = false }, confirmButton = { LessonTextButton(onClick = { state.selectedDateMillis?.let { dateEpoch = Math.floorDiv(it, 86_400_000L) }; showDatePicker = false }) { Text(w.save) } }, dismissButton = { LessonTextButton(onClick = { showDatePicker = false }) { Text(w.cancel) } }) { DatePicker(state) }
     }
 }
 

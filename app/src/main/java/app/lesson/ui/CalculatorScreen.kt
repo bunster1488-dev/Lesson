@@ -122,11 +122,11 @@ internal fun CalculatorScreen(prefs: Preferences, history: List<String>, onCalcu
                 }
             }
         }
-        Button(onClick = { calculate() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("=") }
+        LessonButton(onClick = { calculate() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("=") }
         if (history.isNotEmpty()) {
             SectionTitle(w.t("History", "История", "Istoric"))
             history.forEach { entry ->
-                TextButton(onClick = {
+                LessonTextButton(onClick = {
                     val text = entry.substringBeforeLast(" = ")
                     expression = TextFieldValue(text, TextRange(text.length))
                     result = entry.substringAfterLast(" = ")
@@ -142,6 +142,6 @@ private fun CalculatorResult(result: String, onCopy: () -> Unit) {
     val w = LocalWords.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(result, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-        TextButton(onClick = onCopy) { Text(w.t("Copy", "Копировать", "Copiază")) }
+        LessonTextButton(onClick = onCopy) { Text(w.t("Copy", "Копировать", "Copiază")) }
     }
 }

@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -134,7 +133,7 @@ fun LessonDock(
                     .lessonElastic(menuSource, reducedMotion)
                     .clip(CircleShape)
                     .background(panel)
-                    .dockEdge(ink, edge, 40f)
+                    .dockEdge(edge, 40f)
                     .selectable(
                         selected = menuOpen || selected == -1,
                         interactionSource = menuSource,
@@ -157,7 +156,7 @@ fun LessonDock(
                     .onSizeChanged { pillWidth = it.width }
                     .clip(pillShape)
                     .background(panel)
-                    .dockEdge(ink, edge, 38f)
+                    .dockEdge(edge, 38f)
                     .selectableGroup()
                     .pointerInput(reducedMotion, rtl) {
                         if (reducedMotion) return@pointerInput
@@ -248,14 +247,7 @@ fun LessonDock(
                     lensPath.close()
                     val fill = androidx.compose.ui.graphics.lerp(lensFill, ink, 0.12f + 0.08f * press)
                     drawPath(lensPath, fill, alpha = alpha)
-                    drawPath(lensPath, ink.copy(alpha = 0.30f), alpha = alpha, style = Stroke(1.dp.toPx()))
-                    val highlightY = top + 4.dp.toPx()
-                    drawLine(
-                        ink.copy(alpha = alpha * (0.21f + 0.15f * abs(direction))),
-                        Offset(left + leftCurve, highlightY),
-                        Offset(right - rightCurve, highlightY),
-                        strokeWidth = 1.dp.toPx(), cap = StrokeCap.Round
-                    )
+                    drawPath(lensPath, edge.copy(alpha = 0.78f), alpha = alpha, style = Stroke(1.dp.toPx()))
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -292,17 +284,20 @@ fun LessonDock(
     }
 }
 
-/** Cached outer rim: no shader allocation or backdrop processing on animation frames. */
-private fun Modifier.dockEdge(highlight: Color, edge: Color, radiusDp: Float) = drawWithCache {
-    val reflection = Brush.linearGradient(
-        listOf(highlight.copy(alpha = 0.13f), edge.copy(alpha = 0.16f), Color.Transparent),
-        Offset.Zero, Offset(size.width * .7f, size.height),
-    )
-    val stroke = Stroke(0.8.dp.toPx())
-    val radius = CornerRadius(radiusDp.dp.toPx())
+/** A crisp, neutral outline; intentionally no gradient highlight or glass reflection. */
+private fun Modifier.dockEdge(edge: Color, radiusDp: Float) = drawWithCache {
+    val stroke = Stroke(1.dp.toPx())
+    val inset = 0.5.dp.toPx()
+    val radius = CornerRadius((radiusDp.dp.toPx() - inset).coerceAtLeast(0f))
     onDrawWithContent {
         drawContent()
-        drawRoundRect(reflection, cornerRadius = radius, style = stroke)
+        drawRoundRect(
+            color = edge.copy(alpha = 0.8f),
+            topLeft = Offset(inset, inset),
+            size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
+            cornerRadius = radius,
+            style = stroke,
+        )
     }
 }
 

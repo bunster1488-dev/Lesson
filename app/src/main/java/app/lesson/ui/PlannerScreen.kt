@@ -63,7 +63,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 w.t("Continue your " + subjectName + " revision before the next lesson at " + nextStart + ".", "Продолжите подготовку по предмету «" + subjectName + "» до следующего урока в " + nextStart + ".", "Continuă recapitularea la " + subjectName + " până la următoarea lecție la " + nextStart + "."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            LessonButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
                 Text(w.t("Continue exam helper", "Продолжить помощник контрольной", "Continuă asistentul pentru test"))
             }
         }
@@ -195,7 +195,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
                     Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
-                        TextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
+                        LessonTextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
                             Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
                         }
                     }
@@ -205,7 +205,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
         if (todayMode && assignmentRows.size > assignmentLimit) item {
-            TextButton(onClick = { onOpenHomeWidget("assignments") }, modifier = Modifier.fillMaxWidth()) {
+            LessonTextButton(onClick = { onOpenHomeWidget("assignments") }, modifier = Modifier.fillMaxWidth()) {
                 Text(w.t("Show all ${assignmentRows.size} tasks", "Показать все задания · ${assignmentRows.size}", "Arată toate cele ${assignmentRows.size} teme"))
             }
         }
@@ -239,7 +239,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             }
             if (todayMode && dayLessons.size > scheduleLimit) item {
-                TextButton(onClick = { onOpenHomeWidget("schedule") }, modifier = Modifier.fillMaxWidth()) {
+                LessonTextButton(onClick = { onOpenHomeWidget("schedule") }, modifier = Modifier.fillMaxWidth()) {
                     Text(w.t("Show all ${dayLessons.size} lessons", "Показать все уроки · ${dayLessons.size}", "Arată toate cele ${dayLessons.size} lecții"))
                 }
             }
@@ -279,7 +279,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 Text(w.noClasses, style = MaterialTheme.typography.titleMedium)
             }
             if (!todayMode && onSetLessonDayClosed != null) {
-                TextButton(onClick = { onSetLessonDayClosed(epochDay, !dayClosed) }) {
+                LessonTextButton(onClick = { onSetLessonDayClosed(epochDay, !dayClosed) }) {
                     Text(if (dayClosed) w.reopenLessonDay else w.closeLessonDay)
                 }
             }
@@ -333,10 +333,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                             w.t("Add your subjects and timetable to see today's lessons, breaks and reminders here. Your schedule stays on this phone.", "Добавьте предметы и расписание — здесь появятся уроки, перемены и напоминания. Расписание хранится на телефоне.", "Adaugă disciplinele și orarul pentru a vedea aici lecțiile, pauzele și mementourile. Orarul rămâne pe telefon."),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Button(onClick = { onAdd("subject") }, modifier = Modifier.fillMaxWidth()) {
+                        LessonButton(onClick = { onAdd("subject") }, modifier = Modifier.fillMaxWidth()) {
                             Text(w.t("Add first subject", "Добавить первый предмет", "Adaugă prima disciplină"))
                         }
-                        TextButton(onClick = { onOpenHomeWidget("substitutions") }, modifier = Modifier.fillMaxWidth()) {
+                        LessonTextButton(onClick = { onOpenHomeWidget("substitutions") }, modifier = Modifier.fillMaxWidth()) {
                             Text(w.t("Set up class and substitutions", "Настроить класс и замены", "Configurează clasa și înlocuirile"))
                         }
                     }
@@ -398,7 +398,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(Color(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
         }
     }
-    if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={TextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={TextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
+    if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
 }
 
 @Composable
@@ -611,7 +611,7 @@ private fun ActiveLessonCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = onStudy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            LessonButton(onClick = onStudy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(words.t("Study this lesson", "Помощник по уроку", "Învață pentru această lecție"))
             }
             if (gestureEnabled) Text(
@@ -640,22 +640,22 @@ private fun ActiveLessonCard(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if(maxWidth<360.dp || fontScale>1.2f) {
             Column(Modifier.fillMaxWidth().padding(bottom=8.dp)) {
-                TextButton(onClick=onChooseMonth,modifier=Modifier.fillMaxWidth()) {
+                LessonTextButton(onClick=onChooseMonth,modifier=Modifier.fillMaxWidth()) {
                     Text(month,modifier=Modifier.weight(1f),maxLines=2)
                     Icon(Icons.Outlined.ExpandMore,null)
                 }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    TextButton(onClick={onDate(today.toEpochDay())},modifier=Modifier.weight(1f)){Text(w.today)}
-                    IconButton(onClick={onDate(selectedDate-7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,previous)}
-                    IconButton(onClick={onDate(selectedDate+7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,next)}
+                    LessonTextButton(onClick={onDate(today.toEpochDay())},modifier=Modifier.weight(1f)){Text(w.today)}
+                    LessonIconButton(onClick={onDate(selectedDate-7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,previous)}
+                    LessonIconButton(onClick={onDate(selectedDate+7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,next)}
                 }
             }
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                TextButton(onClick=onChooseMonth,modifier=Modifier.weight(1f)) {Text(month,maxLines=2);Icon(Icons.Outlined.ExpandMore,null)}
-                TextButton(onClick={onDate(today.toEpochDay())}){Text(w.today)}
-                IconButton(onClick={onDate(selectedDate-7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,previous)}
-                IconButton(onClick={onDate(selectedDate+7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,next)}
+                LessonTextButton(onClick=onChooseMonth,modifier=Modifier.weight(1f)) {Text(month,maxLines=2);Icon(Icons.Outlined.ExpandMore,null)}
+                LessonTextButton(onClick={onDate(today.toEpochDay())}){Text(w.today)}
+                LessonIconButton(onClick={onDate(selectedDate-7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,previous)}
+                LessonIconButton(onClick={onDate(selectedDate+7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,next)}
             }
         }
     }

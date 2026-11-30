@@ -114,6 +114,22 @@ class EditorAndHomeworkTest {
         assertEquals("lesson" to HomeWidgetSize.COMPACT, selected)
     }
 
+    @Test fun noteEditorOffersPhotoAndShortTextControls() {
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    EditSheet(
+                        request = EditRequest("note"), subjects = emptyList(), date = date,
+                        onDismiss = {}, onSave = {}, onAddSubject = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Take photo").assertIsDisplayed()
+        compose.onNodeWithText("Choose photo").assertIsDisplayed()
+        compose.onNodeWithText("Short note (optional)").assertIsDisplayed()
+    }
+
     @Test fun plannerCanCancelAndRestoreClassesWithoutChangingHomework() {
         val monday = LocalDate.of(2026, 11, 30).toEpochDay()
         val subject = SubjectEntity(1, "Mathematics")

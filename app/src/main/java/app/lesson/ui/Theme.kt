@@ -4,11 +4,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
 val SubjectColors = listOf(0xFFE7E7E9,0xFFBCED8F,0xFFABC5FF,0xFFFFC78E,0xFFD6B4FF,0xFFFFB3C1,0xFF91DFD2).map { Color(it) }
+val LocalLessonReducedMotion = staticCompositionLocalOf { false }
 
 // Define every surface role so dialogs, menus, pickers and sheets share Lesson's
 // neutral palette instead of inheriting the Material default purple containers.
@@ -64,6 +67,6 @@ val SubjectColors = listOf(0xFFE7E7E9,0xFFBCED8F,0xFFABC5FF,0xFFFFC78E,0xFFD6B4F
             extraLarge=RoundedCornerShape(28.dp)
         ),
         typography = LessonTypography,
-        content = content
+        content = { CompositionLocalProvider(LocalLessonReducedMotion provides preferences.reducedMotion, content = content) }
     )
 }

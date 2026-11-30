@@ -83,6 +83,15 @@ class BackupRecoveryTest {
         assertEquals(values, dao.allTemporaryBellOverrides())
     }
 
+    @Test fun notePhotoReferenceSurvivesBackupRestore() = runBlocking {
+        val note = NoteEntity(6, "Lab sketch", "Check labels", 55, "content://qa/note-photo/6")
+        dao.upsertNote(note)
+        val backup = repository.exportJson()
+        dao.deleteNote(note)
+        repository.importJson(backup)
+        assertEquals(note, dao.allNotes().single())
+    }
+
     @Test fun closedDaysUseV3AndSurviveImportAndRecoveryWhileOlderBackupsStayCompatible() = runBlocking {
         populate()
         val v1 = repository.exportJson()

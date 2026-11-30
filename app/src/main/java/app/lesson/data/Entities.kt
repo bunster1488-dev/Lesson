@@ -145,10 +145,11 @@ data class NoteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val text: String = "",
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val imageUri: String? = null
 ) : java.io.Serializable {
     init {
-        require(id >= 0 && title.isNotBlank() && title.length <= 500)
+        require(id >= 0 && title.isNotBlank() && title.length <= 500 && (imageUri == null || imageUri.length <= 4096))
         require(text.length <= 200000 && updatedAt >= 0)
     }
 }

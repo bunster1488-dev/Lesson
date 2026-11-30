@@ -69,16 +69,16 @@ import java.io.File
             title = { Text(w.subject) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    item { TextButton(onClick = { choose(null) }) {
+                    item { LessonTextButton(onClick = { choose(null) }) {
                         Text(if (choice == "filter") w.t("All subjects", "Все предметы", "Toate disciplinele")
                             else w.t("Without subject", "Без предмета", "Fără disciplină"))
                     } }
                     items(subjects, key = { it.id }) { subject ->
-                        TextButton(onClick = { choose(subject.id) }) { Text(subject.name) }
+                        LessonTextButton(onClick = { choose(subject.id) }) { Text(subject.name) }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { choice = null }) { Text(w.cancel) } }
+            confirmButton = { LessonTextButton(onClick = { choice = null }) { Text(w.cancel) } }
         )
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 96.dp)) {
@@ -89,7 +89,7 @@ import java.io.File
             SectionTitle(w.t("My textbooks", "Мои учебники", "Manualele mele"), w.t("Import","Импорт","Importă")) {
                 if (subjects.isEmpty() || selected != null) onImport(selected) else choice = "import"
             }
-            if (subjects.isNotEmpty()) TextButton(onClick = { choice = "filter" }) {
+            if (subjects.isNotEmpty()) LessonTextButton(onClick = { choice = "filter" }) {
                 Text(subjects.firstOrNull { it.id == selected }?.name ?: w.t("All subjects", "Все предметы", "Toate disciplinele"))
             }
             if (visibleBooks.isEmpty() && query.isBlank()) Text(
@@ -117,7 +117,7 @@ import java.io.File
                 leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
                 trailingContent = {
                     Box {
-                        IconButton(onClick = { actions = true }) { Icon(Icons.Outlined.MoreHoriz, w.t("Book actions", "Действия с учебником", "Acțiuni manual")) }
+                        LessonIconButton(onClick = { actions = true }) { Icon(Icons.Outlined.MoreHoriz, w.t("Book actions", "Действия с учебником", "Acțiuni manual")) }
                         DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
                             DropdownMenuItem(text = { Text(w.t("Choose subject", "Выбрать предмет", "Alege disciplina")) },
                                 onClick = { actions = false; choiceBook = book.id; choice = "assign" })
@@ -147,8 +147,22 @@ import java.io.File
             if(query.isNotBlank()&&notes.none{(it.title+it.text).contains(query,true)}&&visibleBooks.none{it.title.contains(query,true)}&&matches.isEmpty())Text(w.t("No matching files or notes","Ничего не найдено","Niciun rezultat"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(notes.filter{(it.title+it.text).contains(query,true)},key={"note-${it.id}"}){note->
-            ListItem(headlineContent={Text(note.title,fontWeight=FontWeight.Medium)},supportingContent={if(note.text.isNotBlank())Text(note.text,maxLines=3,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},leadingContent={Icon(Icons.AutoMirrored.Outlined.Notes,null)},trailingContent={NoteMenu({onEdit(note)},{onDelete(note)},{exportPdf(note)})},modifier=Modifier.clickable{onEdit(note)},colors=ListItemDefaults.colors(containerColor=androidx.compose.ui.graphics.Color.Transparent))
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+            Surface(
+                onClick = { onEdit(note) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(note.title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        NoteMenu({onEdit(note)},{onDelete(note)},{exportPdf(note)})
+                    }
+                    if (note.imageUri != null) NotePhotoPreview(note.imageUri, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 200.dp))
+                    if (note.text.isNotBlank()) Text(note.text, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -158,7 +172,7 @@ private fun NoteMenu(onEdit: () -> Unit, onDelete: () -> Unit, onExport: () -> U
     val w = LocalWords.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) {
+        LessonIconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Действия", "Mai multe acțiuni"))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -216,7 +230,7 @@ private fun rememberNotePdfExport(): (NoteEntity) -> Unit {
             onDismissRequest = { savedUri = null },
             title = { Text(w.t("PDF saved", "PDF сохранён", "PDF salvat")) },
             confirmButton = {
-                TextButton(onClick = {
+                LessonTextButton(onClick = {
                     try {
                         NotePdfExport.share(context, uri, shareTitle)
                         savedUri = null
@@ -227,7 +241,7 @@ private fun rememberNotePdfExport(): (NoteEntity) -> Unit {
                 }) { Text(shareTitle) }
             },
             dismissButton = {
-                TextButton(onClick = { savedUri = null }) { Text(w.t("Done", "Готово", "Gata")) }
+                LessonTextButton(onClick = { savedUri = null }) { Text(w.t("Done", "Готово", "Gata")) }
             }
         )
     }
@@ -236,7 +250,7 @@ private fun rememberNotePdfExport(): (NoteEntity) -> Unit {
             onDismissRequest = { error = null },
             title = { Text(message) },
             confirmButton = {
-                TextButton(onClick = { error = null }) { Text(w.t("Close", "Закрыть", "Închide")) }
+                LessonTextButton(onClick = { error = null }) { Text(w.t("Close", "Закрыть", "Închide")) }
             }
         )
     }
