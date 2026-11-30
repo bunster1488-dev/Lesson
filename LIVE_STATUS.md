@@ -1,9 +1,9 @@
 # LIVE STATUS · Lesson · 30 Nov 2026
 
-- Последний GitHub prerelease: [v8.18](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.18). Публичный API подтвердил три загруженных файла и совпадение SHA-256.
-- UI-аудит API 35, 1080×2400: Today, Planner, Progress, menu, Settings, LessCards, AI Engine, Calculator, Library, Diary scan, Substitutions, редактор предмета и редактор виджетов.
-- Исправлено: Progress без предметов ведёт к добавлению первого предмета; фильтр дат скрыт без оценок; Snackbar использует графитовую тему и системный акцент. Unbounded, Google Sans Flex, AMOLED black и graphite сохранены; жидкое стекло не добавлялось.
-- Широкий экран 1920×1080 проверен на Progress: контент центрируется и ограничивает ширину. Экран первого запуска и пустые состояния осмотрены; заполненные данные, 200% font scale, API 36 и Redmi/OEM остаются открыты.
-- API 35 UI tests: ProgressEmptyState 1/1, AiSettings 1/1, LessCardsNavigation 2/2 — 0 ошибок. `assembleDebug` успешен; подписи arm64 и x86_64 проверены.
-- APK 8.18 arm64 SHA256 `9bc42a2f695127811c544f4d93ef659668f08294f7c6fc0623edef0cf63fb3e6`; x86_64 `a4143ddf32e48cc66fb4caa925b4705d59a9dea1dea7cea0407333ccad98bb67`; GitHub подтвердил те же digest. Wear RPK 0.1.0 sha256 `f79b497be00cef3f884db849ec64b020f8c8102173197cde3262f77de481fd4f` — прежний неизменённый прототип. Локальные файлы лежат в `outputs/`.
-- Компьютер: RAM доступно около 7.2 GB; свободно около 2.2 GB на `/` и 29 GB на `/mnt/data`. Полноценный Android-продукт и полный аудит ещё не завершены.
+- APK 8.19 built and installed on API 35; main activity launched without a fatal exception.
+- Visual fix: Planner first-subject action no longer overflows at 130% system font; screenshot rechecked, font scale restored to 100%.
+- Tests: `ProgressEmptyStateTest` 1/1 passed; debug and Android test APK assembly succeeded using JDK 17.
+- UI audit sampled: Today, Planner, Progress, menu, Settings, LessCards, AI, Calculator, Library, diary scan, substitutions, subject editor, widget editor. Remaining: populated data, 200% font, API 36, Redmi/OEM, live AI inference.
+- Typography and theme retained: Unbounded + Google Sans Flex, AMOLED black + charcoal, no liquid glass.
+- APK SHA-256: arm64 `ddbd50359c9bf1bb4fc5cf91f6829a8651f459c7be1a42ab95b8a6688cbe9c93`; x86_64 `0d8a199a34ddbb27a146bf25c54949615e5119df662d26b02e9d56c7bbdd2a32`. GitHub upload status is pending verification.
+- Host: about 2.2 GB free on `/`; avoid parallel full builds. Product remains in progress; this is a preview checkpoint, not final app acceptance.

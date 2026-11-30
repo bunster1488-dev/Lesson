@@ -131,3 +131,11 @@
 - APK 8.5: existing daily homework reminder now separately includes upcoming incomplete exams due within the next 7 days, even when no homework is due tomorrow. Targeted Room query test passed.
 
 - APK 8.6 (SHA `58e007a348a1b559d4a029a735a799dcdcbd89ef89d910726aef06c0e5992314`): two persisted Home module switches (timetable and assignments). They affect Today only; Planner continues to show both sections. UI tests covered hiding/restoring sections and preference controls; Robolectric test confirmed DataStore round-trip.
+
+
+## UI audit checkpoint · 8.19
+
+- **Implemented and verified:** Planner empty-state action remains inside its card at 130% system font; Progress empty-state onboarding routes to subject creation and hides irrelevant grade filters; charcoal surfaces, Unbounded/Google Sans Flex typography, AMOLED black and no-glass visual direction retained.
+- **Partially verified:** API 35 screenshots cover Today, Planner, Progress, menu, Settings, LessCards, AI, Calculator, Library, diary scan, substitutions, subject editor and widget editor. Wider Progress layout is inspected.
+- **Not yet verified:** populated timetable/grades/RAG states, 200% font scale, API 36 visual pass, Redmi/OEM hardware, live remote AI inference and populated OCR outcomes.
+- **Regression check:** `ProgressEmptyStateTest` 1/1 passed; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded on JDK 17.

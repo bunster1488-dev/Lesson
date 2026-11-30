@@ -5,8 +5,8 @@
 | Screen | Works | Needs attention |
 |---|---|---|
 | Today | First-run setup card is clear; scanner, settings and dock are easy to find. Unbounded title and Google Sans Flex body read consistently. | Empty timetable leaves a large black field until lessons exist; currently acceptable but should be revisited with populated data and schedule-live state. |
-| Planner | Month, Today, previous/next, week strip, search and closed-day action are distinct. Empty state points to adding a subject. | Recheck narrow widths, long localized labels and populated replacement/lesson cards. |
-| Progress | Date filter and grade editing are available. Empty state now explains prerequisites and routes to subject setup before allowing grades. API 35 UI test confirms the path. | Populated chart/history and 200% font scale still need a screenshot pass. |
+| Planner | Month, Today, previous/next, week strip, search and closed-day action are distinct. Empty state points to adding a subject. At 130% system font, the first-subject action now fills the card and wraps safely. | Recheck narrow widths, long localized labels and populated replacement/lesson cards. |
+| Progress | Date filter and grade editing are available. Empty state now explains prerequisites and routes to subject setup before allowing grades. API 35 UI test confirms the path; wide 1920×1080 and 130% system font render without clipping. | Populated chart/history and 200% font scale still need a screenshot pass. |
 | Menu | Separate left menu, readable icon rows and stable full-height sheet; all destinations remain available. | High row size means the list scrolls on small devices; verify final row reachability at increased font scale. |
 | Settings | Appearance, accent, motion/haptics, quick access and quiet mode are grouped in a readable single column. | Explanatory copy is long on phone; consider shorter summaries with expandable details only if usability testing confirms the need. |
 | LessCards | Empty state has one clear create-deck action and a centered graphite surface. | Populated review state and wide layout remain to inspect. |
@@ -38,3 +38,13 @@
 ## Current visual direction
 
 Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and compact dock. Use one dominant action per empty state, align section spacing, and avoid decorative gradients, translucent glass and excessive outlined containers. Continue screen-by-screen review before final sign-off. Remaining broad audit scope: populated timetable/grades/AI, API 36 and physical Redmi/OEM behavior, narrow/wide paired layouts, and live provider inference.
+
+
+## Audit update · APK 8.19
+
+- Increased system font to 130% on the API 35 emulator and sampled Planner. The empty-state action previously extended beyond its card; it now uses the available width and allows its label to wrap. Rechecked the screenshot: the full label and outline remain inside the card. Restored the emulator font scale to 100%.
+- `ProgressEmptyStateTest`: 1/1 passed on API 35. `:app:assembleDebug` and `:app:assembleDebugAndroidTest`: successful using the bundled JDK 17. The host Java 25.0.1 is incompatible with this Kotlin toolchain; this is an environment selection issue.
+- A separate app (`com.tilcayo.fat.dev`) surfaced during AVD recovery and was not confused with Lesson; audit screenshots were recaptured after explicitly launching `app.lesson`.
+- Still open: populated planner/grades/RAG, 200% text scale, API 36, physical Redmi/OEM, live provider inference, and populated substitution/diary results. The audit is not a claim that all application functionality has been completed.
+
+- APK 8.19 arm64 SHA-256: `ddbd50359c9bf1bb4fc5cf91f6829a8651f459c7be1a42ab95b8a6688cbe9c93`; x86_64 SHA-256: `0d8a199a34ddbb27a146bf25c54949615e5119df662d26b02e9d56c7bbdd2a32`. Arm64 package installed and `app.lesson/.MainActivity` launched on API 35 without a fatal exception.

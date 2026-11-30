@@ -682,7 +682,15 @@ $recognized"""
             Spacer(Modifier.width(10.dp));Text(title.replace('\n',' '),style=MaterialTheme.typography.titleLarge,fontSize=21.sp,lineHeight=27.sp,letterSpacing=(-.4).sp)
         }
         Spacer(Modifier.height(8.dp));Text(description,fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,lineHeight=21.sp)
-        Spacer(Modifier.height(8.dp));LessonTextButton(onClick=onClick,contentPadding=PaddingValues(horizontal=0.dp)){Icon(Icons.Outlined.Add,null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(button)}
+        Spacer(Modifier.height(8.dp));LessonTextButton(
+            onClick=onClick,
+            modifier=Modifier.fillMaxWidth(),
+            contentPadding=PaddingValues(horizontal=12.dp,vertical=10.dp)
+        ) {
+            Icon(Icons.Outlined.Add,null,modifier=Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(button,modifier=Modifier.weight(1f),softWrap=true)
+        }
         HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,modifier=Modifier.padding(top=8.dp))
     }
 }
