@@ -1,5 +1,8 @@
 .gradle/
 **/build/
+**/node_modules/
+**/dist/
+wear/.temp_*/
 local.properties
 *.keystore
 *.jks

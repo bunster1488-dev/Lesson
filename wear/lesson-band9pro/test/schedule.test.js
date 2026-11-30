@@ -1,0 +1,38 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { getScheduleState, validateSchedule } = require('../src/common/schedule')
+
+test('selects active lesson, next lesson and exact progress', () => {
+  const now = new Date(2026, 10, 30, 9, 15, 0)
+  const day = now.getDay()
+  const state = getScheduleState([
+    { day, number: 1, subject: '  Биология ', start: 8 * 60 + 30, end: 9 * 60 + 30 },
+    { day, number: 2, subject: 'Математика', start: 9 * 60 + 40, end: 10 * 60 + 25 }
+  ], now)
+
+  assert.equal(state.lesson.subject, 'Биология')
+  assert.equal(state.remainingMinutes, 15)
+  assert.equal(state.progress, 75)
+  assert.equal(state.next.subject, 'Математика')
+  assert.equal(state.lessonCount, 2)
+})
+
+test('excludes invalid rows and handles between-lesson and after-school states', () => {
+  const now = new Date(2026, 10, 30, 9, 35, 0)
+  const day = now.getDay()
+  const rows = [
+    { day, subject: 'Физика', start: 8 * 60, end: 9 * 60 },
+    { day, subject: 'Химия', start: 10 * 60, end: 11 * 60 },
+    { day: 8, subject: 'bad', start: 0, end: 10 },
+    { day, subject: '', start: 0, end: 10 }
+  ]
+
+  const between = getScheduleState(rows, now)
+  assert.equal(between.lesson, null)
+  assert.equal(between.next.subject, 'Химия')
+  assert.equal(validateSchedule(rows).length, 2)
+
+  const after = getScheduleState(rows, new Date(2026, 10, 30, 12, 0, 0))
+  assert.equal(after.lesson, null)
+  assert.equal(after.next, null)
+})
