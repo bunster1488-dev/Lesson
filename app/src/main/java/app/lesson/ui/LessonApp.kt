@@ -51,6 +51,7 @@ import app.lesson.ai.LessonStudyAssistantScreen
 import app.lesson.library.LocalDocumentText
 import app.lesson.library.DocumentTextExtraction
 import app.lesson.diary.DiaryScanScreen
+import app.lesson.diary.DiaryScanPurpose
 import app.lesson.diary.DiaryImportPlan
 import app.lesson.data.*
 import app.lesson.system.LessonWidget
@@ -117,22 +118,26 @@ import java.util.Locale
     val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
     val closedLessonDays by vm.closedLessonDays.collectAsStateWithLifecycle()
     val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
+    val scheduleChanges by vm.scheduleChanges.collectAsStateWithLifecycle()
     LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
     val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
     val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
-    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, clock.value.toLocalDate()) {
-        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet(), temporaryBellOverrides.associateBy { it.epochDay })
+    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, clock.value.toLocalDate()) {
+        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet(), temporaryBellOverrides.associateBy { it.epochDay }, scheduleChanges = scheduleChanges, schoolClass = prefs.schoolClass)
     }
-    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects, temporaryBellOverrides) {
+    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, clock.value.second, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass) {
         val date = clock.value.toLocalDate()
-        val schedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() })
+        val baseSchedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() })
+        val effectiveSchedule = ScheduleChangeResolver.effective(baseSchedule, subjects, date, prefs.schoolClass, scheduleChanges)
+        val schedule = effectiveSchedule.lessons
+        val displayedSubjects = subjects.associateBy { it.id }.toMutableMap().apply { effectiveSchedule.syntheticSubjects.forEach { put(it.id, it) } }.values
         val state = LessonTimetable.contextState(schedule, clock.value.hour * 60 + clock.value.minute)
         if (state is LessonContextState.Active) {
             val next = state.nextLesson
-            val nextName = next?.let { item -> subjects.firstOrNull { it.id == item.subjectId }?.name }
+            val nextName = next?.let { item -> displayedSubjects.firstOrNull { it.id == item.subjectId }?.name }
             val breakMinutes = next?.let { item ->
                 (item.startMinute - (state.lesson.startMinute + state.lesson.durationMinutes)).coerceAtLeast(0)
             }
@@ -147,7 +152,7 @@ import java.util.Locale
             }
             app.lesson.system.LessonLiveUpdate.update(
                 context = context,
-                subject = subjects.firstOrNull { it.id == state.lesson.subjectId }?.name.orEmpty(),
+                subject = displayedSubjects.firstOrNull { it.id == state.lesson.subjectId }?.name.orEmpty(),
                 summary = w.t(
                     "Next · ${nextName ?: "No next lesson"}\n$breakDescription",
                     "Далее · ${nextName ?: "уроков нет"}\n$breakDescription",
@@ -159,21 +164,25 @@ import java.util.Locale
             )
         } else if (state is LessonContextState.Upcoming) {
             val item = state.lesson
-            val subject = subjects.firstOrNull { it.id == item.subjectId }?.name.orEmpty()
+            val subject = displayedSubjects.firstOrNull { it.id == item.subjectId }?.name.orEmpty()
             val until = (state.minutesUntilStart * 60 - clock.value.second).coerceAtLeast(0)
+            val previous = schedule.lastOrNull { it.startMinute + it.durationMinutes <= item.startMinute }
+            val breakTotal = previous?.let { item.startMinute - (it.startMinute + it.durationMinutes) }?.coerceAtLeast(0) ?: 0
+            val breakElapsed = if (breakTotal > 0) (breakTotal * 60 - until).coerceIn(0, breakTotal * 60) else 0
             app.lesson.system.LessonLiveUpdate.update(
                 context = context,
                 subject = subject,
                 summary = w.t("Starts · ${time(item.startMinute)}\nBreak before class", "Начало · ${time(item.startMinute)}\nСейчас перемена", "Începe · ${time(item.startMinute)}\nPauză"),
                 secondsRemaining = until,
-                progress = 0f,
-                remainingLabel = w.t("Starts in", "До начала", "Începe în")
+                progress = if (breakTotal > 0) breakElapsed.toFloat() / (breakTotal * 60) else 0f,
+                remainingLabel = if (breakTotal > 0) w.t("Break", "Перемена", "Pauză") else w.t("Starts in", "До начала", "Începe în")
             )
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
-    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, clock.value.hour, clock.value.minute) {
+    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, subjects, clock.value.hour, clock.value.minute) {
         val day = clock.value.toLocalDate()
-        val scheduled = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == day.toEpochDay() })
+        val base = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == day.toEpochDay() })
+        val scheduled = ScheduleChangeResolver.effective(base, subjects, day, prefs.schoolClass, scheduleChanges).lessons
         val inClass = LessonTimetable.contextState(scheduled, clock.value.hour * 60 + clock.value.minute) is LessonContextState.Active
         LessonSilence.syncNow(context, inClass, prefs.silenceDuringLessons, dndAccess)
     }
@@ -198,6 +207,10 @@ import java.util.Locale
     var calculatorOpen by rememberSaveable { mutableStateOf(false) }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     var diaryScanOpen by rememberSaveable { mutableStateOf(false) }
+    var scheduleChangesOpen by rememberSaveable { mutableStateOf(false) }
+    var scheduleScanOpen by rememberSaveable { mutableStateOf(false) }
+    var scheduleOcrText by rememberSaveable { mutableStateOf("") }
+    var homeWidgetsOpen by rememberSaveable { mutableStateOf(false) }
     var aiInitialPrompt by rememberSaveable { mutableStateOf("") }
     var diaryTranscript by rememberSaveable { mutableStateOf("") }
     val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
@@ -251,6 +264,37 @@ import java.util.Locale
         try { withContext(Dispatchers.IO) { context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); var title=w.t("Document","Документ","Document"); context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst())title=it.getString(0) }; vm.dao.upsertBook(BookEntity(id=(java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1),title=title.take(500),uri=uri.toString(),mimeType=context.contentResolver.getType(uri)?:"application/octet-stream",subjectId=importSubject)) } } catch(e:Exception){failure()}
     } }
     val readingBook = books.firstOrNull { it.id == readingBookId }
+    if (homeWidgetsOpen) {
+        BackHandler { homeWidgetsOpen = false }
+        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Home screen", "Главный экран", "Ecran principal")) }, navigationIcon = {
+            IconButton(onClick = { homeWidgetsOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+        }) }) { padding -> Box(Modifier.padding(padding)) {
+            HomeWidgetsScreen(prefs.homeWidgets) { order -> vm.preferences(prefs.copy(homeWidgets = order, homeTimetable = "schedule" in order, homeAssignments = "assignments" in order)) }
+        } }
+        return
+    }
+    if (scheduleScanOpen) {
+        BackHandler { scheduleScanOpen = false }
+        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Scan replacement notice", "Сканирование замен", "Scanează înlocuirile")) }, navigationIcon = {
+            IconButton(onClick = { scheduleScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+        }) }) { padding -> Box(Modifier.padding(padding)) {
+            DiaryScanScreen(purpose = DiaryScanPurpose.SCHEDULE_CHANGES, onBack = { scheduleScanOpen = false }, onAnalyze = { scheduleOcrText = it; scheduleScanOpen = false; scheduleChangesOpen = true })
+        } }
+        return
+    }
+    if (scheduleChangesOpen) {
+        BackHandler { scheduleChangesOpen = false }
+        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Substitutions", "Замены уроков", "Înlocuiri de orar")) }, navigationIcon = {
+            IconButton(onClick = { scheduleChangesOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+        }) }) { padding -> Box(Modifier.padding(padding)) {
+            ScheduleChangesScreen(changes = scheduleChanges, schoolClass = prefs.schoolClass,
+                onClassChange = { vm.preferences(prefs.copy(schoolClass = it)) },
+                lessonsForSelectedDay = lessons.size, scannedText = scheduleOcrText,
+                onScan = { scheduleScanOpen = true }, onSave = vm::saveScheduleChange,
+                onDelete = vm::deleteScheduleChange, onBack = { scheduleChangesOpen = false })
+        } }
+        return
+    }
     if (diaryScanOpen) {
         BackHandler { diaryScanOpen = false }
         Scaffold(topBar = { TopAppBar(title = { Text(w.t("Diary scan", "Сканирование дневника", "Scanare agendă")) }, navigationIcon = {
@@ -352,7 +396,10 @@ $recognized"""
     val activeLessonFocus = tab == 0 && !settings && !aiOpen && quickLessonPage < 0 &&
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         LessonTimetable.contextState(
-            LessonTimetable.lessonsOn(lessons, clock.value.toLocalDate(), clock.value.toLocalDate().toEpochDay() in closedLessonDays),
+            ScheduleChangeResolver.effective(
+                LessonTimetable.lessonsOn(lessons, clock.value.toLocalDate(), clock.value.toLocalDate().toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == clock.value.toLocalDate().toEpochDay() }),
+                subjects, clock.value.toLocalDate(), prefs.schoolClass, scheduleChanges
+            ).lessons,
             clock.value.hour * 60 + clock.value.minute
         ) is LessonContextState.Active
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
@@ -377,7 +424,7 @@ $recognized"""
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty())
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null})
             } else {
                 destinationStates.SaveableStateProvider(if(tab<=1) "planner" else tab.toString()) { when(tab) {
                     0, 1 -> PlannerScreen(
@@ -414,7 +461,23 @@ $recognized"""
                         },
                         showHomeTimetable = prefs.homeTimetable,
                         showHomeAssignments = prefs.homeAssignments,
-                        homeAssignmentsFirst = prefs.homeAssignmentsFirst
+                        homeAssignmentsFirst = prefs.homeAssignmentsFirst,
+                        scheduleChanges = scheduleChanges,
+                        schoolClass = prefs.schoolClass,
+                        homeWidgetOrder = prefs.homeWidgets,
+                        onOpenHomeWidget = { id -> when (id) {
+                            "substitutions" -> scheduleChangesOpen = true
+                            "quick_ai" -> { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true }
+                            "lesscards" -> lessCardsOpen = true
+                            "grades" -> tab = 2
+                            "notes" -> tab = 3
+                            "exams" -> homework.firstOrNull { it.kind == "EXAM" && !it.completed }?.let { task ->
+                                aiLessonSubjectId = task.subjectId
+                                aiLessonContext = "EXAM_PREP:${subjects.firstOrNull { it.id == task.subjectId }?.name.orEmpty()} · ${task.text}"
+                                aiLessonSessionKey = "exam:${task.id}"
+                                quickLessonPage = 1
+                            }
+                        } }
                     )
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
                     3 -> LibraryScreen(
@@ -482,6 +545,8 @@ $recognized"""
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
             LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true },
             LessonMenuOption(w.t("Scan school diary", "Сканировать дневник", "Scanează agenda"), Icons.Outlined.DocumentScanner) { diaryScanOpen = true },
+            LessonMenuOption(w.t("Substitutions", "Замены уроков", "Înlocuiri de orar"), Icons.Outlined.Schedule) { scheduleChangesOpen = true },
+            LessonMenuOption(w.t("Arrange home widgets", "Настроить виджеты главной", "Configurează widgeturile"), Icons.Outlined.Widgets) { homeWidgetsOpen = true },
             LessonMenuOption(w.settings, Icons.Outlined.Tune) { settings = true },
             LessonMenuOption(w.add, Icons.Outlined.Add) { addMenu = true }
         ),

@@ -8,13 +8,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.lesson.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LessonLiveUpdateTest {
-    @Test fun postsOngoingLessonUpdateWithRedactedLockScreenAndCountdown() {
+    @Test fun postsOngoingLessonUpdateVisibleOnLockScreenWithCountdown() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         if (Build.VERSION.SDK_INT >= 33) {
@@ -38,7 +39,8 @@ class LessonLiveUpdateTest {
         assertTrue(notification!!.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals(R.drawable.ic_stat_lesson, notification.smallIcon?.resId)
         assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
-        assertEquals("Lesson in progress", notification.publicVersion?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE))
+        assertEquals(android.app.Notification.VISIBILITY_PUBLIC, notification.visibility)
+        assertNull(notification.publicVersion)
         assertEquals("Mathematics", notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
         assertTrue(notification.extras.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER))
         assertTrue(notification.extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN))

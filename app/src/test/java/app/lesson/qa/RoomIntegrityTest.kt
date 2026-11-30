@@ -64,6 +64,15 @@ class RoomIntegrityTest {
         assertEquals(0, dao.upcomingExamCount(20005, 20006))
     }
 
+    @Test fun classScopedSubstitutionsRoundTripThroughRoomBackup() = runBlocking {
+        val date = LocalDate.of(2026, 11, 30).toEpochDay()
+        val change = ScheduleChangeEntity(epochDay = date, className = "7A", lessonNumber = 6, kind = "HOME", note = "Домой")
+        dao.upsertScheduleChange(change)
+        val exported = repository.exportJson()
+        assertEquals(7, JSONObject(exported).getInt("version"))
+        assertEquals(change.copy(id = 1), LessonRepository.parseBackup(exported).scheduleChanges.single())
+    }
+
     @Test fun deletingSubjectCascadesOnlyItsOwnedRecords() = runBlocking {
         populate()
         dao.upsertSubject(SubjectEntity(2, "History"))

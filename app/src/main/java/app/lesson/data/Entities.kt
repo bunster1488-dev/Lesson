@@ -70,6 +70,35 @@ data class TemporaryBellOverrideEntity(
     }
 }
 
+/** One class- and date-specific change to a recurring timetable. */
+@Entity(
+    tableName = "schedule_changes",
+    indices = [Index(value = ["epochDay", "className", "lessonNumber"], unique = true)]
+)
+data class ScheduleChangeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val className: String,
+    val lessonNumber: Int,
+    val throughLessonNumber: Int = lessonNumber,
+    val kind: String,
+    val replacementSubject: String = "",
+    val room: String = "",
+    val teacher: String = "",
+    val note: String = "",
+    val sourceText: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    init {
+        require(id >= 0 && epochDay in -719162L..2932896L)
+        require(className.isNotBlank() && className.length <= 30)
+        require(lessonNumber in 1..30 && throughLessonNumber in lessonNumber..30)
+        require(kind in setOf("REPLACEMENT", "CANCELLED", "HOME", "ROOM_CHANGE"))
+        require(replacementSubject.length <= 200 && room.length <= 100 && teacher.length <= 200)
+        require(note.length <= 1000 && sourceText.length <= 12000 && createdAt >= 0)
+    }
+}
+
 @Entity(tableName = "homework", foreignKeys = [ForeignKey(entity = SubjectEntity::class,
     parentColumns = ["id"], childColumns = ["subjectId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index("subjectId")])

@@ -26,6 +26,8 @@ interface LessonDao {
     fun observeClosedLessonDays(): Flow<List<Long>>
     @Query("SELECT * FROM temporary_bell_overrides ORDER BY epochDay")
     fun observeTemporaryBellOverrides(): Flow<List<TemporaryBellOverrideEntity>>
+    @Query("SELECT * FROM schedule_changes ORDER BY epochDay, className COLLATE NOCASE, lessonNumber")
+    fun observeScheduleChanges(): Flow<List<ScheduleChangeEntity>>
     @Query("SELECT * FROM homework ORDER BY completed, dueEpochDay, id")
     fun observeHomework(): Flow<List<HomeworkEntity>>
     @Query("SELECT * FROM grades ORDER BY dateEpochDay DESC, id DESC")
@@ -41,6 +43,12 @@ interface LessonDao {
     suspend fun allLessonDayClosures(): List<LessonDayClosureEntity>
     @Query("SELECT * FROM temporary_bell_overrides ORDER BY epochDay")
     suspend fun allTemporaryBellOverrides(): List<TemporaryBellOverrideEntity>
+    @Query("SELECT * FROM schedule_changes ORDER BY epochDay, className COLLATE NOCASE, lessonNumber")
+    suspend fun allScheduleChanges(): List<ScheduleChangeEntity>
+    @Upsert suspend fun upsertScheduleChange(value: ScheduleChangeEntity): Long
+    @Upsert suspend fun upsertScheduleChanges(values: List<ScheduleChangeEntity>)
+    @Query("DELETE FROM schedule_changes WHERE id = :id") suspend fun deleteScheduleChange(id: Long)
+    @Query("DELETE FROM schedule_changes") suspend fun clearScheduleChanges()
     @Upsert suspend fun upsertTemporaryBellOverrides(values: List<TemporaryBellOverrideEntity>)
     @Query("DELETE FROM temporary_bell_overrides WHERE epochDay = :epochDay")
     suspend fun deleteTemporaryBellOverride(epochDay: Long)
@@ -170,12 +178,13 @@ interface LessonDao {
 @Database(entities = [SubjectEntity::class, LessonEntity::class, HomeworkEntity::class,
     GradeEntity::class, NoteEntity::class, BookEntity::class, LessonDayClosureEntity::class,
     LessCardsDeckEntity::class, LessCardsCardEntity::class, BookTextIndexEntity::class, BookTextPageEntity::class,
-    LessonAiSessionEntity::class, TemporaryBellOverrideEntity::class],
-    version = 8, exportSchema = true,
+    LessonAiSessionEntity::class, TemporaryBellOverrideEntity::class, ScheduleChangeEntity::class],
+    version = 9, exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)
+        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 8, to = 9)
     ])
 abstract class LessonDatabase : RoomDatabase() {
     abstract fun dao(): LessonDao

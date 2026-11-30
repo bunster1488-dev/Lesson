@@ -57,3 +57,10 @@ Not yet implemented: image input to the local LLM (multimodal prompts), arbitrar
 - [Published SDK POM](https://dl.google.com/dl/android/maven2/com/google/mediapipe/tasks-genai/0.10.27/tasks-genai-0.10.27.pom) — availability and licence verified by HTTP 200.
 - [MediaPipe session source](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/java/com/google/mediapipe/tasks/genai/llminference/LlmInferenceSession.java) — async completion and explicit cancellation API.
 - SDK class signatures additionally inspected with JDK 17 `javap` against `tasks-genai-0.10.27.aar`, including session option builder and CPU/GPU backend enum.
+
+
+## Free provider recheck (2026-11-30)
+
+The AI screen exposes an experimental LLMFaucet preset (`https://api.llmfaucet.dev/v1`, model `auto`, placeholder bearer `free`) and an OpenRouter free-model preset (`https://openrouter.ai/api/v1`, model `openrouter/free`, user key required), as well as arbitrary OpenAI-compatible HTTPS settings. LLMFaucet's README claims 20 anonymous requests per IP/day and internal upstream retry, but warns that free capacity can disappear and lists key routing/status capabilities as roadmap; DNS resolution for its API host failed from this build environment, so its endpoint is not verified here. OpenRouter's official collection currently lists `$0` routes and the `openrouter/free` selector, with 20 requests/minute and 50/day for `:free` models; an API key/account is required. Lesson stores keys using Android Keystore and requires explicit remote-use and data-sharing consent. It configures one endpoint at a time; app-level multi-endpoint failover is not implemented.
+
+Primary sources: [LLMFaucet README](https://github.com/llmfaucet/llmfaucet), [OpenRouter free models and rate limits](https://openrouter.ai/collections/free-models/).

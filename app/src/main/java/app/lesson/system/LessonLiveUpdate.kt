@@ -41,12 +41,6 @@ object LessonLiveUpdate {
             app, ID, Intent(app, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val publicVersion = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_lesson)
-            .setContentTitle("Lesson in progress")
-            .setContentText("Class is in progress")
-            .setCategory(Notification.CATEGORY_PROGRESS)
-            .build()
         val extras = Bundle().apply { putBoolean("android.requestPromotedOngoing", true) }
         val notification = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_lesson)
@@ -58,8 +52,7 @@ object LessonLiveUpdate {
             .setChronometerCountDown(true)
             .setTimeoutAfter(seconds * 1_000L + 30_000L)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

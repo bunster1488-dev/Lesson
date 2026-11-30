@@ -29,7 +29,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-@Composable fun DiaryScanScreen(onBack: () -> Unit, onAnalyze: (String) -> Unit) {
+enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
+
+@Composable fun DiaryScanScreen(onBack: () -> Unit, onAnalyze: (String) -> Unit, purpose: DiaryScanPurpose = DiaryScanPurpose.DIARY) {
     val context = LocalContext.current
     val w = LocalWords.current
     val scope = rememberCoroutineScope()
@@ -91,8 +93,8 @@ import java.util.UUID
         }.onFailure { problem = w.t("No camera app is available.", "Не удалось открыть камеру.", "Nu este disponibilă nicio aplicație pentru cameră.") }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(w.t("Scan school diary", "Сканировать дневник", "Scanează agenda școlară"), style = MaterialTheme.typography.headlineSmall)
-        Text(w.t("Choose cloud recognition for handwritten pages, or keep local OCR for offline use.", "Для рукописных страниц включите облачное распознавание; локальный OCR остаётся доступен офлайн.", "Alege recunoașterea cloud pentru scrisul de mână sau păstrează OCR local offline."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Scan school diary", "Сканировать дневник", "Scanează agenda școlară") else w.t("Scan substitution notice", "Сканировать расписание замен", "Scanează avizul de înlocuiri"), style = MaterialTheme.typography.headlineSmall)
+        Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Choose cloud recognition for handwritten pages, or keep local OCR for offline use.", "Для рукописных страниц включите облачное распознавание; локальный OCR остаётся доступен офлайн.", "Alege recunoașterea cloud pentru scrisul de mână sau păstrează OCR local offline.") else w.t("Recognized rows become editable suggestions. Check the class, date and lesson number before saving.", "Распознанные строки станут черновиками. Проверьте класс, дату и номер урока перед сохранением.", "Rândurile recunoscute devin sugestii editabile. Verifică clasa, data și numărul lecției înainte de salvare."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(w.t("Cloud Vision handwriting OCR", "Облачный OCR почерка", "OCR cloud pentru scris de mână"), style = MaterialTheme.typography.titleMedium)
@@ -143,9 +145,9 @@ import java.util.UUID
             }
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })
             Button(onClick = { onAnalyze(text) }, enabled = text.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(w.t("Create diary records automatically", "Автоматически создать записи", "Creează automat înregistrări"))
+                Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Create diary records automatically", "Автоматически создать записи", "Creează automat înregistrări") else w.t("Review substitution suggestions", "Проверить черновики замен", "Verifică sugestiile de înlocuire"))
             }
-            Text(w.t("AI suggestions are not saved automatically. Check the proposed dates, subjects, timetable, homework and grades before adding them.", "Предложения ИИ не сохраняются автоматически. Проверьте даты, предметы, расписание, задания и оценки перед добавлением.", "Sugestiile AI nu sunt salvate automat. Verifică datele, disciplinele, orarul, temele și notele înainte de a le adăuga."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if(purpose==DiaryScanPurpose.DIARY)w.t("AI suggestions are not saved automatically. Check the proposed dates, subjects, timetable, homework and grades before adding them.", "Предложения ИИ не сохраняются автоматически. Проверьте даты, предметы, расписание, задания и оценки перед добавлением.", "Sugestiile AI nu sunt salvate automat. Verifică datele, disciplinele, orarul, temele și notele înainte de a le adăuga.") else w.t("OCR is only a starting point. Nothing is written to your timetable until you review and save each suggestion.", "OCR — только черновик. В расписание ничего не попадёт, пока вы не проверите и не сохраните замену.", "OCR este doar un punct de pornire. Orarul nu se schimbă până nu verifici și salvezi fiecare sugestie."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TextButton(onClick = onBack) { Text(w.t("Back", "Назад", "Înapoi")) }
     }

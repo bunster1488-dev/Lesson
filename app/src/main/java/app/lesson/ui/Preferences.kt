@@ -14,7 +14,13 @@ private val Context.lessonPreferences by preferencesDataStore(
     name = "lesson-settings",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
-data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false)
+object HomeWidgetIds {
+    val all = listOf("lesson", "schedule", "assignments", "exams", "grades", "substitutions", "quick_ai", "lesscards", "notes")
+    val defaults = listOf("lesson", "schedule", "assignments")
+    fun sanitize(values: List<String>): List<String> = values.filter { it in all }.distinct().take(all.size)
+}
+
+data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="")
 class PreferencesStore(context:Context) {
     private val store = context.applicationContext.lessonPreferences
     private val theme = stringPreferencesKey("theme")
@@ -27,11 +33,17 @@ class PreferencesStore(context:Context) {
     private val homeAssignments = booleanPreferencesKey("home-assignments")
     private val silenceDuringLessons = booleanPreferencesKey("silence-during-lessons")
     private val homeAssignmentsFirst = booleanPreferencesKey("home-assignments-first")
+    private val homeWidgetsKey = stringPreferencesKey("home-widgets")
+    private val schoolClassKey = stringPreferencesKey("school-class")
     private val calculatorHistoryKey = stringPreferencesKey("calculator-history")
     private val data = store.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }
-    val flow = data.map { Preferences(it[theme]?:"amoled",it[language]?:"system",it[motion]?:false,it[haptics]?:true,it[accent]?:0,it[quickLessonGesture]?:true,it[homeTimetable]?:true,it[homeAssignments]?:true,it[silenceDuringLessons]?:true,it[homeAssignmentsFirst]?:false) }
+    val flow = data.map { preferences ->
+        val legacy = buildList { if (preferences[homeTimetable] != false) add("schedule"); if (preferences[homeAssignments] != false) add("assignments") }
+        val widgets = preferences[homeWidgetsKey]?.let(::decodeHomeWidgets) ?: (listOf("lesson") + legacy)
+        Preferences(preferences[theme]?:"amoled",preferences[language]?:"system",preferences[motion]?:false,preferences[haptics]?:true,preferences[accent]?:0,preferences[quickLessonGesture]?:true,preferences[homeTimetable]?:true,preferences[homeAssignments]?:true,preferences[silenceDuringLessons]?:true,preferences[homeAssignmentsFirst]?:false,HomeWidgetIds.sanitize(widgets),preferences[schoolClassKey].orEmpty())
+    }
     val calculatorHistory = data.map { readCalculatorHistory(it[calculatorHistoryKey]) }
 
     suspend fun saveCalculation(entry: String) {
@@ -52,5 +64,10 @@ class PreferencesStore(context:Context) {
         }
     }
 
-    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst } }
+    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30) } }
+
+    private fun decodeHomeWidgets(raw: String): List<String> = runCatching {
+        val json = JSONArray(raw)
+        List(minOf(json.length(), HomeWidgetIds.all.size)) { json.getString(it) }
+    }.getOrDefault(HomeWidgetIds.defaults)
 }

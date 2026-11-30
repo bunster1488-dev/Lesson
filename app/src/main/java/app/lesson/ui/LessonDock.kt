@@ -246,20 +246,9 @@ fun LessonDock(
                     lensPath.quadraticBezierTo(left, bottom, left, middle)
                     lensPath.quadraticBezierTo(left, top, left + leftCurve, top)
                     lensPath.close()
-                    val fill = Brush.verticalGradient(
-                        listOf(
-                            androidx.compose.ui.graphics.lerp(lensFill, ink, 0.17f + 0.07f * press),
-                            lensFill,
-                            androidx.compose.ui.graphics.lerp(lensFill, panel, 0.26f)
-                        ),
-                        startY = top, endY = bottom
-                    )
+                    val fill = androidx.compose.ui.graphics.lerp(lensFill, ink, 0.12f + 0.08f * press)
                     drawPath(lensPath, fill, alpha = alpha)
-                    val rim = Brush.linearGradient(
-                        listOf(ink.copy(alpha = 0.44f), ink.copy(alpha = 0.14f), ink.copy(alpha = 0.28f)),
-                        start = Offset(left, top), end = Offset(right, bottom)
-                    )
-                    drawPath(lensPath, rim, alpha = alpha, style = Stroke(1.dp.toPx()))
+                    drawPath(lensPath, ink.copy(alpha = 0.30f), alpha = alpha, style = Stroke(1.dp.toPx()))
                     val highlightY = top + 4.dp.toPx()
                     drawLine(
                         ink.copy(alpha = alpha * (0.21f + 0.15f * abs(direction))),

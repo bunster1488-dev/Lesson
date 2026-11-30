@@ -33,7 +33,9 @@ import java.time.LocalDate
     temporaryBellOverrides: List<TemporaryBellOverrideEntity> = emptyList(),
     onSetTemporaryBellOverrideRange: (Long, Int, Int, Int) -> Unit = { _, _, _, _ -> },
     onDeleteTemporaryBellOverride: (Long) -> Unit = {},
-    hasTimetableData: Boolean = true
+    hasTimetableData: Boolean = true,
+    onOpenHomeWidgets: () -> Unit = {},
+    onOpenAiProvider: () -> Unit = {}
 ) {
     val w=LocalWords.current
     var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -71,15 +73,16 @@ import java.time.LocalDate
             OutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
         }
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
+        OutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
         ListItem(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
             supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
-            trailingContent={Switch(p.homeTimetable,{onChange(p.copy(homeTimetable=it))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
+            trailingContent={Switch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         ListItem(
             headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
-            trailingContent={Switch(p.homeAssignments,{onChange(p.copy(homeAssignments=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
+            trailingContent={Switch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         ListItem(
@@ -89,6 +92,7 @@ import java.time.LocalDate
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         SectionTitle(w.t("Background Live Updates", "Фоновые Live Updates", "Live Updates în fundal"))
+        OutlinedButton(onClick=onOpenAiProvider,modifier=Modifier.fillMaxWidth()){Text(w.t("AI providers and API keys","AI-провайдеры и API-ключи","Furnizori AI și chei API"))}
         Text(w.t("Lesson schedules only the next class boundary. Android's countdown keeps ticking without a background service; if exact alarms are unavailable, the system may delay the update to save battery.", "Lesson ставит сигнал только на ближайшую границу урока. Секундомер Android продолжает идти без фонового сервиса; без точных будильников система может задержать обновление ради экономии батареи.", "Lesson programează doar următoarea limită a lecției. Cronometrul Android continuă fără serviciu în fundal; fără alarme exacte, sistemul poate întârzia actualizarea pentru a economisi bateria."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             OutlinedButton(onClick=onRequestPreciseSchedule, modifier=Modifier.fillMaxWidth()) {

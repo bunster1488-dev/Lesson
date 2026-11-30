@@ -25,6 +25,8 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val temporaryBellOverrides = safe(dao.observeTemporaryBellOverrides())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val scheduleChanges = safe(dao.observeScheduleChanges())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val homework = safe(dao.observeHomework()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val grades = safe(dao.observeGrades()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val notes = safe(dao.observeNotes()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -70,6 +72,14 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     }
     fun clearTemporaryBellOverride(epochDay: Long) = viewModelScope.launch {
         try { dao.deleteTemporaryBellOverride(epochDay); LessonWidget.refresh(getApplication()) }
+        catch (e: Exception) { if (e is CancellationException) throw e; errors.emit(Unit) }
+    }
+    fun saveScheduleChange(change: ScheduleChangeEntity) = viewModelScope.launch {
+        try { dao.upsertScheduleChange(change); LessonWidget.refresh(getApplication()) }
+        catch (e: Exception) { if (e is CancellationException) throw e; errors.emit(Unit) }
+    }
+    fun deleteScheduleChange(id: Long) = viewModelScope.launch {
+        try { dao.deleteScheduleChange(id); LessonWidget.refresh(getApplication()) }
         catch (e: Exception) { if (e is CancellationException) throw e; errors.emit(Unit) }
     }
     fun remove(entity:Any)=viewModelScope.launch {

@@ -92,7 +92,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     showHomeTimetable: Boolean = true,
     showHomeAssignments: Boolean = true,
     homeAssignmentsFirst: Boolean = false,
-    temporaryBellOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap()
+    temporaryBellOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap(),
+    scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
+    schoolClass: String = "",
+    homeWidgetOrder: List<String> = HomeWidgetIds.defaults,
+    onOpenHomeWidget: (String) -> Unit = {}
 ) {
     val w = LocalWords.current
     val now by clock
@@ -109,10 +113,17 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val filter = if (todayMode) todayFilter else plannerFilter
     val fontScale = LocalDensity.current.fontScale
     val timeWidth = maxOf(58.dp, 50.dp * fontScale)
-    val subjectMap=remember(subjects){subjects.associateBy{it.id}}
     val epochDay = date.toEpochDay()
     val dayClosed = epochDay in closedLessonDays
-    val dayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed, temporaryBellOverrides[date.toEpochDay()]).filter { lesson ->
+    val baseDayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed, temporaryBellOverrides[date.toEpochDay()])
+    val effectiveSchedule = remember(lessons, subjects, date, schoolClass, scheduleChanges, dayClosed, temporaryBellOverrides) {
+        ScheduleChangeResolver.effective(baseDayLessons, subjects, date, schoolClass, scheduleChanges)
+    }
+    val displaySubjects = remember(subjects, effectiveSchedule.syntheticSubjects) {
+        subjects.associateBy { it.id }.toMutableMap().apply { effectiveSchedule.syntheticSubjects.forEach { put(it.id, it) } }.values.toList()
+    }
+    val subjectMap=remember(displaySubjects){displaySubjects.associateBy{it.id}}
+    val dayLessons = effectiveSchedule.lessons.filter { lesson ->
         subjectMap[lesson.subjectId]?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
@@ -179,6 +190,30 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         }
         }
     }
+    val scheduleContent: LazyListScope.() -> Unit = {
+        if (!todayMode || showHomeTimetable) {
+            item {
+                if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
+                if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+            }
+            items(dayLessons,key={"lesson-${it.id}"}) { lesson ->
+                val subject=subjectMap[lesson.subjectId]
+                val changed = lesson.id in effectiveSchedule.changedLessonIds
+                Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                    Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
+                    Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!changed){onEdit(EditRequest("lesson",lesson))}.padding(start=16.dp,top=6.dp,bottom=6.dp)) {
+                        Text(subject?.name.orEmpty(),fontSize=17.sp,fontWeight=FontWeight.Medium)
+                        if(changed) Text(w.t("Changed for this day","Изменено на этот день","Modificat pentru această zi"),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.tertiary)
+                        val details=listOfNotNull(lesson.room.takeIf{it.isNotBlank()},lesson.teacher,lesson.recurrence.takeIf{it!=LessonRecurrence.WEEKLY}?.let(w::lessonRecurrence))
+                        if(details.isNotEmpty()) Text(details.joinToString(" · "),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ItemMenu({onEdit(EditRequest("lesson",lesson))},{onDelete(lesson)})
+                }
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
         item {
             if(subjects.isNotEmpty()||!todayMode) {
@@ -217,7 +252,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     Text(if (dayClosed) w.reopenLessonDay else w.closeLessonDay)
                 }
             }
-            if (lessonState is LessonContextState.Active) {
+            if (!todayMode && lessonState is LessonContextState.Active) {
                 ActiveLessonCard(
                     state = lessonState,
                     subjectName = subjectMap[lessonState.lesson.subjectId]?.name.orEmpty(),
@@ -227,7 +262,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     gestureEnabled = todayMode && quickLessonGestureEnabled,
                     onQuickAccess = { onQuickAccess(lessonState.lesson) }
                 )
-            } else if(active!=null) {
+            } else if(!todayMode && active!=null) {
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),style=MaterialTheme.typography.titleSmall.copy(fontSize=13.sp,lineHeight=16.sp),color=MaterialTheme.colorScheme.primary)}
@@ -241,12 +276,12 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     )
                     if(isNow){Spacer(Modifier.height(18.dp));LinearProgressIndicator(progress={(minute-active.startMinute).toFloat()/active.durationMinutes},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.outlineVariant)}
                 }
-            } else if(subjects.isEmpty()) {
+            } else if(!todayMode && subjects.isEmpty()) {
                 EmptyPanel(w.t("Your day, in focus","Ваш день — под контролем","Ziua ta, mai clară"),w.t("Add your subjects to build your timetable. Everything stays on your device.","Добавьте предметы и своё расписание. Всё хранится на устройстве.","Adaugă disciplinele și orarul tău. Totul rămâne pe dispozitiv."),w.t("Add your first subject","Добавить первый предмет","Adaugă prima disciplină"),{onAdd("subject")})
             }
             val breakTask = examBreakTask
             val breakLesson = completedExamLesson
-            if (breakTask != null && breakLesson != null && lessonState is LessonContextState.Upcoming) {
+            if (!todayMode && breakTask != null && breakLesson != null && lessonState is LessonContextState.Upcoming) {
                 ExamBreakCard(
                     subjectName = subjectMap[breakLesson.subjectId]?.name.orEmpty(),
                     nextStart = time(lessonState.lesson.startMinute),
@@ -254,45 +289,62 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 )
             }
         }
-        if (todayMode && homeAssignmentsFirst) assignmentContent()
-        if (!todayMode || !homeAssignmentsFirst) item {
-            if (!todayMode || showHomeTimetable) {
-                if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
-                if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
-            }
-        }
-        if (!todayMode || showHomeTimetable) {
-        items(dayLessons,key={"lesson-${it.id}"}) { lesson->
-            val subject=subjectMap[lesson.subjectId]
-            Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
-                Column(
-                    Modifier.weight(1f).heightIn(min = 48.dp).clickable { onEdit(EditRequest("lesson", lesson)) }
-                        .padding(start = 16.dp, top = 6.dp, bottom = 6.dp)
-                ) {
-                    Text(subject?.name.orEmpty(), fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    val details = listOfNotNull(
-                        lesson.room.takeIf { it.isNotBlank() },
-                        lesson.teacher,
-                        lesson.recurrence.takeIf { it != LessonRecurrence.WEEKLY }?.let(w::lessonRecurrence)
-                    )
-                    if (details.isNotEmpty()) {
-                        Text(details.joinToString(" · "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (todayMode) {
+            val order = HomeWidgetIds.sanitize(homeWidgetOrder)
+            order.forEach { id ->
+                when (id) {
+                    "lesson" -> if (active != null && lessonState !is LessonContextState.Active) item {
+                        val startsNow = now.hour * 60 + now.minute >= active.startMinute
+                        HomeWidgetTile(
+                            if (startsNow) w.t("Current lesson", "Сейчас идёт", "Lecția curentă") else w.t("Next lesson", "Следующий урок", "Următoarea lecție"),
+                            "${subjectMap[active.subjectId]?.name.orEmpty()} · ${time(active.startMinute)}–${time(active.startMinute + active.durationMinutes)}" + (dayLessons.firstOrNull { it.startMinute > active.startMinute }?.let { " · ${w.t("Next", "Далее", "Urmează")}: ${subjectMap[it.subjectId]?.name.orEmpty()}" } ?: ""),
+                            w.t("Study with AI", "Учиться с AI", "Studiază cu AI")
+                        ) { onStudyLesson(active) }
                     }
+                    "schedule" -> scheduleContent()
+                    "assignments" -> assignmentContent()
+                    "substitutions" -> if (scheduleChanges.any { it.epochDay == date.toEpochDay() && it.className.equals(schoolClass.trim(), true) }) item {
+                        val changes = scheduleChanges.filter { it.epochDay == date.toEpochDay() && it.className.equals(schoolClass.trim(), true) }
+                        HomeWidgetTile(w.t("Substitutions", "Замены уроков", "Înlocuiri"), changes.take(3).joinToString(" · ") { "${it.lessonNumber}: ${when(it.kind){"HOME"->w.t("home","домой","acasă");"CANCELLED"->w.t("cancelled","отменён","anulat");"REPLACEMENT"->it.replacementSubject;else->it.room}}" }, w.t("Manage", "Управлять", "Gestionează")) { onOpenHomeWidget("substitutions") }
+                    }
+                    "exams" -> {
+                        val exams = homework.filter { it.kind == "EXAM" && !it.completed && it.dueEpochDay >= today.toEpochDay() }.sortedBy { it.dueEpochDay }
+                        if (exams.isNotEmpty()) item { HomeWidgetTile(w.t("Tests and preparation", "Контрольные и подготовка", "Teste și pregătire"), exams.take(2).joinToString(" · ") { "${subjectMap[it.subjectId]?.name.orEmpty()}: ${it.text}" }, w.t("Prepare", "Подготовиться", "Pregătire")) { onOpenHomeWidget("exams") } }
+                    }
+                    "quick_ai" -> item { HomeWidgetTile(w.t("AI study helper", "Учебный AI-помощник", "Asistent AI"), w.t("Ask about a subject, homework or your connected textbook.", "Спроси о предмете, задании или подключённом учебнике.", "Întreabă despre disciplină, teme sau manual."), w.t("Open AI", "Открыть AI", "Deschide AI")) { onOpenHomeWidget("quick_ai") } }
+                    "lesscards" -> item { HomeWidgetTile("LessCards", w.t("Review your cards and keep your learning streak.", "Повторяй карточки и поддерживай учебный ритм.", "Repetă cardurile și păstrează ritmul."), w.t("Open", "Открыть", "Deschide")) { onOpenHomeWidget("lesscards") } }
+                    "grades" -> item { HomeWidgetTile(w.t("Grades", "Оценки", "Note"), w.t("Open your progress and recent results.", "Открой успеваемость и последние оценки.", "Vezi progresul și notele recente."), w.t("Open", "Открыть", "Deschide")) { onOpenHomeWidget("grades") } }
+                    "notes" -> item { HomeWidgetTile(w.t("Notes and textbooks", "Заметки и учебники", "Note și manuale"), w.t("Continue with your saved notes and indexed textbooks.", "Продолжи работу с заметками и проиндексированными учебниками.", "Continuă cu notițele și manualele indexate."), w.t("Open", "Открыть", "Deschide")) { onOpenHomeWidget("notes") } }
                 }
-                ItemMenu({onEdit(EditRequest("lesson",lesson))},{onDelete(lesson)})
             }
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            scheduleContent()
+            assignmentContent()
         }
-            }
-        if (!todayMode || !homeAssignmentsFirst) assignmentContent()
         if(!todayMode && subjects.isNotEmpty())item {
             SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})
             subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(Color(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
         }
     }
     if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={TextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={TextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
+}
+
+@Composable
+private fun HomeWidgetTile(title: String, summary: String, action: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Text(action, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        }
+    }
 }
 
 @Composable
