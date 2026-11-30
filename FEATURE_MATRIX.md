@@ -137,5 +137,5 @@
 
 - **Implemented and verified:** Planner empty-state action remains inside its card at 130% system font; Progress empty-state onboarding routes to subject creation and hides irrelevant grade filters; charcoal surfaces, Unbounded/Google Sans Flex typography, AMOLED black and no-glass visual direction retained.
 - **Partially verified:** API 35 screenshots cover Today, Planner, Progress, menu, Settings, LessCards, AI, Calculator, Library, diary scan, substitutions, subject editor and widget editor. Wider Progress layout is inspected.
-- **Not yet verified:** populated timetable/grades/RAG states, API 36 visual pass, Redmi/OEM hardware, live remote AI inference and populated OCR outcomes. Planner was checked at 200% font scale; scrolling keeps the action reachable.
+- **Not yet verified:** populated timetable/grades/RAG states, API 36 visual pass, Redmi/OEM hardware, live remote AI inference and populated OCR outcomes. Planner, menu and Settings were checked at 200% font scale; scrolling keeps actions and controls reachable.
 - **Regression check:** `ProgressEmptyStateTest` 1/1 passed; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded on JDK 17.
