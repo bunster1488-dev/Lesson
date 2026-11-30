@@ -72,6 +72,48 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("Sunday classroom").assertDoesNotExist()
     }
 
+    @Test fun finishedSchoolDaySuggestsNextHomeworkAndTomorrowLesson() {
+        val monday = LocalDate.of(2026, 11, 30)
+        val clock = mutableStateOf(monday.atTime(14, 0))
+        val subjects = listOf(SubjectEntity(1, "Mathematics"), SubjectEntity(2, "Chemistry"))
+        val lessons = listOf(
+            LessonEntity(1, 1, 1, 9 * 60, 45),
+            LessonEntity(2, 2, 2, 10 * 60, 45)
+        )
+        val homework = listOf(HomeworkEntity(5, 1, "Read chapter four", monday.plusDays(1).toEpochDay()))
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects, lessons, homework, monday.toEpochDay(), onDate = {}, todayMode = true,
+                        onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("School day complete").assertIsDisplayed()
+        compose.onNodeWithText("Get ahead: Read chapter four", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Chemistry · 10:00", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun homeWidgetSizePickerPersistsTheSelectedSize() {
+        var selected: Pair<String, Int>? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    HomeWidgetsScreen(
+                        value = HomeWidgetIds.defaults,
+                        onChange = {},
+                        sizes = emptyMap(),
+                        onSizeChange = { id, size -> selected = id to size }
+                    )
+                }
+            }
+        }
+        compose.onAllNodesWithText("Compact").onFirst().performClick()
+        assertEquals("lesson" to HomeWidgetSize.COMPACT, selected)
+    }
+
     @Test fun plannerCanCancelAndRestoreClassesWithoutChangingHomework() {
         val monday = LocalDate.of(2026, 11, 30).toEpochDay()
         val subject = SubjectEntity(1, "Mathematics")

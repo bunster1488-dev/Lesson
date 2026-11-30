@@ -102,8 +102,19 @@ import java.util.Locale
     }
     val destinationStates=rememberSaveableStateHolder()
     val snackbar=remember { SnackbarHostState() }; val haptic=LocalHapticFeedback.current
+
+    val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
+    val closedLessonDays by vm.closedLessonDays.collectAsStateWithLifecycle()
+    val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
+    val scheduleChanges by vm.scheduleChanges.collectAsStateWithLifecycle()
+    LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
+    val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
+    val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(1200)
+        val setupPrefs = context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
+        if (setupPrefs.getBoolean("background-check-shown", false)) return@LaunchedEffect
         val missing = mutableListOf<String>().apply {
             if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) add(w.t("notifications", "уведомления", "notificări"))
             if (android.os.Build.VERSION.SDK_INT >= 36 && !runCatching { context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications() }.getOrDefault(false)) add(w.t("Live Updates", "Live Updates", "Live Updates"))
@@ -113,16 +124,17 @@ import java.util.Locale
         }
         val hasSchedule = runCatching { withContext(Dispatchers.IO) { vm.dao.observeLessons().first().isNotEmpty() } }.getOrDefault(false)
         if (!hasSchedule) missing.add(w.t("a saved timetable", "сохранённое расписание", "un orar salvat"))
-        if (missing.isNotEmpty()) snackbar.showSnackbar(w.t("Setup check: allow ", "Проверка запуска: разрешите ", "Verificare: permite ") + missing.joinToString() + w.t(" in Settings for full background updates.", " в настройках для полных фоновых обновлений.", " în setări pentru actualizări complete în fundal."), duration = SnackbarDuration.Long)
+        if (missing.isNotEmpty()) {
+            setupPrefs.edit().putBoolean("background-check-shown", true).apply()
+            val result = snackbar.showSnackbar(
+                message = w.t("First-run setup: ", "Проверка первой настройки: ", "Configurare inițială: ") + missing.joinToString() + w.t(" are missing.", " не включены.", " lipsesc."),
+                actionLabel = w.t("Review setup", "Проверить", "Verifică"),
+                withDismissAction = true,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) settings = true
+        }
     }
-    val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
-    val closedLessonDays by vm.closedLessonDays.collectAsStateWithLifecycle()
-    val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
-    val scheduleChanges by vm.scheduleChanges.collectAsStateWithLifecycle()
-    LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
-    val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
-    val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
     LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, clock.value.toLocalDate()) {
@@ -269,7 +281,12 @@ import java.util.Locale
         Scaffold(topBar = { TopAppBar(title = { Text(w.t("Home screen", "Главный экран", "Ecran principal")) }, navigationIcon = {
             IconButton(onClick = { homeWidgetsOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
-            HomeWidgetsScreen(prefs.homeWidgets) { order -> vm.preferences(prefs.copy(homeWidgets = order, homeTimetable = "schedule" in order, homeAssignments = "assignments" in order)) }
+            HomeWidgetsScreen(
+                value = prefs.homeWidgets,
+                onChange = { order -> vm.preferences(prefs.copy(homeWidgets = order, homeTimetable = "schedule" in order, homeAssignments = "assignments" in order)) },
+                sizes = prefs.homeWidgetSizes,
+                onSizeChange = { id, size -> vm.preferences(prefs.copy(homeWidgetSizes = prefs.homeWidgetSizes + (id to size))) }
+            )
         } }
         return
     }
@@ -470,7 +487,9 @@ $recognized"""
                         scheduleChanges = scheduleChanges,
                         schoolClass = prefs.schoolClass,
                         homeWidgetOrder = prefs.homeWidgets,
+                        homeWidgetSizes = prefs.homeWidgetSizes,
                         onOpenHomeWidget = { id -> when (id) {
+                            "schedule", "assignments" -> { plannerDate = today.toEpochDay(); tab = 1 }
                             "substitutions" -> scheduleChangesOpen = true
                             "quick_ai" -> { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true }
                             "lesscards" -> lessCardsOpen = true

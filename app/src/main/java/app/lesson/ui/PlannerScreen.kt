@@ -96,6 +96,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
     schoolClass: String = "",
     homeWidgetOrder: List<String> = HomeWidgetIds.defaults,
+    homeWidgetSizes: Map<String, Int> = emptyMap(),
     onOpenHomeWidget: (String) -> Unit = {}
 ) {
     val w = LocalWords.current
@@ -128,8 +129,17 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
     val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
+    val todayTasks = remember(homework, today) {
+        homework.filter { !it.completed }
+            .sortedWith(compareBy<HomeworkEntity> { it.dueEpochDay }.thenByDescending { it.importance })
+    }
     val minuteOfDay = now.hour * 60 + now.minute
     val lessonState = if (todayMode) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
+    val tomorrow = today.plusDays(1)
+    val tomorrowLessons = remember(lessons, subjects, tomorrow, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides) {
+        val base = LessonTimetable.lessonsOn(lessons, tomorrow, tomorrow.toEpochDay() in closedLessonDays, temporaryBellOverrides[tomorrow.toEpochDay()])
+        ScheduleChangeResolver.effective(base, subjects, tomorrow, schoolClass, scheduleChanges).lessons
+    }
     val completedExamLesson = if (todayMode && lessonState is LessonContextState.Upcoming)
         dayLessons.filter { it.startMinute + it.durationMinutes <= minuteOfDay }
             .maxByOrNull { it.startMinute }?.takeIf { lesson ->
@@ -160,14 +170,20 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
 
     val assignmentContent: LazyListScope.() -> Unit = {
         if (!todayMode || showHomeAssignments) {
+        val assignmentRows = if (todayMode && filter == 0) todayTasks else tasks
+        val assignmentLimit = if (!todayMode) assignmentRows.size else when (HomeWidgetSize.sanitize(homeWidgetSizes["assignments"] ?: HomeWidgetSize.STANDARD)) {
+            HomeWidgetSize.COMPACT -> 1
+            HomeWidgetSize.STANDARD -> 3
+            else -> assignmentRows.size
+        }
         if(subjects.isNotEmpty()) item {
             SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
                 listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
             }
-            if(tasks.isEmpty())Text(w.t("Nothing here. Enjoy a clear head.","Здесь пока пусто. Всё под контролем.","Nimic aici. Bucură-te de liniște."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
+            if(assignmentRows.isEmpty())Text(w.t("Nothing here. Enjoy a clear head.","Здесь пока пусто. Всё под контролем.","Nimic aici. Bucură-te de liniște."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
         }
-        items(tasks,key={"homework-${it.id}"}) { task->
+        items(assignmentRows.take(assignmentLimit),key={"homework-${it.id}"}) { task->
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
                 Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
@@ -188,15 +204,25 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
+        if (todayMode && assignmentRows.size > assignmentLimit) item {
+            TextButton(onClick = { onOpenHomeWidget("assignments") }, modifier = Modifier.fillMaxWidth()) {
+                Text(w.t("Show all ${assignmentRows.size} tasks", "Показать все задания · ${assignmentRows.size}", "Arată toate cele ${assignmentRows.size} teme"))
+            }
+        }
         }
     }
     val scheduleContent: LazyListScope.() -> Unit = {
         if (!todayMode || showHomeTimetable) {
+            val scheduleLimit = if (!todayMode) dayLessons.size else when (HomeWidgetSize.sanitize(homeWidgetSizes["schedule"] ?: HomeWidgetSize.STANDARD)) {
+                HomeWidgetSize.COMPACT -> 2
+                HomeWidgetSize.STANDARD -> 4
+                else -> dayLessons.size
+            }
             item {
                 if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
                 if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
             }
-            items(dayLessons,key={"lesson-${it.id}"}) { lesson ->
+            items(dayLessons.take(scheduleLimit),key={"lesson-${it.id}"}) { lesson ->
                 val subject=subjectMap[lesson.subjectId]
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -211,6 +237,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     ItemMenu({onEdit(EditRequest("lesson",lesson))},{onDelete(lesson)})
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+            }
+            if (todayMode && dayLessons.size > scheduleLimit) item {
+                TextButton(onClick = { onOpenHomeWidget("schedule") }, modifier = Modifier.fillMaxWidth()) {
+                    Text(w.t("Show all ${dayLessons.size} lessons", "Показать все уроки · ${dayLessons.size}", "Arată toate cele ${dayLessons.size} lecții"))
+                }
             }
         }
     }
@@ -311,7 +342,26 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     }
                 }
             }
+            if (lessonState == LessonContextState.Finished) item {
+                val firstTask = todayTasks.firstOrNull()
+                val tomorrowFirst = tomorrowLessons.firstOrNull()
+                val summary = buildList {
+                    if (firstTask != null) {
+                        val cue = if (firstTask.dueEpochDay <= today.toEpochDay()) w.t("Start with", "Начни с", "Începe cu") else w.t("Get ahead", "Можно сделать заранее", "Poți începe din timp")
+                        add("$cue: ${firstTask.text} · ${subjectMap[firstTask.subjectId]?.name.orEmpty()}")
+                    } else add(w.t("All homework is done.", "Домашние задания выполнены.", "Toate temele sunt făcute."))
+                    if (tomorrowFirst != null) add("${w.t("Tomorrow", "Завтра", "Mâine")}: ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} · ${time(tomorrowFirst.startMinute)}")
+                    else add(w.t("Tomorrow's timetable is clear.", "На завтра пока нет уроков по расписанию.", "Mâine nu ai lecții în orar."))
+                }.joinToString("\n")
+                HomeWidgetTile(
+                    w.t("School day complete", "Уроки закончились", "Ziua de școală s-a încheiat"),
+                    summary,
+                    if (firstTask != null) w.t("Plan homework", "К домашним заданиям", "Planifică temele") else w.t("Preview tomorrow", "Посмотреть завтра", "Vezi ziua de mâine"),
+                    HomeWidgetSize.EXPANDED
+                ) { onOpenHomeWidget(if (firstTask != null) "assignments" else "schedule") }
+            }
             val order = HomeWidgetIds.sanitize(homeWidgetOrder)
+            fun sizeOf(id: String) = HomeWidgetSize.sanitize(homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)
             order.forEach { id ->
                 when (id) {
                     "lesson" -> if (active != null && lessonState !is LessonContextState.Active) item {
@@ -319,23 +369,24 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         HomeWidgetTile(
                             if (startsNow) w.t("Current lesson", "Сейчас идёт", "Lecția curentă") else w.t("Next lesson", "Следующий урок", "Următoarea lecție"),
                             "${subjectMap[active.subjectId]?.name.orEmpty()} · ${time(active.startMinute)}–${time(active.startMinute + active.durationMinutes)}" + (dayLessons.firstOrNull { it.startMinute > active.startMinute }?.let { " · ${w.t("Next", "Далее", "Urmează")}: ${subjectMap[it.subjectId]?.name.orEmpty()}" } ?: ""),
-                            w.t("Study with AI", "Учиться с AI", "Studiază cu AI")
+                            w.t("Study with AI", "Учиться с AI", "Studiază cu AI"),
+                            sizeOf(id)
                         ) { onStudyLesson(active) }
                     }
                     "schedule" -> scheduleContent()
                     "assignments" -> assignmentContent()
                     "substitutions" -> if (scheduleChanges.any { it.epochDay == date.toEpochDay() && it.className.equals(schoolClass.trim(), true) }) item {
                         val changes = scheduleChanges.filter { it.epochDay == date.toEpochDay() && it.className.equals(schoolClass.trim(), true) }
-                        HomeWidgetTile(w.t("Substitutions", "Замены уроков", "Înlocuiri"), changes.take(3).joinToString(" · ") { "${it.lessonNumber}: ${when(it.kind){"HOME"->w.t("home","домой","acasă");"CANCELLED"->w.t("cancelled","отменён","anulat");"REPLACEMENT"->it.replacementSubject;else->it.room}}" }, w.t("Manage", "Управлять", "Gestionează")) { onOpenHomeWidget("substitutions") }
+                        HomeWidgetTile(w.t("Substitutions", "Замены уроков", "Înlocuiri"), changes.take(if(sizeOf(id)==HomeWidgetSize.COMPACT)1 else 3).joinToString(" · ") { "${it.lessonNumber}: ${when(it.kind){"HOME"->w.t("home","домой","acasă");"CANCELLED"->w.t("cancelled","отменён","anulat");"REPLACEMENT"->it.replacementSubject;else->it.room}}" }, w.t("Manage", "Управлять", "Gestionează"), sizeOf(id)) { onOpenHomeWidget("substitutions") }
                     }
                     "exams" -> {
                         val exams = homework.filter { it.kind == "EXAM" && !it.completed && it.dueEpochDay >= today.toEpochDay() }.sortedBy { it.dueEpochDay }
-                        if (exams.isNotEmpty()) item { HomeWidgetTile(w.t("Tests and preparation", "Контрольные и подготовка", "Teste și pregătire"), exams.take(2).joinToString(" · ") { "${subjectMap[it.subjectId]?.name.orEmpty()}: ${it.text}" }, w.t("Prepare", "Подготовиться", "Pregătire")) { onOpenHomeWidget("exams") } }
+                        if (exams.isNotEmpty()) item { HomeWidgetTile(w.t("Tests and preparation", "Контрольные и подготовка", "Teste și pregătire"), exams.take(if(sizeOf(id)==HomeWidgetSize.COMPACT)1 else 2).joinToString(" · ") { "${subjectMap[it.subjectId]?.name.orEmpty()}: ${it.text}" }, w.t("Prepare", "Подготовиться", "Pregătire"), sizeOf(id)) { onOpenHomeWidget("exams") } }
                     }
-                    "quick_ai" -> item { HomeWidgetTile(w.t("AI study helper", "Учебный AI-помощник", "Asistent AI"), w.t("Ask about a subject, homework or your connected textbook.", "Спроси о предмете, задании или подключённом учебнике.", "Întreabă despre disciplină, teme sau manual."), w.t("Open AI", "Открыть AI", "Deschide AI")) { onOpenHomeWidget("quick_ai") } }
-                    "lesscards" -> item { HomeWidgetTile("LessCards", w.t("Review your cards and keep your learning streak.", "Повторяй карточки и поддерживай учебный ритм.", "Repetă cardurile și păstrează ritmul."), w.t("Open", "Открыть", "Deschide")) { onOpenHomeWidget("lesscards") } }
-                    "grades" -> item { HomeWidgetTile(w.t("Grades", "Оценки", "Note"), w.t("Open your progress and recent results.", "Открой успеваемость и последние оценки.", "Vezi progresul și notele recente."), w.t("Open", "Открыть", "Deschide")) { onOpenHomeWidget("grades") } }
-                    "notes" -> item { HomeWidgetTile(w.t("Notes and textbooks", "Заметки и учебники", "Note și manuale"), w.t("Continue with your saved notes and indexed textbooks.", "Продолжи работу с заметками и проиндексированными учебниками.", "Continuă cu notițele și manualele indexate."), w.t("Open", "Открыть", "Deschide")) { onOpenHomeWidget("notes") } }
+                    "quick_ai" -> item { HomeWidgetTile(w.t("AI study helper", "Учебный AI-помощник", "Asistent AI"), w.t("Ask about a subject, homework or your connected textbook.", "Спроси о предмете, задании или подключённом учебнике.", "Întreabă despre disciplină, teme sau manual."), w.t("Open AI", "Открыть AI", "Deschide AI"), sizeOf(id)) { onOpenHomeWidget("quick_ai") } }
+                    "lesscards" -> item { HomeWidgetTile("LessCards", w.t("Review your cards and keep your learning streak.", "Повторяй карточки и поддерживай учебный ритм.", "Repetă cardurile și păstrează ritmul."), w.t("Open", "Открыть", "Deschide"), sizeOf(id)) { onOpenHomeWidget("lesscards") } }
+                    "grades" -> item { HomeWidgetTile(w.t("Grades", "Оценки", "Note"), w.t("Open your progress and recent results.", "Открой успеваемость и последние оценки.", "Vezi progresul și notele recente."), w.t("Open", "Открыть", "Deschide"), sizeOf(id)) { onOpenHomeWidget("grades") } }
+                    "notes" -> item { HomeWidgetTile(w.t("Notes and textbooks", "Заметки и учебники", "Note și manuale"), w.t("Continue with your saved notes and indexed textbooks.", "Продолжи работу с заметками и проиндексированными учебниками.", "Continuă cu notițele și manualele indexate."), w.t("Open", "Открыть", "Deschide"), sizeOf(id)) { onOpenHomeWidget("notes") } }
                 }
             }
         } else {
@@ -351,8 +402,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
 }
 
 @Composable
-private fun HomeWidgetTile(title: String, summary: String, action: String, onClick: () -> Unit) {
+private fun HomeWidgetTile(title: String, summary: String, action: String, size: Int = HomeWidgetSize.STANDARD, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val compact = size == HomeWidgetSize.COMPACT
+    val expanded = size == HomeWidgetSize.EXPANDED
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
@@ -360,9 +413,9 @@ private fun HomeWidgetTile(title: String, summary: String, action: String, onCli
         color = if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer,
         border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (compact) 12.dp else if (expanded) 22.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Text(summary, style = if (expanded) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = if (compact) 1 else if (expanded) 6 else 3)
             Text(action, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
         }
     }
