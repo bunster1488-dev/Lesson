@@ -31,6 +31,18 @@ import androidx.compose.ui.unit.dp
             trailingContent={Switch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
+        SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
+        ListItem(
+            headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
+            supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
+            trailingContent={Switch(p.homeTimetable,{onChange(p.copy(homeTimetable=it))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
+        ListItem(
+            headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
+            trailingContent={Switch(p.homeAssignments,{onChange(p.copy(homeAssignments=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
         SectionTitle(w.t("Language","Язык","Limbă"))
         listOf("system" to w.t("Follow system","Как в системе","Limba sistemului"),"ru" to "Русский","ro" to "Română","en" to "English").forEach{(key,title)->
             Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}

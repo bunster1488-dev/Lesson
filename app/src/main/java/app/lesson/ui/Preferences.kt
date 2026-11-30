@@ -14,7 +14,7 @@ private val Context.lessonPreferences by preferencesDataStore(
     name = "lesson-settings",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
-data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true)
+data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true)
 class PreferencesStore(context:Context) {
     private val store = context.applicationContext.lessonPreferences
     private val theme = stringPreferencesKey("theme")
@@ -23,11 +23,13 @@ class PreferencesStore(context:Context) {
     private val haptics = booleanPreferencesKey("haptics")
     private val accent = intPreferencesKey("accent")
     private val quickLessonGesture = booleanPreferencesKey("quick-lesson-gesture")
+    private val homeTimetable = booleanPreferencesKey("home-timetable")
+    private val homeAssignments = booleanPreferencesKey("home-assignments")
     private val calculatorHistoryKey = stringPreferencesKey("calculator-history")
     private val data = store.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }
-    val flow = data.map { Preferences(it[theme]?:"amoled",it[language]?:"system",it[motion]?:false,it[haptics]?:true,it[accent]?:0,it[quickLessonGesture]?:true) }
+    val flow = data.map { Preferences(it[theme]?:"amoled",it[language]?:"system",it[motion]?:false,it[haptics]?:true,it[accent]?:0,it[quickLessonGesture]?:true,it[homeTimetable]?:true,it[homeAssignments]?:true) }
     val calculatorHistory = data.map { readCalculatorHistory(it[calculatorHistoryKey]) }
 
     suspend fun saveCalculation(entry: String) {
@@ -48,5 +50,5 @@ class PreferencesStore(context:Context) {
         }
     }
 
-    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;it[quickLessonGesture]=p.quickLessonGesture } }
+    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments } }
 }

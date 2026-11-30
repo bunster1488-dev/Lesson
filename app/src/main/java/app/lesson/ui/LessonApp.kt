@@ -248,7 +248,9 @@ import java.util.Locale
                             aiLessonContext = "EXAM_PREP:$subjectName · ${task.text} · $due"
                             aiLessonSessionKey = "exam:${task.id}"
                             quickLessonPage = 1
-                        }
+                        },
+                        showHomeTimetable = prefs.homeTimetable,
+                        showHomeAssignments = prefs.homeAssignments
                     )
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
                     3 -> LibraryScreen(

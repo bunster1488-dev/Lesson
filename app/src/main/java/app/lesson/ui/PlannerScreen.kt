@@ -70,7 +70,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onStudyLesson: (LessonEntity) -> Unit = {},
     onQuickAccess: (LessonEntity) -> Unit = onStudyLesson,
     quickLessonGestureEnabled: Boolean = true,
-    onPrepareExam: (HomeworkEntity) -> Unit = {}
+    onPrepareExam: (HomeworkEntity) -> Unit = {},
+    showHomeTimetable: Boolean = true,
+    showHomeAssignments: Boolean = true
 ) {
     val w = LocalWords.current
     val now by clock
@@ -167,9 +169,12 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             } else if(subjects.isEmpty()) {
                 EmptyPanel(w.t("Your day, in focus","Ваш день — под контролем","Ziua ta, mai clară"),w.t("Add your subjects to build your timetable. Everything stays on your device.","Добавьте предметы и своё расписание. Всё хранится на устройстве.","Adaugă disciplinele și orarul tău. Totul rămâne pe dispozitiv."),w.t("Add your first subject","Добавить первый предмет","Adaugă prima disciplină"),{onAdd("subject")})
             }
+            if (!todayMode || showHomeTimetable) {
             if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
             if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+            }
         }
+        if (!todayMode || showHomeTimetable) {
         items(dayLessons,key={"lesson-${it.id}"}) { lesson->
             val subject=subjectMap[lesson.subjectId]
             Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -193,6 +198,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
+            }
+        if (!todayMode || showHomeAssignments) {
         if(subjects.isNotEmpty()) item {
             SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
@@ -220,6 +227,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 ItemMenu({onEdit(EditRequest("homework",task))},{onDelete(task)})
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        }
         }
         if(subjects.isNotEmpty())item {
             SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})

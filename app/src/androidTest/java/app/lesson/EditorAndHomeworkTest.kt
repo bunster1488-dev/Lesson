@@ -209,6 +209,48 @@ class EditorAndHomeworkTest {
         compose.onNodeWithTag("prepare-exam-11").assertDoesNotExist()
     }
 
+    @Test fun homeSectionsCanBeHiddenWithoutAffectingPlannerView() {
+        val subject = SubjectEntity(1, "Physics")
+        val lesson = LessonEntity(1, 1, 6, 9 * 60, 45)
+        val assignment = HomeworkEntity(1, 1, "Review notes", date)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 14, 0))
+        var todayMode by mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = listOf(lesson), homework = listOf(assignment),
+                        selectedDate = date, onDate = {}, todayMode = todayMode, onAdd = {}, onEdit = {},
+                        onDelete = {}, onToggle = {}, clock = clock,
+                        showHomeTimetable = false, showHomeAssignments = false
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Your timetable").assertDoesNotExist()
+        compose.onNodeWithText("Assignments").assertDoesNotExist()
+        compose.onNodeWithText("Review notes").assertDoesNotExist()
+        compose.runOnIdle { todayMode = false }
+        compose.onNodeWithText("Your timetable").assertIsDisplayed()
+        compose.onNodeWithText("Assignments").assertIsDisplayed()
+        compose.onNodeWithText("Review notes").assertIsDisplayed()
+    }
+
+    @Test fun homeSectionSettingsEmitPreferenceUpdates() {
+        var prefs by mutableStateOf(Preferences())
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(prefs) {
+                    SettingsScreen(prefs, onChange = { prefs = it }, onExport = {}, onImport = {}, canRecover = false, onRecover = {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Show today’s timetable").performScrollTo().performClick()
+        assertFalse(prefs.homeTimetable)
+        compose.onNodeWithContentDescription("Show assignments").performScrollTo().performClick()
+        assertFalse(prefs.homeAssignments)
+    }
+
     @Test fun tripleDownSwipeOpensQuickAccessOnlyAfterThreeSeparateSwipesOnCompactScreen() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
