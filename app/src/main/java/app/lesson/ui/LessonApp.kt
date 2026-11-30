@@ -107,6 +107,9 @@ import java.util.Locale
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
+    LaunchedEffect(lessons, closedLessonDays, clock.value.toLocalDate()) {
+        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet())
+    }
     LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects) {
         val date = clock.value.toLocalDate()
         val schedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays)
@@ -137,6 +140,18 @@ import java.util.Locale
                 secondsRemaining = (state.remainingMinutes * 60 - clock.value.second).coerceAtLeast(0),
                 progress = state.progress,
                 remainingLabel = w.t("Remaining", "До конца", "Rămân")
+            )
+        } else if (state is LessonContextState.Upcoming) {
+            val item = state.lesson
+            val subject = subjects.firstOrNull { it.id == item.subjectId }?.name.orEmpty()
+            val until = (state.minutesUntilStart * 60 - clock.value.second).coerceAtLeast(0)
+            app.lesson.system.LessonLiveUpdate.update(
+                context = context,
+                subject = subject,
+                summary = w.t("Starts · ${time(item.startMinute)}\nBreak before class", "Начало · ${time(item.startMinute)}\nСейчас перемена", "Începe · ${time(item.startMinute)}\nPauză"),
+                secondsRemaining = until,
+                progress = 0f,
+                remainingLabel = w.t("Starts in", "До начала", "Începe în")
             )
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
@@ -342,7 +357,11 @@ $recognized"""
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             if(settings) {
-                SettingsScreen(prefs,{vm.preferences(it)},onExport={export.launch("Lesson-${LocalDate.now()}.json")},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true},dndAccessGranted=dndAccess,onRequestDndAccess={requestDndAccess()})
+                SettingsScreen(prefs,{vm.preferences(it)},onExport={export.launch("Lesson-${LocalDate.now()}.json")},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true},dndAccessGranted=dndAccess,onRequestDndAccess={requestDndAccess()},onRequestPreciseSchedule={
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
+                        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                    }
+                })
             } else {
                 destinationStates.SaveableStateProvider(if(tab<=1) "planner" else tab.toString()) { when(tab) {
                     0, 1 -> PlannerScreen(

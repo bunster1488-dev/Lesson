@@ -1,6 +1,7 @@
 package app.lesson.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 enum class LessonRecurrence { WEEKLY, WEEK_A, WEEK_B }
 
@@ -42,6 +43,18 @@ object LessonTimetable {
 
     fun currentOrNext(dayLessons: List<LessonEntity>, minute: Int): LessonEntity? =
         dayLessons.firstOrNull { it.startMinute + it.durationMinutes > minute }
+
+    /** Next school-day start/end boundary used to arm a single low-power background alarm. */
+    fun nextBoundary(lessons: List<LessonEntity>, closedDays: Set<Long>, now: LocalDateTime): LocalDateTime? =
+        (0L..14L).asSequence().flatMap { offset ->
+            val date = now.toLocalDate().plusDays(offset)
+            lessonsOn(lessons, date, date.toEpochDay() in closedDays).asSequence().flatMap { lesson ->
+                sequenceOf(
+                    date.atStartOfDay().plusMinutes(lesson.startMinute.toLong()),
+                    date.atStartOfDay().plusMinutes((lesson.startMinute + lesson.durationMinutes).toLong())
+                )
+            }
+        }.filter { it.isAfter(now) }.minOrNull()
 
     /** Resolves the clock-driven state for one already-filtered day; end times are exclusive. */
     fun contextState(dayLessons: List<LessonEntity>, minute: Int): LessonContextState {

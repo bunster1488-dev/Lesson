@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
-@Composable fun SettingsScreen(p:Preferences,onChange:(Preferences)->Unit,onExport:()->Unit,onImport:()->Unit,canRecover:Boolean,onRecover:()->Unit,dndAccessGranted:Boolean=false,onRequestDndAccess:()->Unit={}) {
+@Composable fun SettingsScreen(p:Preferences,onChange:(Preferences)->Unit,onExport:()->Unit,onImport:()->Unit,canRecover:Boolean,onRecover:()->Unit,dndAccessGranted:Boolean=false,onRequestDndAccess:()->Unit={},onRequestPreciseSchedule:()->Unit={}) {
     val w=LocalWords.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
         SectionTitle(w.t("Appearance","Оформление","Aspect"))
@@ -56,6 +56,13 @@ import androidx.compose.ui.unit.dp
             trailingContent={Switch(p.homeAssignments,{onChange(p.copy(homeAssignments=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
+        SectionTitle(w.t("Background Live Updates", "Фоновые Live Updates", "Live Updates în fundal"))
+        Text(w.t("Lesson schedules only the next class boundary. Android's countdown keeps ticking without a background service; if exact alarms are unavailable, the system may delay the update to save battery.", "Lesson ставит сигнал только на ближайшую границу урока. Секундомер Android продолжает идти без фонового сервиса; без точных будильников система может задержать обновление ради экономии батареи.", "Lesson programează doar următoarea limită a lecției. Cronometrul Android continuă fără serviciu în fundal; fără alarme exacte, sistemul poate întârzia actualizarea pentru a economisi bateria."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            OutlinedButton(onClick=onRequestPreciseSchedule, modifier=Modifier.fillMaxWidth()) {
+                Text(w.t("Allow precise schedule updates", "Разрешить точные обновления расписания", "Permite actualizări precise ale orarului"))
+            }
+        }
         SectionTitle(w.t("Language","Язык","Limbă"))
         listOf("system" to w.t("Follow system","Как в системе","Limba sistemului"),"ru" to "Русский","ro" to "Română","en" to "English").forEach{(key,title)->
             Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}

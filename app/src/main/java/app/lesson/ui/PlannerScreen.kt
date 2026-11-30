@@ -138,7 +138,6 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             now = now,
             lessonNumber = dayLessons.indexOfFirst { it.id == lessonState.lesson.id } + 1,
             totalLessons = dayLessons.size,
-            onStudy = { onStudyLesson(lessonState.lesson) },
             gestureEnabled = quickLessonGestureEnabled,
             onQuickAccess = { onQuickAccess(lessonState.lesson) }
         )
@@ -294,7 +293,6 @@ private fun ActiveLessonFocusScreen(
     now: LocalDateTime,
     lessonNumber: Int,
     totalLessons: Int,
-    onStudy: () -> Unit,
     gestureEnabled: Boolean,
     onQuickAccess: () -> Unit
 ) {
@@ -412,13 +410,6 @@ private fun ActiveLessonFocusScreen(
             words.t("$totalLessons lessons · ${state.laterLessons + 1} left", "Уроков сегодня: $totalLessons · осталось: ${state.laterLessons + 1}", "$totalLessons lecții · mai sunt ${state.laterLessons + 1}"),
             color = Color(0xFF77777E), style = MaterialTheme.typography.labelSmall
         )
-        Spacer(Modifier.height(10.dp))
-        TextButton(
-            onClick = onStudy,
-            modifier = Modifier.testTag("lesson-quick-access-button").heightIn(min = 48.dp)
-        ) {
-            Text(words.t("QUICK ACCESS · EXAM MODE", "БЫСТРЫЙ ДОСТУП · КОНТРОЛЬНАЯ", "ACCES RAPID · TEST"), color = Color(0xFFBDBDC3), style = MaterialTheme.typography.labelMedium)
-        }
     }
     }
 }

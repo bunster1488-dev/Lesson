@@ -306,7 +306,7 @@ class EditorAndHomeworkTest {
         assertFalse(opened)
     }
 
-    @Test fun visibleQuickAccessButtonOpensPanelWithoutGesture() {
+    @Test fun examQuickAccessAppearsOnlyAfterThreeDownSwipes() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
@@ -317,12 +317,18 @@ class EditorAndHomeworkTest {
                     PlannerScreen(
                         subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
                         onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
-                        clock = clock, quickLessonGestureEnabled = true, onStudyLesson = { opened = true }
+                        clock = clock, quickLessonGestureEnabled = true, onStudyLesson = {}, onQuickAccess = { opened = true }
                     )
                 }
             }
         }
-        compose.onNodeWithTag("lesson-quick-access-button").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("lesson-quick-access-button").assertDoesNotExist()
+        val focus = compose.onNodeWithTag("active-lesson-focus")
+        focus.performTouchInput { swipeDown() }
+        assertFalse(opened)
+        focus.performTouchInput { swipeDown() }
+        assertFalse(opened)
+        focus.performTouchInput { swipeDown() }
         compose.runOnIdle { assertTrue(opened) }
     }
 

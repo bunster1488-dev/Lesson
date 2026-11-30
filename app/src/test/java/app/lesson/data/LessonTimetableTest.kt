@@ -1,11 +1,23 @@
 package app.lesson.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LessonTimetableTest {
+    @Test fun backgroundAlarmTargetsOnlyTheNextLessonBoundary() {
+        val monday = LocalDate.of(2026, 11, 30)
+        val lessons = listOf(
+            LessonEntity(id = 1, subjectId = 1, dayOfWeek = 1, startMinute = 9 * 60, durationMinutes = 45),
+            LessonEntity(id = 2, subjectId = 1, dayOfWeek = 1, startMinute = 10 * 60, durationMinutes = 45)
+        )
+        assertEquals(LocalDateTime.of(2026, 11, 30, 9, 0), LessonTimetable.nextBoundary(lessons, emptySet(), LocalDateTime.of(2026, 11, 30, 8, 30)))
+        assertEquals(LocalDateTime.of(2026, 11, 30, 9, 45), LessonTimetable.nextBoundary(lessons, emptySet(), LocalDateTime.of(2026, 11, 30, 9, 20)))
+        assertEquals(LocalDateTime.of(2026, 12, 7, 9, 0), LessonTimetable.nextBoundary(lessons, setOf(monday.toEpochDay()), LocalDateTime.of(2026, 11, 30, 8, 30)))
+    }
+
     @Test fun fixedAnchorDefinesMondayToSundayWeeksOnBothSides() {
         assertEquals(LessonRecurrence.WEEK_B, LessonTimetable.alternatingWeek(LocalDate.of(2026, 1, 4)))
         assertEquals(LessonRecurrence.WEEK_A, LessonTimetable.alternatingWeek(LocalDate.of(2026, 1, 5)))

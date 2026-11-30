@@ -27,7 +27,12 @@ class LessonLiveUpdateTest {
             secondsRemaining = 1_080,
             progress = .6f
         )
-        val notification = manager.activeNotifications.firstOrNull { it.id == 4107 }?.notification
+        var notification = manager.activeNotifications.firstOrNull { it.id == 4107 }?.notification
+        val notificationDeadline = System.currentTimeMillis() + 2_000
+        while (notification == null && System.currentTimeMillis() < notificationDeadline) {
+            Thread.sleep(50)
+            notification = manager.activeNotifications.firstOrNull { it.id == 4107 }?.notification
+        }
         assertNotNull("Ongoing lesson Live Update should be posted", notification)
         assertTrue(notification!!.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
         assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
