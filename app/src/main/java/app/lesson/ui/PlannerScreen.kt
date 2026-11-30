@@ -290,6 +290,27 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         }
         if (todayMode) {
+            if (subjects.isEmpty()) item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(w.t("Make today yours", "Настройте свой день", "Configurează-ți ziua"), style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            w.t("Add your subjects and timetable to see today's lessons, breaks and reminders here. Your schedule stays on this phone.", "Добавьте предметы и расписание — здесь появятся уроки, перемены и напоминания. Расписание хранится на телефоне.", "Adaugă disciplinele și orarul pentru a vedea aici lecțiile, pauzele și mementourile. Orarul rămâne pe telefon."),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = { onAdd("subject") }, modifier = Modifier.fillMaxWidth()) {
+                            Text(w.t("Add first subject", "Добавить первый предмет", "Adaugă prima disciplină"))
+                        }
+                        TextButton(onClick = { onOpenHomeWidget("substitutions") }, modifier = Modifier.fillMaxWidth()) {
+                            Text(w.t("Set up class and substitutions", "Настроить класс и замены", "Configurează clasa și înlocuirile"))
+                        }
+                    }
+                }
+            }
             val order = HomeWidgetIds.sanitize(homeWidgetOrder)
             order.forEach { id ->
                 when (id) {
