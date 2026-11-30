@@ -21,9 +21,9 @@
 
 ## Установка
 
-**[Скачать Android 8.8 Preview](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.8)** · APK с отладочной подписью для тестирования: arm64 и x86_64. SHA-256 опубликованы в [заметках релиза](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.8). Все версии доступны в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
+**[Скачать Android 8.16 Preview](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.16)** · APK с отладочной подписью для тестирования: arm64 и x86_64. В релиз также приложен неизменённый Wear RPK-прототип 0.1.0; его установка на браслет не подтверждена. SHA-256 и результаты проверок указаны в [заметках релиза](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.16). Все версии доступны в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
 
-Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). RPK ещё не собран и установка на целевую CN-прошивку не проверена. Официальная таблица Xiaomi помечает сетевые запросы на Band 9/9 Pro как неподдерживаемые, поэтому связь с телефоном требует отдельной проверки на конкретной прошивке.
+Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). В Releases приложен экспериментальный RPK 0.1.0; установка на целевую CN-прошивку и связь с телефоном не проверены.
 
 ## Сборка из исходников
 
