@@ -6,4 +6,5 @@
 - Typography globally uses local Unbounded for headings and Google Sans Flex for remaining roles; weight/width/optical axes adapt to role and timer scales by available width/font scale.
 - Verification: 5 targeted API 36 UI tests passed (three swipe cases, minimal screen, Live Update notification). JVM unit tests passed. OCR inference/Room tests passed earlier on API 36; full suite not rerun.
 - APK files: `outputs/Lesson-8.8-live-update-typography-arm64-debug.apk` and `outputs/Lesson-8.8-live-update-typography-x86_64-debug.apk`; debug previews, not production-signed releases. Live Updates promotion may require user/OEM settings.
+- Release status: local commit `f19f70e` is saved; GitHub push/release is blocked because `gh` and an authenticated Git credential are unavailable in this environment. The shared PAT was not reused.
 - Next: check notifications/lock-screen on a physical phone, then continue independent Android backlog and start Lesson Wear. Root `/` has 3.6 GB free (95% used); avoid unnecessary duplicate APKs.
