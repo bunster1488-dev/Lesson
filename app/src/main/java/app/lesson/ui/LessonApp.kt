@@ -87,7 +87,10 @@ import java.util.Locale
     val dndAccess = remember(resumeSequence) {
         context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
     }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var notificationPromptActive by remember { mutableStateOf(false) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationPromptActive = false
+    }
     LaunchedEffect(Unit) {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
@@ -96,6 +99,7 @@ import java.util.Locale
             val promptState = context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
             if (!granted && !promptState.getBoolean("notification-prompted", false)) {
                 promptState.edit().putBoolean("notification-prompted", true).apply()
+                notificationPromptActive = true
                 notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -113,6 +117,8 @@ import java.util.Locale
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(1200)
+        // Keep our setup hint out from underneath Android's notification permission sheet.
+        while (notificationPromptActive) delay(250)
         val setupPrefs = context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
         if (setupPrefs.getBoolean("background-check-shown", false)) return@LaunchedEffect
         val missing = mutableListOf<String>().apply {
@@ -127,10 +133,14 @@ import java.util.Locale
         if (missing.isNotEmpty()) {
             setupPrefs.edit().putBoolean("background-check-shown", true).apply()
             val result = snackbar.showSnackbar(
-                message = w.t("First-run setup: ", "Проверка первой настройки: ", "Configurare inițială: ") + missing.joinToString() + w.t(" are missing.", " не включены.", " lipsesc."),
-                actionLabel = w.t("Review setup", "Проверить", "Verifică"),
+                message = w.t(
+                    "Finish setup in Settings.",
+                    "Завершите настройку в параметрах.",
+                    "Finalizează configurarea în Setări."
+                ),
+                actionLabel = w.t("Open", "Открыть", "Deschide"),
                 withDismissAction = true,
-                duration = SnackbarDuration.Long
+                duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) settings = true
         }
@@ -466,7 +476,9 @@ $recognized"""
                     },
                     label = "main-tab-transition"
                 ) { destinationTab ->
-                destinationStates.SaveableStateProvider(if(destinationTab<=1) "planner" else destinationTab.toString()) { when(destinationTab) {
+                // AnimatedContent keeps both tabs composed during the crossfade; each destination
+                // therefore needs its own saveable-state key even though Today and Planner share UI.
+                destinationStates.SaveableStateProvider(destinationTab.toString()) { when(destinationTab) {
                     0, 1 -> PlannerScreen(
                         subjects, lessons, homework, selectedDate,
                         temporaryBellOverrides = temporaryBellOverrides.associateBy { it.epochDay },

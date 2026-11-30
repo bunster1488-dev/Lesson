@@ -1,5 +1,7 @@
 package app.lesson.ui
 
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -19,10 +21,22 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
     val dark = preferences.theme=="amoled" || preferences.theme=="system" && isSystemInDarkTheme()
     val lightAccents = listOf(Color(0xFF262628),Color(0xFF385F22),Color(0xFF315BA8),Color(0xFF855000),Color(0xFF7642AD),Color(0xFF9E3858),Color(0xFF006C60))
     val accents = if(dark) SubjectColors else lightAccents
-    val accent = accents[preferences.accent.coerceIn(0,accents.lastIndex)]
+    val context = LocalContext.current
+    val systemScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else null
+    // Accent 0 follows the device wallpaper on Android 12+; the remaining choices stay explicit.
+    val accent = if (preferences.accent == 0) systemScheme?.primary ?: accents.first()
+        else accents[preferences.accent.coerceIn(1,accents.lastIndex)]
+    val accentOnPrimary = if (preferences.accent == 0) systemScheme?.onPrimary ?: Color(0xFF171719)
+        else if (dark) Color(0xFF171719) else Color.White
+    val accentContainer = if (preferences.accent == 0) systemScheme?.primaryContainer ?: lerp(Color(0xFF141416),accent,.10f)
+        else lerp(if(dark) Color(0xFF141416) else Color.White,accent,if(dark) .18f else .08f)
+    val onAccentContainer = if (preferences.accent == 0) systemScheme?.onPrimaryContainer ?: accent
+        else accent
     val scheme = if(dark) darkColorScheme(
-        primary=accent,onPrimary=Color(0xFF171719),
-        primaryContainer=lerp(Color(0xFF141416),accent,.10f),onPrimaryContainer=accent,
+        primary=accent,onPrimary=accentOnPrimary,
+        primaryContainer=accentContainer,onPrimaryContainer=onAccentContainer,
         secondary=Color(0xFFC6C6CA),onSecondary=Color(0xFF2B2B2F),
         secondaryContainer=Color(0xFF29292D),onSecondaryContainer=Color(0xFFE4E4E8),
         tertiary=Color(0xFFC8C8CC),onTertiary=Color(0xFF2B2B2F),
@@ -35,13 +49,13 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
         surfaceContainer=Color(0xFF1D1D21),surfaceContainerHigh=Color(0xFF26262B),
         surfaceContainerHighest=Color(0xFF303036),surfaceTint=Color.Transparent,
         inverseSurface=Color(0xFFE5E5E7),inverseOnSurface=Color(0xFF202023),
-        inversePrimary=lightAccents[preferences.accent.coerceIn(0,lightAccents.lastIndex)],
+        inversePrimary=if (preferences.accent == 0) systemScheme?.inversePrimary ?: lightAccents.first() else lightAccents[preferences.accent.coerceIn(1,lightAccents.lastIndex)],
         outline=Color(0xFF85858D),outlineVariant=Color(0xFF39393F),
         error=Color(0xFFFFB4AB),onError=Color(0xFF690005),
         errorContainer=Color(0xFF51201F),onErrorContainer=Color(0xFFFFDAD6)
     ) else lightColorScheme(
-        primary=accent,onPrimary=Color.White,
-        primaryContainer=lerp(Color.White,accent,.08f),onPrimaryContainer=accent,
+        primary=accent,onPrimary=accentOnPrimary,
+        primaryContainer=accentContainer,onPrimaryContainer=onAccentContainer,
         secondary=Color(0xFF5B5B63),onSecondary=Color.White,
         secondaryContainer=Color(0xFFE3E3E7),onSecondaryContainer=Color(0xFF202023),
         tertiary=Color(0xFF5B5B63),onTertiary=Color.White,
@@ -54,7 +68,7 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
         surfaceContainer=Color(0xFFF0F0F3),surfaceContainerHigh=Color(0xFFEAEAED),
         surfaceContainerHighest=Color(0xFFE4E4E8),surfaceTint=Color.Transparent,
         inverseSurface=Color(0xFF2D2D31),inverseOnSurface=Color(0xFFF2F2F4),
-        inversePrimary=if(preferences.accent==0) Color(0xFFE7E7E9) else SubjectColors[preferences.accent.coerceIn(0,SubjectColors.lastIndex)],
+        inversePrimary=if(preferences.accent==0) systemScheme?.inversePrimary ?: Color(0xFFE7E7E9) else SubjectColors[preferences.accent.coerceIn(1,SubjectColors.lastIndex)],
         outline=Color(0xFF75757D),outlineVariant=Color(0xFFD6D6DC),
         error=Color(0xFFBA1A1A),onError=Color.White,
         errorContainer=Color(0xFFFFDAD6),onErrorContainer=Color(0xFF410002)

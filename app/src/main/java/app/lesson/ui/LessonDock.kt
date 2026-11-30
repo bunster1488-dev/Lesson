@@ -118,7 +118,9 @@ fun LessonDock(
     val ink = scheme.onSurface
     val secondaryInk = scheme.onSurfaceVariant
     val edge = scheme.outlineVariant
-    val lensFill = if (scheme.background == Color.Black) Color(0xFF35363A) else Color(0xFFE2E4E0)
+    val neutralLens = if (scheme.background == Color.Black) Color(0xFF35363A) else Color(0xFFE2E4E0)
+    // A restrained tint follows Android's wallpaper palette while the dock stays charcoal.
+    val lensFill = androidx.compose.ui.graphics.lerp(neutralLens, scheme.primary, 0.22f)
     val pillShape = RoundedCornerShape(38.dp)
 
     // Menu position is intentionally physical LEFT; tab order still follows the system RTL order.
@@ -268,10 +270,10 @@ fun LessonDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) ink else secondaryInk) {
+                                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) scheme.onPrimaryContainer else secondaryInk) {
                                     LessonNavIcon(index, animatedSelection, reducedMotion, Modifier.size(23.dp))
                                 }
-                                Text(label, color = if (active) ink else secondaryInk, fontSize = 10.sp,
+                                Text(label, color = if (active) scheme.onPrimaryContainer else secondaryInk, fontSize = 10.sp,
                                     lineHeight = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clearAndSetSemantics { })

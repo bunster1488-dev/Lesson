@@ -101,7 +101,7 @@ internal fun CalculatorScreen(prefs: Preferences, history: List<String>, onCalcu
                         "⌫" -> w.t("Delete character", "Удалить символ", "Șterge caracterul")
                         else -> key
                     }
-                    FilledTonalButton(
+                    LessonOutlinedButton(
                         onClick = {
                             if (prefs.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             when (key) {

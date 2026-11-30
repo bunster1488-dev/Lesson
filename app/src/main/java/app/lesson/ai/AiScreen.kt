@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -107,7 +110,7 @@ import kotlinx.coroutines.withContext
                     Text(w.t("OCR text is ready; automatic field extraction is waiting for AI Engine.", "OCR-текст готов; разбор записей ждёт модель AI Engine.", "Textul OCR este gata; extragerea automată așteaptă modelul AI Engine."), style = MaterialTheme.typography.titleSmall)
                     Text(w.t("Cloud Vision may perform the OCR step when enabled. Turning the recognized text into timetable, homework and grade entries still requires a compatible Lesson AI model; suggested entries are shown for review before saving.", "При включённом Cloud Vision само распознавание выполняется через API. Для преобразования текста в уроки, задания и оценки пока нужна совместимая AI-модель Lesson; перед сохранением записи можно проверить.", "Cloud Vision poate efectua pasul OCR când este activat. Transformarea textului recunoscut în orar, teme și note necesită încă un model AI Lesson compatibil; înregistrările sunt afișate pentru verificare înainte de salvare."), style = MaterialTheme.typography.bodySmall)
                     Text(w.t("Import a compatible MediaPipe model below. The diary scan itself already used Cloud Vision when you enabled it.", "Импортируйте совместимую модель MediaPipe ниже. Само распознавание страницы уже выполнено через Cloud Vision, если вы его включили.", "Importă mai jos un model MediaPipe compatibil. Pagina a fost deja recunoscută cu Cloud Vision dacă ai activat opțiunea."), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { import.launch(arrayOf("*/*")) }) { Text(w.t("Choose model now", "Выбрать модель", "Alege modelul")) }
+                    LessonTextButton(onClick = { import.launch(arrayOf("*/*")) }) { Text(w.t("Choose model now", "Выбрать модель", "Alege modelul")) }
                 }
             }
         }
@@ -120,31 +123,31 @@ import kotlinx.coroutines.withContext
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(w.t("Custom AI API", "Свой AI API", "API AI personalizat"), style = MaterialTheme.typography.titleMedium)
                     Text(w.t("Choose a free gateway or add your own OpenAI-compatible HTTPS provider. Remote questions, lesson context and selected textbook excerpts are sent only after you enable the provider and agree below.", "Выберите бесплатный шлюз или укажите свой HTTPS-провайдер с совместимым API OpenAI. Вопрос, контекст урока и фрагменты учебника отправятся только после включения API и согласия ниже.", "Alege un gateway gratuit sau adaugă propriul furnizor HTTPS compatibil cu OpenAI. Datele se trimit doar după activare și acord."), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free" }) {
+                    LessonTextButton(onClick = { remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free" }) {
                         Text(w.t("Try anonymous community gateway (experimental)", "Попробовать анонимный шлюз (экспериментально)", "Încearcă gateway anonim (experimental)"))
                     }
-                    Button(enabled = !state.busy, onClick = {
+                    LessonButton(enabled = !state.busy, onClick = {
                         if (vm.saveRemoteConfig("https://api.llmfaucet.dev/v1", "auto", "free")) {
                             vm.setRemoteEnabled(true)
                             remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free"
                         }
                     }) { Text(w.t("Connect free AI automatically", "Подключить бесплатный AI", "Conectează AI gratuit")) }
-                    TextButton(onClick = { remoteEndpoint = "https://openrouter.ai/api/v1"; remoteModel = "openrouter/free"; remoteKey = "" }) { Text("OpenRouter · free models (API key required)") }
-                    TextButton(onClick = { remoteEndpoint = "https://api.groq.com/openai/v1"; remoteModel = "llama-3.3-70b-versatile"; remoteKey = "" }) { Text("Groq · free tier (own key required)") }
-                    TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys"))) } }) { Text(w.t("Create Groq key", "Получить ключ Groq", "Creează cheia Groq")) }
-                    TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))) } }) { Text(w.t("Create OpenRouter key", "Получить ключ OpenRouter", "Creează cheia OpenRouter")) }
+                    LessonTextButton(onClick = { remoteEndpoint = "https://openrouter.ai/api/v1"; remoteModel = "openrouter/free"; remoteKey = "" }) { Text("OpenRouter · free models (API key required)") }
+                    LessonTextButton(onClick = { remoteEndpoint = "https://api.groq.com/openai/v1"; remoteModel = "llama-3.3-70b-versatile"; remoteKey = "" }) { Text("Groq · free tier (own key required)") }
+                    LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys"))) } }) { Text(w.t("Create Groq key", "Получить ключ Groq", "Creează cheia Groq")) }
+                    LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))) } }) { Text(w.t("Create OpenRouter key", "Получить ключ OpenRouter", "Creează cheia OpenRouter")) }
                     Text(w.t("The anonymous gateway claims 20 requests per IP per day and internal fallback; it is experimental with no uptime guarantee. OpenRouter free routes require your own key. Limits and providers may change. Lesson never embeds a shared API secret.", "Анонимный шлюз заявляет до 20 запросов с IP в сутки и резервные источники, но работает экспериментально без гарантии доступности. Бесплатные модели OpenRouter требуют ваш ключ. Лимиты меняются; общего встроенного секрета в Lesson нет.", "Gateway-ul anonim declară 20 de cereri/IP/zi și fallback, dar este experimental. Modelele gratuite OpenRouter necesită cheia ta. Limitele se pot schimba; Lesson nu include secrete comune."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val canEditRemote = !state.busy || state.importing
                     OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (state.remoteConfigured) w.t("API key · saved, enter to replace", "API-ключ · сохранён, введите новый для замены", "Cheie API · salvată, introdu pentru înlocuire") else w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = canEditRemote)
-                    TextButton(enabled = canEditRemote, onClick = {
+                    LessonTextButton(enabled = canEditRemote, onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         remoteKey = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                     }) { Text(w.t("Paste key from clipboard", "Вставить ключ из буфера", "Lipește cheia din clipboard")) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = canEditRemote && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { if (vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)) remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
-                        if (state.remoteConfigured) TextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
+                        LessonButton(enabled = canEditRemote && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { if (vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)) remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
+                        if (state.remoteConfigured) LessonTextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
                     }
                     if (state.remoteConfigured) {
                         Text(w.t("Provider settings are saved on this phone; the API key is encrypted and hidden. Enter a new key above only when replacing it.", "Настройки провайдера сохранены на этом телефоне; API-ключ зашифрован и скрыт. Введите новый ключ выше только для замены.", "Setările furnizorului sunt salvate pe acest telefon; cheia API este criptată și ascunsă. Introdu o cheie nouă doar pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -192,7 +195,7 @@ import kotlinx.coroutines.withContext
                         if (modelInstalled) {
                             Text(w.t("Installed · ready to use", "Установлена · готова к работе", "Instalată · gata de utilizare"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         } else {
-                            Button(enabled = !state.busy, onClick = { vm.downloadModel(model) }) {
+                            LessonButton(enabled = !state.busy, onClick = { vm.downloadModel(model) }) {
                                 Text(if (vm.partialDownloadBytes(model) > 0) w.t("Resume download · ", "Продолжить загрузку · ", "Reia descărcarea · ") + "${vm.partialDownloadBytes(model) / (1024 * 1024)} MB" else w.t("Download model · about 521 MiB", "Скачать модель · около 521 МиБ", "Descarcă modelul · aproximativ 521 MiB"))
                             }
                         }
@@ -212,11 +215,11 @@ import kotlinx.coroutines.withContext
                         AiProblem.FORMAT -> w.t("The downloaded file failed size or SHA-256 verification. The existing model was kept.", "Файл не прошёл проверку размера или SHA-256. Прежняя модель сохранена.", "Fișierul nu a trecut verificarea dimensiunii sau SHA-256. Modelul existent a fost păstrat.")
                         else -> w.t("Download or model operation failed. Check internet and retry.", "Не удалось выполнить загрузку. Проверьте интернет и повторите попытку.", "Descărcarea a eșuat. Verifică internetul și încearcă din nou.")
                     }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    FilledTonalButton(enabled = !state.busy, onClick = { import.launch(arrayOf("*/*")) }) { Text(w.t("Import model", "Импорт модели", "Importă modelul")) }
-                    TextButton(onClick = {
+                    LessonOutlinedButton(enabled = !state.busy, onClick = { import.launch(arrayOf("*/*")) }) { Text(w.t("Import model", "Импорт модели", "Importă modelul")) }
+                    LessonTextButton(onClick = {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/android"))) }
                     }) { Text(w.t("Model requirements", "Требования к модели", "Cerințe pentru model")) }
-                    if (state.modelBytes > 0) TextButton(enabled = !state.busy, onClick = { confirmRemove = true }) { Text(w.t("Remove model", "Удалить модель", "Șterge modelul")) }
+                    if (state.modelBytes > 0) LessonTextButton(enabled = !state.busy, onClick = { confirmRemove = true }) { Text(w.t("Remove model", "Удалить модель", "Șterge modelul")) }
                 }
             }
         }
@@ -252,7 +255,7 @@ import kotlinx.coroutines.withContext
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilledTonalButton(
+                LessonOutlinedButton(
                     enabled = prompt.isNotBlank() && !state.busy && !imageSearchBusy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -268,7 +271,7 @@ import kotlinx.coroutines.withContext
                         }
                     }
                 ) { Text(w.t("Find images / portraits", "Найти изображения / портреты", "Caută imagini / portrete")) }
-                TextButton(
+                LessonTextButton(
                     enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && !state.busy && prompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -292,7 +295,7 @@ import kotlinx.coroutines.withContext
                     bitmap?.let { Image(it, contentDescription = image.title, modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Fit) }
                     Text(image.title, style = MaterialTheme.typography.titleSmall)
                     Text(w.t("Author: ", "Автор: ", "Autor: ") + image.author + " · " + w.t("License: ", "Лицензия: ", "Licență: ") + image.license, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(image.descriptionUrl))) } }) { Text(w.t("Source and reuse terms", "Источник и условия использования", "Sursa și condițiile de utilizare")) }
+                    LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(image.descriptionUrl))) } }) { Text(w.t("Source and reuse terms", "Источник и условия использования", "Sursa și condițiile de utilizare")) }
                 }
             }
         }
@@ -300,8 +303,8 @@ import kotlinx.coroutines.withContext
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                TextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
-            } else Button(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent) }, enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && prompt.isNotBlank()) { Text(if (state.remoteEnabled) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
+                LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
+            } else LessonButton(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent) }, enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && prompt.isNotBlank()) { Text(if (state.remoteEnabled) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
         state.problem?.let { problem -> item {
             Text(when (problem) {
@@ -322,7 +325,7 @@ import kotlinx.coroutines.withContext
                     source.pageNumber?.let { append(" · ${w.t("page", "стр.", "pag.")} $it") }
                 }
                 if (source.bookId != null && source.pageNumber != null) {
-                    TextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(citationTitle) }
+                    LessonTextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(citationTitle) }
                 } else Text(citationTitle, style = MaterialTheme.typography.titleSmall)
                 Text(source.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
@@ -342,7 +345,7 @@ import kotlinx.coroutines.withContext
         item { Text(w.t("Model answers may be wrong. Check calculations and sources. This session stays in memory and is not included in backups.", "Модель может ошибаться. Проверяйте вычисления и источники. Сеанс хранится в памяти и не включается в резервные копии.", "Modelul poate greși. Verifică calculele și sursele. Sesiunea se păstrează în memorie și nu este inclusă în copiile de siguranță."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Spacer(Modifier.height(80.dp)) }
     }
-    if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false }, title = { Text(w.t("Remove local model?", "Удалить локальную модель?", "Ștergi modelul local?")) }, text = { Text(w.t("School data is kept. You can import a model again later.", "Учебные данные сохранятся. Позже можно снова импортировать модель.", "Datele școlare sunt păstrate. Poți importa din nou un model mai târziu.")) }, confirmButton = { TextButton(onClick = { confirmRemove = false; vm.removeModel() }) { Text(w.delete) } }, dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(w.cancel) } })
+    if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false }, title = { Text(w.t("Remove local model?", "Удалить локальную модель?", "Ștergi modelul local?")) }, text = { Text(w.t("School data is kept. You can import a model again later.", "Учебные данные сохранятся. Позже можно снова импортировать модель.", "Datele școlare sunt păstrate. Poți importa din nou un model mai târziu.")) }, confirmButton = { LessonTextButton(onClick = { confirmRemove = false; vm.removeModel() }) { Text(w.delete) } }, dismissButton = { LessonTextButton(onClick = { confirmRemove = false }) { Text(w.cancel) } })
 }
 
 private fun gib(bytes: Long) = String.format(Locale.getDefault(), "%.1f", bytes / 1073741824.0)

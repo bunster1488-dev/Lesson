@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -103,12 +106,12 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
                     OutlinedTextField(value = cloudKeyInput, onValueChange = { cloudKeyInput = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Google Cloud API key", "Ключ API Google Cloud", "Cheie API Google Cloud")) }, visualTransformation = PasswordVisualTransformation(), supportingText = { Text(if (hasCloudKey) w.t("Enter a new key to replace the saved key.", "Введите новый ключ, чтобы заменить сохранённый.", "Introdu o cheie nouă pentru a o înlocui pe cea salvată.") else w.t("Encrypted with Android Keystore on this device.", "Ключ будет зашифрован Android Keystore на этом телефоне.", "Cheia va fi criptată local cu Android Keystore.")) })
                 } else Text(w.t("API key is saved securely on this phone.", "API-ключ сохранён в защищённом хранилище телефона.", "Cheia API este salvată securizat pe acest telefon."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (cloudKeyInput.isNotBlank()) Button(onClick = {
+                    if (cloudKeyInput.isNotBlank()) LessonButton(onClick = {
                         runCatching { CloudVisionOcr.saveKey(context, cloudKeyInput); cloudKeyInput = ""; hasCloudKey = true; problem = null }
                             .onFailure { problem = it.message ?: "Не удалось сохранить ключ." }
                     }) { Text(w.t("Save key", "Сохранить ключ", "Salvează cheia")) }
-                    if (hasCloudKey) TextButton(onClick = { CloudVisionOcr.clearKey(context); hasCloudKey = false; cloudOcrEnabled = false }) { Text(w.t("Remove key", "Удалить ключ", "Elimină cheia")) }
-                    TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/apis/library/vision.googleapis.com"))) } }) { Text(w.t("Get API key", "Получить ключ", "Obține cheia")) }
+                    if (hasCloudKey) LessonTextButton(onClick = { CloudVisionOcr.clearKey(context); hasCloudKey = false; cloudOcrEnabled = false }) { Text(w.t("Remove key", "Удалить ключ", "Elimină cheia")) }
+                    LessonTextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/apis/library/vision.googleapis.com"))) } }) { Text(w.t("Get API key", "Получить ключ", "Obține cheia")) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -121,8 +124,8 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(onClick = ::takeFullResolutionPhoto, enabled = !busy) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
-            OutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
+            LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
+            LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
         }
         if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (cloudOcrEnabled) w.t("Sending the selected page securely over HTTPS for handwriting recognition…", "Передаём выбранную страницу по HTTPS для распознавания почерка…", "Pagina aleasă este trimisă prin HTTPS pentru recunoașterea scrisului…") else w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -144,12 +147,12 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
                 }
             }
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })
-            Button(onClick = { onAnalyze(text) }, enabled = text.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
+            LessonButton(onClick = { onAnalyze(text) }, enabled = text.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Create diary records automatically", "Автоматически создать записи", "Creează automat înregistrări") else w.t("Review substitution suggestions", "Проверить черновики замен", "Verifică sugestiile de înlocuire"))
             }
             Text(if(purpose==DiaryScanPurpose.DIARY)w.t("AI suggestions are not saved automatically. Check the proposed dates, subjects, timetable, homework and grades before adding them.", "Предложения ИИ не сохраняются автоматически. Проверьте даты, предметы, расписание, задания и оценки перед добавлением.", "Sugestiile AI nu sunt salvate automat. Verifică datele, disciplinele, orarul, temele și notele înainte de a le adăuga.") else w.t("OCR is only a starting point. Nothing is written to your timetable until you review and save each suggestion.", "OCR — только черновик. В расписание ничего не попадёт, пока вы не проверите и не сохраните замену.", "OCR este doar un punct de pornire. Orarul nu se schimbă până nu verifici și salvezi fiecare sugestie."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = onBack) { Text(w.t("Back", "Назад", "Înapoi")) }
+        LessonTextButton(onClick = onBack) { Text(w.t("Back", "Назад", "Înapoi")) }
     }
 }
 

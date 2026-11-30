@@ -16,6 +16,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
 import app.lesson.ui.LessonViewModel
 import app.lesson.data.BookTextMatch
@@ -39,7 +42,7 @@ fun LessonQuickAccessScreen(sessionKey: String, context: String, onStart: () -> 
             }
         }
         Text(w.t("Open a focused study helper for this subject. Your lesson and conversation context are saved on this device.", "Откройте учебного помощника по этому предмету. Контекст урока и беседа сохраняются на устройстве.", "Deschide asistentul de studiu pentru această disciplină. Contextul lecției și conversația se salvează pe dispozitiv."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+        LessonButton(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
             Text(
                 if (canContinue) w.t("Continue session", "Продолжить сессию", "Continuă sesiunea")
                 else w.t("I’m taking a test now", "Сейчас контрольная", "Am un test acum"),
@@ -140,8 +143,8 @@ fun LessonStudyAssistantScreen(
                     Text("${match.title} · ${w.t("page", "стр.", "pag.")} ${match.pageNumber}", style = MaterialTheme.typography.labelLarge)
                     Text(match.text.take(240), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { onOpenBook(match.bookId, match.pageNumber) }) { Text(w.t("Open page", "Открыть страницу", "Deschide pagina")) }
-                        FilledTonalButton(enabled = !state.busy, onClick = { askNow(w.t("Explain the passage about ", "Объясни отрывок о теме ", "Explică fragmentul despre ") + suggestion.topic + w.t(" using page ", " по странице ", " folosind pagina ") + match.pageNumber + ". " + w.t("Give me one test question.", "Задай один вопрос для контрольной.", "Pune-mi o întrebare pentru test.")) }) {
+                        LessonTextButton(onClick = { onOpenBook(match.bookId, match.pageNumber) }) { Text(w.t("Open page", "Открыть страницу", "Deschide pagina")) }
+                        LessonOutlinedButton(enabled = !state.busy, onClick = { askNow(w.t("Explain the passage about ", "Объясни отрывок о теме ", "Explică fragmentul despre ") + suggestion.topic + w.t(" using page ", " по странице ", " folosind pagina ") + match.pageNumber + ". " + w.t("Give me one test question.", "Задай один вопрос для контрольной.", "Pune-mi o întrebare pentru test.")) }) {
                             Text(w.t("Ask from this page", "Спросить по странице", "Întreabă despre pagină"))
                         }
                     }
@@ -186,13 +189,13 @@ fun LessonStudyAssistantScreen(
         item {
             if (state.modelBytes == 0L) {
                 Text(w.t("Import a compatible on-device model to start the assistant.", "Импортируйте совместимую локальную модель, чтобы запустить помощника.", "Importă un model local compatibil pentru a porni asistentul."))
-                OutlinedButton(onClick = onManageModel, modifier = Modifier.fillMaxWidth()) { Text(w.t("Open AI Engine", "Настроить AI Engine", "Deschide AI Engine")) }
+                LessonOutlinedButton(onClick = onManageModel, modifier = Modifier.fillMaxWidth()) { Text(w.t("Open AI Engine", "Настроить AI Engine", "Deschide AI Engine")) }
             } else if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(w.t("Preparing study context…", "Подготавливаем учебный контекст…", "Se pregătește contextul de studiu…"))
-                TextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
+                LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
             } else {
-                Button(onClick = {
+                LessonButton(onClick = {
                     vm.generate(prompt, gpu = false, useTextbooks = useTextbooks, lessonContext = lessonContext, subjectId = subjectId)
                     prompt = ""
                 }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -205,10 +208,10 @@ fun LessonStudyAssistantScreen(
         if (state.sources.isNotEmpty()) item { Text(w.t("Study sources", "Источники", "Surse de studiu"), style = MaterialTheme.typography.titleSmall) }
         items(state.sources) { source ->
             val title = "${source.title}${source.pageNumber?.let { " · ${w.t("page", "стр.", "pag.")} $it" }.orEmpty()}"
-            if (source.bookId != null && source.pageNumber != null) TextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(title) }
+            if (source.bookId != null && source.pageNumber != null) LessonTextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(title) }
             else Text(title, style = MaterialTheme.typography.labelLarge)
         }
-        item { TextButton(onClick = { vm.clearStudySession(); prompt = "" }, enabled = !state.busy) { Text(w.t("Clear saved session", "Очистить сохранённую сессию", "Șterge sesiunea salvată")) } }
+        item { LessonTextButton(onClick = { vm.clearStudySession(); prompt = "" }, enabled = !state.busy) { Text(w.t("Clear saved session", "Очистить сохранённую сессию", "Șterge sesiunea salvată")) } }
         item { Text(w.t("AI answers can be wrong. Check facts and calculations against the textbook.", "AI может ошибаться. Сверяйте факты и вычисления с учебником.", "AI poate greși. Verifică faptele și calculele în manual."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

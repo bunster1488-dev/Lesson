@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsSelected
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import org.junit.Rule
@@ -30,5 +31,14 @@ class LessCardsNavigationTest {
         compose.onNodeWithText("LessCards").assertIsDisplayed()
         compose.onNodeWithText("Build a deck that sticks").assertIsDisplayed()
         compose.onNodeWithText("Create your first deck").assertIsDisplayed()
+    }
+
+    @Test fun switchingTodayPlannerAndProgressDoesNotReuseSaveableStateKey() {
+        compose.onNodeWithContentDescription("Planner").performClick().assertIsSelected()
+        compose.onNodeWithText("Planner").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Progress").performClick().assertIsSelected()
+        compose.onNodeWithText("Progress").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Today").performClick().assertIsSelected()
+        compose.onNodeWithText("Today").assertIsDisplayed()
     }
 }

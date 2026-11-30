@@ -1,11 +1,9 @@
 # LIVE STATUS · Lesson · 30 Nov 2026
 
-- Последний опубликованный prerelease: [v8.15](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.15); APK 8.16 собран локально и не опубликован.
-- Today: размеры виджетов Compact/Standard/Expanded сохраняются; после последнего урока карточка Lesson ранжирует просроченные задания, ближайшую контрольную и домашнюю работу по сроку/важности, показывает первый урок и число уроков завтра и ведёт к нужному разделу.
-- LessCards: интерфейс колоды показывает готовность к повторению, общий объём и прогресс; карточки выделены контурами, четыре оценки собраны в сетку 2×2 с интервалом. FSRS пока не реализован.
-- Первичная проверка разрешений показывается один раз; Review setup открывает настройки. Повторная крупная подсказка не появляется.
-- Кнопки/иконки получили тёмно-серую поверхность, тонкую серую обводку и spring press; dock без верхнего блика, с чётким контуром; переходы экранов учитывают reduced motion.
-- Заметки: камера/галерея, короткий текст и миниатюра; Room v10 добавляет imageUri. Фото-URI переживает закрытие/повторное открытие БД и round-trip ссылки в JSON; сами байты фото в backup пока не включены.
-- Проверки API 35: оба after-school UI сценария (ближайшая домашняя работа и приоритет контрольной с переходом в подготовку), LessCards navigation + deck progress/review persistence, widget size, note photo editor, Room persistence, home editor/navigation и dock drag прошли; backup JVM passed; Kotlin compile и APK launch прошли без fatal exception.
-- Текущая сборка: debug APK 8.16 arm64/x86_64 в `outputs/` (SHA256 arm64 `5c01fbc4…`, x86_64 `3024ce62…`); последняя установка на API 35 AVD. Android 16/OEM и реальная камера не проверены.
-- Далее: продолжить общий визуальный аудит и проверить официальный OpenRouter model/vision validation and scan wiring; после этого release, then Wear. Свободно около 2.1 GB root и 37 GB `/mnt/data`.
+- Последний GitHub prerelease — [v8.15](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.15); APK 8.16 локально пересобраны, подписаны debug-ключом, `apksigner` подтверждает обе подписи. Публикация 8.16 впереди.
+- Аудит API 35: Today, Planner, Progress, Menu, LessCards и AI открывались; выявлен и исправлен повторный SaveableState key, контраст заголовка LessCards и одновременный показ системного разрешения/подсказки.
+- Дизайн 8.16: Android 12+ использует системный wallpaper accent (ручные акценты сохранены); основные действия и выбранная вкладка окрашиваются умеренно. Кнопки получают 240 ms акцентное свечение после отпускания; Reduce motion выключает эффект. AMOLED чёрный, панели графитовые, стекло не добавлялось.
+- UI-проверка API 35: `LessCardsNavigationTest` — 2 теста / 0 ошибок (включая переход Today→Planner→Progress→Today и открытие LessCards); Kotlin compile и `assembleDebug` успешны.
+- APK: `outputs/Lesson-8.16-arm64-debug.apk` SHA256 `8b1f229937178cc0603821d5cf428de75187bed114b239f7f1f041c092d481cc`; x86_64 `b9d96e1fe309698cc6141fe228af34ae3aaf1e350433444090b556d1aee90ea7`.
+- Остаток аудита: заполненные состояния Planner/Progress/AI, широкая раскладка и реальное inference требуют отдельной визуальной/функциональной приёмки; API 36 и Redmi/OEM не проверены. Полный продукт ещё не готов.
+- Состояние машины: RAM доступно около 9 GB; свободно около 2.6 GB на `/` и 31 GB на `/mnt/data`. APK не объявляю стабильными; дальше — Git push, GitHub prerelease и проверка опубликованных файлов.

@@ -50,7 +50,20 @@ import java.time.LocalDate
             listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->FilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
         }
         Text(w.t("Accent colour","Цвет акцента","Culoare de accent"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=16.dp,bottom=8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){SubjectColors.forEachIndexed{i,c->Box(Modifier.size(48.dp).selectable(p.accent==i,onClick={onChange(p.copy(accent=i))},role=Role.RadioButton).padding(6.dp).background(c,CircleShape).semantics{contentDescription=w.t("Accent colour","Цвет акцента","Culoare de accent")+" ${i+1}"},contentAlignment=androidx.compose.ui.Alignment.Center){if(p.accent==i)Icon(Icons.Outlined.Check,null,tint=Color.Black)}}}
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            SubjectColors.forEachIndexed { i, swatch ->
+                val color = if (i == 0) MaterialTheme.colorScheme.primary else swatch
+                val label = if (i == 0) w.t("System accent", "Цвет системы", "Culoarea sistemului") else w.t("Accent colour", "Цвет акцента", "Culoare de accent") + " ${i + 1}"
+                Box(
+                    Modifier.size(48.dp).selectable(p.accent == i, onClick = { onChange(p.copy(accent = i)) }, role = Role.RadioButton)
+                        .padding(6.dp).background(color, CircleShape)
+                        .semantics { contentDescription = label },
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    if (p.accent == i) Icon(Icons.Outlined.Check, null, tint = if (i == 0) MaterialTheme.colorScheme.onPrimary else Color.Black)
+                }
+            }
+        }
         ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={Switch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={Switch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(

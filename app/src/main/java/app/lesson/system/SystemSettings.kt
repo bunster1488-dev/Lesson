@@ -19,6 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
 import app.lesson.ui.SectionTitle
 
@@ -47,9 +50,9 @@ import app.lesson.ui.SectionTitle
         SectionTitle(w.t("Startup and background check", "Проверка запуска и фона", "Verificare pornire și fundal"))
         ListItem(headlineContent={Text(w.t("Notification permission", "Разрешение уведомлений", "Permisiune notificări"))},supportingContent={Text(if(allowed)w.t("Granted", "Разрешено", "Permis") else w.t("Missing: Lesson cannot post the Live Update or reminders.", "Не выдано: Lesson не сможет показывать Live Update и напоминания.", "Lipsește: Lesson nu poate afișa Live Update sau mementouri."))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(headlineContent={Text(w.t("Exact schedule alarms", "Точные сигналы расписания", "Alarme exacte pentru orar"))},supportingContent={Text(if(exactAlarmsAllowed)w.t("Allowed", "Разрешены", "Permise") else w.t("Missing: Android may delay the background lesson update to save battery.", "Не разрешены: Android может задержать фоновое обновление ради экономии батареи.", "Lipsește: Android poate întârzia actualizarea pentru a economisi bateria."))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
-        if(!exactAlarmsAllowed && Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:${context.packageName}"))) }},modifier=androidx.compose.ui.Modifier.fillMaxWidth()){Text(w.t("Allow exact alarms", "Разрешить точные сигналы", "Permite alarme exacte"))}
+        if(!exactAlarmsAllowed && Build.VERSION.SDK_INT>=Build.VERSION_CODES.S) LessonOutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:${context.packageName}"))) }},modifier=androidx.compose.ui.Modifier.fillMaxWidth()){Text(w.t("Allow exact alarms", "Разрешить точные сигналы", "Permite alarme exacte"))}
         ListItem(headlineContent={Text(w.t("Battery background access", "Фоновая работа и батарея", "Acces în fundal și baterie"))},supportingContent={Text(if(batteryUnrestricted)w.t("Unrestricted", "Без ограничений", "Fără restricții") else w.t("Battery optimization is active. Android or the phone maker may defer background alarms.", "Экономия батареи активна. Android или прошивка телефона могут отложить фоновые сигналы.", "Optimizarea bateriei este activă. Android poate amâna alarmele în fundal."))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
-        if(!batteryUnrestricted) OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:${context.packageName}"))) }},modifier=androidx.compose.ui.Modifier.fillMaxWidth()){Text(w.t("Review app battery settings", "Проверить настройки батареи", "Verifică setările bateriei"))}
+        if(!batteryUnrestricted) LessonOutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:${context.packageName}"))) }},modifier=androidx.compose.ui.Modifier.fillMaxWidth()){Text(w.t("Review app battery settings", "Проверить настройки батареи", "Verifică setările bateriei"))}
         ListItem(headlineContent={Text(w.t("Timetable data", "Данные расписания", "Datele orarului"))},supportingContent={Text(if(hasTimetableData)w.t("Ready", "Готово", "Pregătit") else w.t("No lessons are saved yet; Live Updates will start after you add a timetable.", "Уроки ещё не добавлены; Live Updates начнутся после сохранения расписания.", "Nu există lecții salvate; Live Updates vor începe după adăugarea orarului."))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         SectionTitle(w.t("School reminders","Учебные напоминания","Mementouri școlare"))
         ListItem(headlineContent={Text(w.t("Homework reminder","Напомнить о заданиях","Memento pentru teme"))},supportingContent={Text(w.t("Once a day, around 18:00. Android may delay delivery to save battery. No internet required.","Раз в день, примерно в 18:00. Android может задержать напоминание для экономии заряда. Интернет не нужен.","O dată pe zi, în jurul orei 18:00. Android poate întârzia livrarea pentru a economisi bateria. Fără internet."))},trailingContent={Switch(checked=enabled,onCheckedChange={value->
@@ -60,7 +63,7 @@ import app.lesson.ui.SectionTitle
         })},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         if(denied||enabled&&!allowed) {
             Text(w.t("Notifications are disabled by Android. Allow them in system settings to receive reminders.","Уведомления отключены в Android. Разрешите их в системных настройках.","Notificările sunt dezactivate în Android. Permite-le din setările sistemului."),color=MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}.onFailure{failure=true}}){Text(w.t("Notification settings","Настройки уведомлений","Setări de notificare"))}
+            LessonTextButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}.onFailure{failure=true}}){Text(w.t("Notification settings","Настройки уведомлений","Setări de notificare"))}
         }
         if(failure)Text(w.t("Could not update reminders. Please try again.","Не удалось обновить напоминания. Повторите попытку.","Mementourile nu au putut fi actualizate. Încearcă din nou."),color=MaterialTheme.colorScheme.error)
         if (supportsLiveUpdates) {
@@ -70,7 +73,7 @@ import app.lesson.ui.SectionTitle
                 else w.t("Allow Live Updates in Android so the lesson can appear in the notification drawer and as a home/status chip.", "Разрешите Live Updates в Android, чтобы урок отображался в шторке уведомлений и чипом на главном экране.", "Permite Live Updates în Android pentru ca lecția să apară în panoul notificărilor și ca indicator pe ecranul principal."),
                 color=MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(onClick = {
+            LessonTextButton(onClick = {
                 val intent = Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS")
                     .putExtra("android.provider.extra.APP_PACKAGE", context.packageName)
                 runCatching { context.startActivity(intent) }

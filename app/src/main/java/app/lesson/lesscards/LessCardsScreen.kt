@@ -130,12 +130,13 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, onBack: () -
             verticalAlignment = Alignment.CenterVertically
         ) {
             LessonIconButton(onClick = ::goBack, enabled = !saving) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"))
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"), tint = MaterialTheme.colorScheme.onSurface)
             }
             Text(
                 if (queue != null) words.t("Review", "Повторение", "Recapitulare") else deck?.name ?: "LessCards",
                 Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
