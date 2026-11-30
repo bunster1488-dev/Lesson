@@ -1,6 +1,8 @@
 # LIVE STATUS · 30.11.2026 · Europe/Chisinau
 
-- **APK 8.14 собран:** [arm64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-arm64-debug.apk>) SHA `e448264b6711dad977c36f8ff4bd7f156419b755dd3af86627bffec09b8d2630` · [x86_64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-x86_64-debug.apk>) SHA `7e7a8a49764596eaa4329f730bbfc8576f477d04789edcb26d0de61bb42afde1`; debug signing.
+- **APK 8.14 собран:** [arm64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-arm64-debug.apk>) SHA `ffa075047b281ff36a200e8c22111cf5d7185cead21102bae65e6bfa735884ea` · [x86_64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-x86_64-debug.apk>) SHA `ce574e37e69a8e4f4150fb1e3f7f42ba80f4b9aa425c90879d6ab0ee8a11c2d3`; debug signing.
+- GitHub prerelease опубликован и проверен: [v8.14](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.14), оба APK прикреплены. Последний исходник на main: `ecc6cc0`.
+- Первичный UI-аудит: Today/Planner/Progress/Menu осмотрены на API 35; пустая Today улучшена. Детали и открытые визуальные проверки — `DESIGN_AUDIT.md`.
 - AI получил прямую загрузку рекомендуемой модели для 64-bit устройств с ≥4 GiB RAM: публичная MediaPipe Qwen2.5-0.5B `.task` (~521 MiB), resumable download, SHA-256 до атомарной установки; русское качество и скорость не тестировались. Нет полного сетевого download smoke-check.
 - Проверено: 2 целевых JVM-теста модели; `assembleDebug`; APK установлен и запущен на Android 15/API 35, fatal exception не найден; `git diff --check` чистый.
 

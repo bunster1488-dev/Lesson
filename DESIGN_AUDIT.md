@@ -1,20 +1,22 @@
-# Lesson — обязательная переработка визуального слоя
+# Lesson UI audit · 30 Nov 2026
 
-Замечания пользователя, 2026-11-28. Первый скриншот не соответствует ожидаемой премиальной концепции. Эти замечания имеют приоритет над исходным предложением дизайнера в docs/DESIGN.md.
+## Screens observed on API 35 emulator
 
-- Текущий вид слишком шаблонный, похож на обычное Material-приложение.
-- Убрать чрезмерно большие карточки и пустые пространства; увеличить полезную плотность, выразительность и точность композиции.
-- Монохромный AMOLED по умолчанию. Зелёный не должен доминировать. Цвет остаётся необязательной персонализацией.
-- Устранить перекрытие FAB. Глобальное добавление перенесено в верхнюю панель; проверить заполненный экран после переработки.
-- Нижняя навигация: отдельная круглая кнопка меню слева; отдельная плавающая пилюля с ТРЕМЯ вкладками справа. Библиотека/настройки/добавление доступны из меню. Существующий четырёхэлементный Material-подобный бар заменить.
-- Каждая иконка имеет свою векторную анимацию. Пружинная физика индикатора, желеобразная деформация, инерция и реакция на движение пальца; это требует проверки в записи, а не только чтения исходников.
-- Стекло локальное и выборочное, с контрастной непрозрачной альтернативой для старых устройств и reduced motion. Не размывать весь интерфейс.
-- Повторно изучить 35-секундный видеореференс перед дизайнерской полировкой, включая промежуточные состояния и движение.
-- Сохранить рабочую Room/CRUD/backup/AI бизнес-логику; изменения визуального слоя проводить независимо.
-- Не считать стандартные Material-анимации достаточным результатом. Не объявлять дизайн готовым по первой сборке.
-- Экономная оркестрация: не больше необходимого числа специалистов; хранить выводы исследований, не повторять их. Все обязательные специалисты должны участвовать минимум дважды; дизайн/motion/effects трижды. Фактические запуски — только в AGENT_LEDGER.md.
-- Только одно полное бесплатное приложение Lesson. Облегчённые редакции запрещены.
+| Screen | Works | Needs attention |
+|---|---|---|
+| Today, first run | Black AMOLED canvas, Unbounded headline, clear primary action | Was almost empty; added first subject and class/substitution setup card. Recheck after onboarding changes. |
+| Planner | Date/month navigation, week strip, search, closed-day action, first-subject empty state | Large unused vertical area on empty schedule; improve scanability and distinguish day controls from search. |
+| Progress | Date filter, subject chips, add-grade entry point, explicit no-grade panel | Empty page remains visually sparse; inspect populated charts/journal and date-picker at narrow and wide sizes. |
+| Menu | Readable grouped icon rows, functioning modal sheet, no glass/backdrop blur | Long list has uniform emphasis; assess grouping/scroll behavior on small screens. |
 
-Проверки до одобрения: компактный/заполненный/пустой экраны, монохром/светлая, RU/RO/EN, 200% шрифт, 360dp, запись быстрого переключения/drag/release/cancel индикатора, reduced motion, отсутствие перекрытий и потерь данных.
+## Cross-app checks
 
-Статус: переработка в работе; финальное визуальное одобрение отсутствует.
+- Fonts remain Unbounded for headings and Google Sans Flex for body/labels; no font swap proposed.
+- Theme uses opaque AMOLED black and charcoal surfaces; no liquid-glass material introduced.
+- API 35 cold launch and tab changes observed; no app fatal exception in sampled logcat. A transient Android system “not responding” dialog appeared during software-rendered AVD recovery; after choosing Wait, app recovered and launched. Needs a repeatable cold-start performance investigation before calling it resolved.
+- AI provider configuration and local model downloader were not yet visually walked end-to-end in this pass. Remote free quotas require provider accounts/keys; no shared secret is embedded. Local model download currently has a public no-account entry point for eligible devices.
+- API 36, physical Redmi/OEM, large-font accessibility, populated timetable/grades/AI screens, portrait/landscape pair remain to inspect.
+
+## Current visual direction
+
+Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and compact dock. Use one dominant action per empty state, align section spacing, and avoid decorative gradients, translucent glass and excessive outlined containers. Continue screen-by-screen review before final sign-off.
