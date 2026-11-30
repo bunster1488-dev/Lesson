@@ -70,7 +70,7 @@ import java.time.format.DateTimeFormatter
         }
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
-        item {
+        if (grades.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val first = startDate
                 val last = endDate
@@ -86,8 +86,34 @@ import java.time.format.DateTimeFormatter
                     }
                 }
             }
-            if(grades.isEmpty())EmptyPanel(w.t("See the bigger picture","Видеть общую картину","Vezi imaginea de ansamblu"),w.t("Track real results across your subjects. Each grade can use its own scale and weight.","Следите за результатами по предметам. У каждой оценки — своя шкала и вес.","Urmărește rezultatele la fiecare disciplină. Fiecare notă poate avea propria scară și pondere."),w.t("Add a grade","Добавить оценку","Adaugă o notă"),{onAdd("grade")})
-            else {
+        }
+        if (grades.isEmpty()) item {
+            val needsSubject = subjects.isEmpty()
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Text(
+                        if (needsSubject) w.t("Start tracking your progress", "Начните отслеживать успехи", "Începe să-ți urmărești progresul") else w.t("Add your first grade", "Добавьте первую оценку", "Adaugă prima notă"),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        if (needsSubject) w.t("Add a subject first. Your averages and subject history will appear here as you record grades.", "Сначала добавьте предмет. Здесь появятся средний балл и история, когда вы внесёте оценки.", "Adaugă mai întâi o disciplină. Mediile și istoricul vor apărea aici după ce înregistrezi note.")
+                        else w.t("Record a grade to see your averages and history by subject. Each grade keeps its own scale and weight.", "Внесите оценку, чтобы увидеть средний балл и историю по предметам. У каждой оценки своя шкала и вес.", "Înregistrează o notă pentru a vedea media și istoricul pe discipline. Fiecare notă își păstrează scara și ponderea."),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LessonButton(onClick = { onAdd(if (needsSubject) "subject" else "grade") }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (needsSubject) w.t("Add first subject", "Добавить первый предмет", "Adaugă prima disciplină") else w.t("Add a grade", "Добавить оценку", "Adaugă o notă"))
+                    }
+                }
+            }
+        }
+        if (grades.isNotEmpty()) item {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(28.dp)).padding(24.dp)) {
                     Text(w.t("Weighted average","Средневзвешенный результат","Media ponderată"),color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(verticalAlignment=Alignment.Bottom){Text(mean?.let{number(it)}?:"—",style=MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "'tnum'"),fontSize=56.sp,fontWeight=FontWeight.Light,letterSpacing=(-2).sp);Text("%",fontSize=24.sp,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(bottom=10.dp,start=4.dp))}
@@ -99,7 +125,8 @@ import java.time.format.DateTimeFormatter
                     }
                     Text("${filtered.size} · "+w.t("recorded grades · normalised to 100%","оценок · приведены к 100%","note înregistrate · normalizate la 100%"),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
+        }
+        if (subjects.isNotEmpty()) item {
             SectionTitle(w.t("By subject","По предметам","Pe discipline"),w.add,{onAdd("grade")})
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected==0L,{selected=0},label={Text(w.t("All","Все","Toate"))})
@@ -114,8 +141,8 @@ import java.time.format.DateTimeFormatter
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
-        item{SectionTitle(w.t("Grade journal","Журнал оценок","Catalog de note"));if(filtered.isEmpty()&&grades.isNotEmpty())Text(w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        items(filtered,key={"grade-${it.id}"}){grade->
+        if (grades.isNotEmpty()) item{SectionTitle(w.t("Grade journal","Журнал оценок","Catalog de note"));if(filtered.isEmpty())Text(w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        if (grades.isNotEmpty()) items(filtered,key={"grade-${it.id}"}){grade->
             val dateLabel=remember(grade.dateEpochDay,dateFormatter){LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter)}
             Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f).clickable{onEdit(EditRequest("grade",grade))}.padding(vertical=8.dp)) {

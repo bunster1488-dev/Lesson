@@ -245,7 +245,11 @@ import java.util.Locale
     fun requestDndAccess() {
         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
     }
-    fun add(type:String) { addMenu=false; form=EditRequest(type) }
+    fun add(type:String) {
+        addMenu = false
+        // A grade cannot be linked until at least one subject exists; route the first tap to setup.
+        form = EditRequest(if (type == "grade" && subjects.isEmpty()) "subject" else type)
+    }
     val undoAction by vm.undo.collectAsStateWithLifecycle()
     LaunchedEffect(undoAction){undoAction?.let{action->if(snackbar.showSnackbar(w.deleted,w.undo,duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed)vm.restore(action)else vm.dismissUndo(action)}}
     LaunchedEffect(vm,w.language){vm.errors.collect{snackbar.showSnackbar(w.t("Could not read or save data. Check storage and try again.","Не удалось прочитать или сохранить данные. Проверьте свободное место.","Datele nu au putut fi citite sau salvate. Verifică spațiul disponibil."))}}
@@ -356,7 +360,7 @@ $recognized"""
     if (quickLessonPage >= 0 && aiLessonContext != null && aiLessonSubjectId != null) {
         BackHandler { quickLessonPage = if (quickLessonPage == 1) 0 else -1 }
         val page = quickLessonPage
-        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+        Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
             TopAppBar(title = { Text(if (page == 0) w.t("Lesson quick access", "Быстрый доступ", "Acces rapid") else w.t("Lesson study assistant", "Помощник по уроку", "Asistent pentru lecție")) }, navigationIcon = {
                 LessonIconButton(onClick = { quickLessonPage = if (page == 1) 0 else -1 }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
@@ -389,7 +393,7 @@ $recognized"""
     if (aiOpen || calculatorOpen) {
         val close = { aiOpen = false; calculatorOpen = false; aiLessonContext = null; aiLessonSubjectId = null }
         BackHandler(onBack = close)
-        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+        Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
             TopAppBar(title = { Text(if (aiOpen) "AI Engine" else calculatorTitle) }, navigationIcon = {
                 LessonIconButton(onClick = close) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
@@ -430,7 +434,7 @@ $recognized"""
             clock.value.hour * 60 + clock.value.minute
         ) is LessonContextState.Active
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
-    Scaffold(containerColor=MaterialTheme.colorScheme.background,snackbarHost={SnackbarHost(snackbar)},
+    Scaffold(containerColor=MaterialTheme.colorScheme.background,snackbarHost={LessonSnackbarHost(snackbar)},
         bottomBar={if(!settings && !activeLessonFocus) LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)}
     ) { padding->
         Column(
@@ -682,6 +686,22 @@ $recognized"""
         HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,modifier=Modifier.padding(top=8.dp))
     }
 }
+
+@Composable
+private fun LessonSnackbarHost(hostState: SnackbarHostState) {
+    SnackbarHost(hostState) { data ->
+        Snackbar(
+            snackbarData = data,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            actionColor = MaterialTheme.colorScheme.primary,
+            dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @Composable fun ItemMenu(onEdit:()->Unit,onDelete:()->Unit) {
     val w=LocalWords.current;var open by remember{mutableStateOf(false)}
     Box { LessonIconButton(onClick={open=true}){Icon(Icons.Outlined.MoreHoriz,w.t("More actions","Действия","Mai multe acțiuni"))}

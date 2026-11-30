@@ -1,9 +1,9 @@
 # LIVE STATUS · Lesson · 30 Nov 2026
 
-- Последний проверенный GitHub prerelease — [v8.16](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.16); v8.17 preview собран локально; публикация ожидает GitHub-доступ.
-- Аудит API 35: Today, Planner, Progress, Menu, LessCards и AI открывались; экран AI уплотнён без удаления настроек, целевой тест раскрытия пресетов и API-полей прошёл; выявлен и исправлен повторный SaveableState key, контраст заголовка LessCards и одновременный показ системного разрешения/подсказки.
-- Дизайн 8.16: Android 12+ использует системный wallpaper accent (ручные акценты сохранены); основные действия и выбранная вкладка окрашиваются умеренно. Кнопки получают 240 ms акцентное свечение после отпускания; Reduce motion выключает эффект. AMOLED чёрный, панели графитовые, стекло не добавлялось.
-- UI-проверка API 35: navigation — 2 теста / 0 ошибок; dock drag — 1 / 0. Для v8.16 Kotlin compile, `assembleDebug`, ручной запуск, `apksigner` и RPK ZIP integrity — успешны. Для v8.17 `AiSettingsTest` на API 35 — 1 тест / 0 ошибок; `assembleDebug` успешен, обе подписи проверены. Локальные APK: arm64 SHA256 `c1e87d3679177c1ea9cce5644a6c42e2919c4fcac95ab3228d00fd6b5b79d526`; x86_64 `b7b623f16d90ccd779d846833706f68b6c592a29ddc2a5860e526a1419f6be0d`.
-- APK 8.16: arm64 SHA256 `600506fe67b44f3b644e8b0eabfbf7969fcd3707de5325f4ad16fb86c2f1caeb`; x86_64 `3deddd73a62575c0390e829776a81ea8462fee29bb4bc2743c64abff9669483d`. RPK `0.1.0` — прежний Vela prototype без изменений; физическая установка не подтверждена.
-- Остаток аудита: заполненные состояния Planner/Progress/AI, широкая раскладка и реальное inference требуют отдельной визуальной/функциональной приёмки; API 36 и Redmi/OEM не проверены. Полный продукт ещё не готов.
-- Состояние машины: RAM доступно около 3.6 GB; свободно около 2.4 GB на `/` и 30 GB на `/mnt/data`. Код отправлен в `main` (`ab23b81`, далее статусный коммит); GitHub Release API подтвердил опубликованные файлы и их SHA256.
+- Последний опубликованный prerelease: [v8.16](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.16). v8.18 собран локально; перед отправкой проверяю доступ к GitHub.
+- UI-аудит API 35, 1080×2400: Today, Planner, Progress, menu, Settings, LessCards, AI Engine, Calculator, Library, Diary scan, Substitutions, редактор предмета и редактор виджетов.
+- Исправлено: Progress без предметов ведёт к добавлению первого предмета; фильтр дат скрыт без оценок; Snackbar использует графитовую тему и системный акцент. Unbounded, Google Sans Flex, AMOLED black и graphite сохранены; жидкое стекло не добавлялось.
+- Широкий экран 1920×1080 проверен на Progress: контент центрируется и ограничивает ширину. Экран первого запуска и пустые состояния осмотрены; заполненные данные, 200% font scale, API 36 и Redmi/OEM остаются открыты.
+- API 35 UI tests: ProgressEmptyState 1/1, AiSettings 1/1, LessCardsNavigation 2/2 — 0 ошибок. `assembleDebug` успешен; подписи arm64 и x86_64 проверены.
+- APK 8.18 arm64 SHA256 `9bc42a2f695127811c544f4d93ef659668f08294f7c6fc0623edef0cf63fb3e6`; x86_64 `a4143ddf32e48cc66fb4caa925b4705d59a9dea1dea7cea0407333ccad98bb67`. Локальные файлы лежат в `outputs/`.
+- Компьютер: RAM доступно около 4 GB; свободно около 2.4 GB на `/` и 30 GB на `/mnt/data`. Полноценный Android-продукт и полный аудит ещё не завершены.

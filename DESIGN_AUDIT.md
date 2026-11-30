@@ -4,12 +4,18 @@
 
 | Screen | Works | Needs attention |
 |---|---|---|
-| Today, first run | Black AMOLED canvas, Unbounded headline, clear first-subject action and class/substitution setup. Latest API 35 capture confirms the system accent is applied to primary actions and selected dock item. | Empty schedule still leaves substantial open space; populated Today needs a separate pass. Setup snackbar shortened and now waits for the Android notification prompt to close. |
-| Planner | Date/month navigation, week strip, search, closed-day action, first-subject empty state | Large unused vertical area on empty schedule; improve scanability and distinguish day controls from search. |
-| Progress | Date filter, subject chips, add-grade entry point, explicit no-grade panel | Empty page remains visually sparse; inspect populated charts/journal and date-picker at narrow and wide sizes. |
-| Menu | Readable grouped icon rows, functioning modal sheet, no glass/backdrop blur | Long list has uniform emphasis; assess grouping/scroll behavior on small screens. |
-| LessCards | Empty state explains the feature; header icon/text contrast is explicitly on-surface. Navigation and review persistence tests pass. | Active deck/review visual walk-through on small phone and wide screen remains. |
-| AI Engine | Primary free gateway action and saved-provider state are visible first; optional provider presets, key links, HTTPS fields, consent and local model/RAG remain available in a disclosure. Targeted API 35 Compose test passed. | Real inference and model download remain unverified; populated prompt/RAG state and wide layout still need a visual pass. |
+| Today | First-run setup card is clear; scanner, settings and dock are easy to find. Unbounded title and Google Sans Flex body read consistently. | Empty timetable leaves a large black field until lessons exist; currently acceptable but should be revisited with populated data and schedule-live state. |
+| Planner | Month, Today, previous/next, week strip, search and closed-day action are distinct. Empty state points to adding a subject. | Recheck narrow widths, long localized labels and populated replacement/lesson cards. |
+| Progress | Date filter and grade editing are available. Empty state now explains prerequisites and routes to subject setup before allowing grades. API 35 UI test confirms the path. | Populated chart/history and 200% font scale still need a screenshot pass. |
+| Menu | Separate left menu, readable icon rows and stable full-height sheet; all destinations remain available. | High row size means the list scrolls on small devices; verify final row reachability at increased font scale. |
+| Settings | Appearance, accent, motion/haptics, quick access and quiet mode are grouped in a readable single column. | Explanatory copy is long on phone; consider shorter summaries with expandable details only if usability testing confirms the need. |
+| LessCards | Empty state has one clear create-deck action and a centered graphite surface. | Populated review state and wide layout remain to inspect. |
+| AI Engine | Primary remote action stays visible; provider fields are in an explicit disclosure. Local model section and import action are legible. | Real inference, populated RAG, model download and wide layout are unverified. |
+| Calculator | Keypad uses consistent charcoal buttons, clear spacing and a prominent equals action. | Verify result and history states after real input. |
+| Library | Search, assistant, textbooks and notes have clear section hierarchy and separate actions. | Populated textbook cards and long titles need a pass. |
+| Diary scan | Cloud OCR consent, API key, local option and image actions are clearly separated. | End-to-end scan quality and result review remain outside visual verification. |
+| Substitutions | Class/date context and typed replacement fields are visible; scan action is prominent. | Populated and cancelled-lesson states need a functional screenshot pass. |
+| Home widget editor | Visibility, order handle and three size choices are visible on graphite cards. | Verify actual reorder persistence and wide layout. |
 
 ## Cross-app checks
 
@@ -20,14 +26,14 @@
 - Dock selection lens now keeps a consistent 6 dp rest inset on all sides with a clearer 1.25 dp rim; the existing drag deformation remains. API 35 `DocumentAndDockTest#dockHasSeparateLeftMenuAndDraggingCommitsExactlyOneDestination` passed after this adjustment.
 - API 35 found a real fatal exception when two tabs temporarily reused the same SaveableStateHolder key during a crossfade. Keys now use the full destination ID. `LessCardsNavigationTest` verified Today → Planner → Progress → Today and menu → LessCards: 2 tests, 0 failures. A separate transient Android System UI “not responding” dialog appeared during software-rendered AVD recovery; sampled package state identified Android System UI, not Lesson.
 - AI provider configuration was visually opened, but not submitted against a live provider. Free quotas require provider accounts/keys except the experimental community gateway; no shared secret is embedded. Local model download requires a compatible device and live network validation.
-- API 36, physical Redmi/OEM, large-font accessibility, populated timetable/grades/AI screens, portrait/landscape pair remain to inspect.
+- This pass used API 35 at 1080×2400 with the default font scale; Progress was also captured at 1920×1080 and centered correctly. API 36, physical Redmi/OEM, large-font accessibility, populated timetable/grades/AI screens, and a portrait/landscape pair remain to inspect.
 - A real AI screen screenshot was captured; provider network flow and successful inference still need end-to-end validation.
 - Main content previously ignored its 900 dp cap because `fillMaxSize` imposed a minimum width before `widthIn`. Reordered the container to center content inside a 900 dp maximum. Verified screenshots at 1080×2400 and 1920×1080: the wide layout is centered and bounded while the phone layout remains full-width.
 - AI screen applies an 840 dp centered content cap; wide screenshot at 1920×1080 confirms the column is bounded. Phone content remains full width.
 - API save UX: the key is cleared only after a successful encrypted save; saved state is explicitly explained and existing endpoint/model values are restored. API fields remain available during local model operations. A verified downloaded model now shows “Installed · ready to use” instead of another download button.
 - LessCards empty state was visually checked on a 1080×2400 emulator; low-contrast title/back arrow was fixed. Its navigation UI test asserts the heading/action.
 - The latest `LessCardsNavigationTest` run completed on API 35: 2 tests, 0 failures. Kotlin compile succeeds with the project's JDK 21. The host's default JDK 25.0.1 is not compatible with this Gradle/Kotlin stack, so build commands must select JDK 21.
-- Latest screenshot was taken with the Android permission prompt dismissed: Today empty-state panel and dock remain clear; initial permission prompt no longer stacks with the setup message. The message is now shorter and auto-dismisses quickly.
+- Permission prompt was shown on a fresh install and can be granted; initial setup prompt is one-time. Snackbar host is explicitly styled with opaque charcoal and the system accent to match the AMOLED theme. Progress empty-state UI test passed on API 35 and the first-subject editor opens from its action.
 
 ## Current visual direction
 
