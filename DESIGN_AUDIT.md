@@ -8,6 +8,7 @@
 | Planner | Date/month navigation, week strip, search, closed-day action, first-subject empty state | Large unused vertical area on empty schedule; improve scanability and distinguish day controls from search. |
 | Progress | Date filter, subject chips, add-grade entry point, explicit no-grade panel | Empty page remains visually sparse; inspect populated charts/journal and date-picker at narrow and wide sizes. |
 | Menu | Readable grouped icon rows, functioning modal sheet, no glass/backdrop blur | Long list has uniform emphasis; assess grouping/scroll behavior on small screens. |
+| AI Engine | Provider fields, clipboard paste, provider signup links, local-model import and device gating are visible; emulator reports 2.4 GiB RAM and correctly gets no Qwen recommendation | Provider form, model manager, RAG toggles and chat are stacked in one long screen. The anonymous cloud option is experimental and needs a real connectivity check; compact the configuration hierarchy without hiding local/free choices. |
 
 ## Cross-app checks
 
@@ -16,6 +17,7 @@
 - API 35 cold launch and tab changes observed; no app fatal exception in sampled logcat. A transient Android system “not responding” dialog appeared during software-rendered AVD recovery; after choosing Wait, app recovered and launched. Needs a repeatable cold-start performance investigation before calling it resolved.
 - AI provider configuration and local model downloader were not yet visually walked end-to-end in this pass. Remote free quotas require provider accounts/keys; no shared secret is embedded. Local model download currently has a public no-account entry point for eligible devices.
 - API 36, physical Redmi/OEM, large-font accessibility, populated timetable/grades/AI screens, portrait/landscape pair remain to inspect.
+- A real AI screen screenshot was captured; provider network flow and successful inference still need end-to-end validation.
 
 ## Current visual direction
 
