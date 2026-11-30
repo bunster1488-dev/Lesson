@@ -5,5 +5,5 @@
 - Exact alarms are optional special access on Android 12+; without it, the battery-friendly inexact alarm may be deferred by Android. Notification permission and OEM background policies also apply.
 - Verification passed: timetable-boundary JVM test and 3 API 36 instrumented tests (button absent before gesture, triple swipe on wide screen, Live Update countdown/privacy).
 - Control quick-access button was removed from the active lesson view; “Сейчас контрольная” remains on the screen reached after the three downward swipes.
-- APK 8.9 is published at https://github.com/bunster1488-dev/Lesson/releases/tag/v8.9; 8.10 is built locally and awaits the next release upload.
+- APK 8.10 is published at https://github.com/bunster1488-dev/Lesson/releases/tag/v8.10; arm64 and x86_64 debug builds are attached.
 - Next requested blocks: one-off shortened days/weeks and substitutions, richer LessCards, tactile outlined/dragged buttons and flat grey dock, adaptive system colors, reorderable Home widgets, free/custom AI-provider options. Wear hardware acceptance remains open.
