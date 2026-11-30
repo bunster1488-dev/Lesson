@@ -19,11 +19,11 @@ internal fun Modifier.tripleDownSwipeGesture(
     val minDistance = 72.dp.toPx()
     val maxHorizontalDrift = 56.dp.toPx()
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         var last = down
         var multiTouch = false
         do {
-            val event = awaitPointerEvent(PointerEventPass.Main)
+            val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.changes.count { it.pressed } > 1) multiTouch = true
             last = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
         } while (event.changes.any { it.pressed })

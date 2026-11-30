@@ -23,6 +23,15 @@ class BackupSecurityTest {
     @Test fun emptyVersionedBackupIsValid() {
         assertTrue(LessonRepository.parseBackup(empty().toString()).subjects.isEmpty())
     }
+    @Test fun temporaryBellOverrideRequiresValidDurationsAndUniqueDates() {
+        val root = empty().put("version", 6).put("lessCardsDecks", JSONArray()).put("lessCardsCards", JSONArray())
+            .put("temporaryBellOverrides", JSONArray().put(JSONObject().put("date", 20787).put("lessonMinutes", 30).put("breakMinutes", 5)))
+        assertEquals(TemporaryBellOverrideEntity(20787, 30, 5), LessonRepository.parseBackup(root.toString()).temporaryBellOverrides.single())
+        root.put("temporaryBellOverrides", JSONArray()
+            .put(JSONObject().put("date", 20787).put("lessonMinutes", 30).put("breakMinutes", 5))
+            .put(JSONObject().put("date", 20787).put("lessonMinutes", 35).put("breakMinutes", 5)))
+        rejects(root.toString())
+    }
     @Test fun validUnicodeAndQuotedBracketsSurvive() {
         val title = "Învățământ [\"формула\"] \\ {text}"
         val root = empty().put("subjects", JSONArray().put(subject(name = title)))

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
 import androidx.room.Room
@@ -324,11 +325,20 @@ class EditorAndHomeworkTest {
         }
         compose.onNodeWithTag("lesson-quick-access-button").assertDoesNotExist()
         val focus = compose.onNodeWithTag("active-lesson-focus")
-        focus.performTouchInput { swipeDown() }
+        focus.performTouchInput {
+            val x = width * .12f
+            swipe(Offset(x, height * .08f), Offset(x, height * .38f), durationMillis = 240)
+        }
         assertFalse(opened)
-        focus.performTouchInput { swipeDown() }
+        focus.performTouchInput {
+            val x = width * .84f
+            swipe(Offset(x, height * .40f), Offset(x, height * .68f), durationMillis = 240)
+        }
         assertFalse(opened)
-        focus.performTouchInput { swipeDown() }
+        focus.performTouchInput {
+            val x = width * .48f
+            swipe(Offset(x, height * .66f), Offset(x, height * .96f), durationMillis = 240)
+        }
         compose.runOnIdle { assertTrue(opened) }
     }
 
@@ -381,6 +391,23 @@ class EditorAndHomeworkTest {
         compose.onNode(hasContentDescription("Time remaining", substring = true)).assertExists()
         compose.onNodeWithText("Today").assertDoesNotExist()
         compose.onNodeWithText("Planner").assertDoesNotExist()
+    }
+
+    @Test fun shortenedTimetableSettingsSaveTwoWeekOverrideWithoutEditingLessons() {
+        var saved: List<Int>? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    SettingsScreen(
+                        p = Preferences(), onChange = {}, onExport = {}, onImport = {}, canRecover = false, onRecover = {},
+                        onSetTemporaryBellOverrideRange = { _, days, lesson, pause -> saved = listOf(days, lesson, pause) }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("short-range-14-days").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Apply temporary bells").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf(14, 35, 5), saved) }
     }
 
     @Test fun lessonEditorCanReuseAPreviouslySavedPeriod() {

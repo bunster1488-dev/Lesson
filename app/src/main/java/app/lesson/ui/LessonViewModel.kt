@@ -23,6 +23,8 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     val lessons = safe(dao.observeLessons()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val closedLessonDays = safe(dao.observeClosedLessonDays()).map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val temporaryBellOverrides = safe(dao.observeTemporaryBellOverrides())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val homework = safe(dao.observeHomework()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val grades = safe(dao.observeGrades()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val notes = safe(dao.observeNotes()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -58,6 +60,18 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
 
     val undo=MutableStateFlow<UndoAction?>(null)
     fun preferences(p:Preferences) = viewModelScope.launch {try{prefs.save(p)}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
+    fun setTemporaryBellOverrideRange(startEpochDay: Long, dayCount: Int, lessonMinutes: Int, breakMinutes: Int) = viewModelScope.launch {
+        try {
+            require(dayCount in listOf(1, 7, 14))
+            val values = (0 until dayCount).map { offset -> TemporaryBellOverrideEntity(startEpochDay + offset, lessonMinutes, breakMinutes) }
+            dao.upsertTemporaryBellOverrides(values)
+            LessonWidget.refresh(getApplication())
+        } catch (e: Exception) { if (e is CancellationException) throw e; errors.emit(Unit) }
+    }
+    fun clearTemporaryBellOverride(epochDay: Long) = viewModelScope.launch {
+        try { dao.deleteTemporaryBellOverride(epochDay); LessonWidget.refresh(getApplication()) }
+        catch (e: Exception) { if (e is CancellationException) throw e; errors.emit(Unit) }
+    }
     fun remove(entity:Any)=viewModelScope.launch {
         try {
             var linkedBooks = emptyList<Long>()

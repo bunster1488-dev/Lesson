@@ -24,6 +24,8 @@ interface LessonDao {
     fun observeLessons(): Flow<List<LessonEntity>>
     @Query("SELECT epochDay FROM lesson_day_closures ORDER BY epochDay")
     fun observeClosedLessonDays(): Flow<List<Long>>
+    @Query("SELECT * FROM temporary_bell_overrides ORDER BY epochDay")
+    fun observeTemporaryBellOverrides(): Flow<List<TemporaryBellOverrideEntity>>
     @Query("SELECT * FROM homework ORDER BY completed, dueEpochDay, id")
     fun observeHomework(): Flow<List<HomeworkEntity>>
     @Query("SELECT * FROM grades ORDER BY dateEpochDay DESC, id DESC")
@@ -37,6 +39,13 @@ interface LessonDao {
     @Query("SELECT * FROM lessons ORDER BY id") suspend fun allLessons(): List<LessonEntity>
     @Query("SELECT * FROM lesson_day_closures ORDER BY epochDay")
     suspend fun allLessonDayClosures(): List<LessonDayClosureEntity>
+    @Query("SELECT * FROM temporary_bell_overrides ORDER BY epochDay")
+    suspend fun allTemporaryBellOverrides(): List<TemporaryBellOverrideEntity>
+    @Upsert suspend fun upsertTemporaryBellOverrides(values: List<TemporaryBellOverrideEntity>)
+    @Query("DELETE FROM temporary_bell_overrides WHERE epochDay = :epochDay")
+    suspend fun deleteTemporaryBellOverride(epochDay: Long)
+    @Query("DELETE FROM temporary_bell_overrides")
+    suspend fun clearTemporaryBellOverrides()
 
     @Query("SELECT EXISTS(SELECT 1 FROM lesson_day_closures WHERE epochDay = :epochDay)")
     suspend fun isLessonDayClosed(epochDay: Long): Boolean
@@ -161,12 +170,12 @@ interface LessonDao {
 @Database(entities = [SubjectEntity::class, LessonEntity::class, HomeworkEntity::class,
     GradeEntity::class, NoteEntity::class, BookEntity::class, LessonDayClosureEntity::class,
     LessCardsDeckEntity::class, LessCardsCardEntity::class, BookTextIndexEntity::class, BookTextPageEntity::class,
-    LessonAiSessionEntity::class],
-    version = 7, exportSchema = true,
+    LessonAiSessionEntity::class, TemporaryBellOverrideEntity::class],
+    version = 8, exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)
+        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)
     ])
 abstract class LessonDatabase : RoomDatabase() {
     abstract fun dao(): LessonDao

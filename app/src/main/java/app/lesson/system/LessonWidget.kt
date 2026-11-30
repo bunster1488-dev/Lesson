@@ -45,7 +45,8 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             val today = now.toLocalDate()
             val minute = now.hour * 60 + now.minute
             val dayClosed = dao.isLessonDayClosed(today.toEpochDay())
-            val todayLessons = LessonTimetable.lessonsOn(dao.allLessons(), today, dayClosed)
+            val temporaryOverride = dao.allTemporaryBellOverrides().firstOrNull { it.epochDay == today.toEpochDay() }
+            val todayLessons = LessonTimetable.lessonsOn(dao.allLessons(), today, dayClosed, temporaryOverride)
             val next = LessonTimetable.currentOrNext(todayLessons, minute)
             val count=dao.dueHomeworkCount(today.toEpochDay()+1)
             val prefs=PreferencesStore(applicationContext).flow.first()

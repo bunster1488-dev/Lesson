@@ -26,8 +26,14 @@ object LessonBackgroundSchedule {
     private const val ACTION = "app.lesson.action.REFRESH_LIVE_UPDATE"
     private const val REQUEST = 4110
 
-    fun scheduleNext(context: Context, lessons: List<LessonEntity>, closedDays: Set<Long>, now: LocalDateTime = LocalDateTime.now()): Long? {
-        val boundary = nextBoundaryMillis(lessons, closedDays, now)
+    fun scheduleNext(
+        context: Context,
+        lessons: List<LessonEntity>,
+        closedDays: Set<Long>,
+        temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap(),
+        now: LocalDateTime = LocalDateTime.now()
+    ): Long? {
+        val boundary = nextBoundaryMillis(lessons, closedDays, now, temporaryOverrides)
         val alarms = context.getSystemService(AlarmManager::class.java)
         val pending = pendingIntent(context)
         alarms.cancel(pending)
@@ -45,9 +51,10 @@ object LessonBackgroundSchedule {
     internal fun nextBoundaryMillis(
         lessons: List<LessonEntity>,
         closedDays: Set<Long>,
-        now: LocalDateTime
+        now: LocalDateTime,
+        temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap()
     ): Long? {
-        return LessonTimetable.nextBoundary(lessons, closedDays, now)?.let {
+        return LessonTimetable.nextBoundary(lessons, closedDays, now, temporaryOverrides)?.let {
             it.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
     }
@@ -64,10 +71,11 @@ object LessonBackgroundSchedule {
         val dao = LessonDatabase.get(app).dao()
         val lessons = dao.allLessons()
         val closedDays = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }
+        val temporaryOverrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
         val subjects = dao.allSubjects()
         val now = LocalDateTime.now()
         val today = now.toLocalDate()
-        val day = LessonTimetable.lessonsOn(lessons, today, today.toEpochDay() in closedDays)
+        val day = LessonTimetable.lessonsOn(lessons, today, today.toEpochDay() in closedDays, temporaryOverrides[today.toEpochDay()])
         val state = LessonTimetable.contextState(day, now.hour * 60 + now.minute)
         val settings = PreferencesStore(app).flow.first()
         val words = Words(if (settings.language == "system") Locale.getDefault().language else settings.language)
@@ -105,7 +113,7 @@ object LessonBackgroundSchedule {
             }
             LessonContextState.Empty, LessonContextState.Finished -> LessonLiveUpdate.end(app)
         }
-        scheduleNext(app, lessons, closedDays, now)
+        scheduleNext(app, lessons, closedDays, temporaryOverrides, now)
     }
 
     private fun time(minute: Int) = "%02d:%02d".format(Locale.ROOT, minute / 60, minute % 60)

@@ -33,17 +33,14 @@ object LessonSilence {
         if (enabled && activeLesson && hasAccess) apply(context) else restore(context)
     }
 
-    internal fun nextBoundaryDelayMillis(lessons: List<app.lesson.data.LessonEntity>, closed: Set<Long>, now: LocalDateTime): Long? {
-        val candidates = (0..7).flatMap { offset ->
-            val day = now.toLocalDate().plusDays(offset.toLong())
-            if (day.toEpochDay() in closed) emptyList()
-            else LessonTimetable.lessonsOn(lessons, day).flatMap { lesson ->
-                listOf(lesson.startMinute, lesson.startMinute + lesson.durationMinutes).map { minute ->
-                    day.atStartOfDay().plusMinutes(minute.toLong())
-                }
-            }
-        }.filter { it.isAfter(now) }
-        return candidates.minOrNull()?.let { Duration.between(now, it).toMillis().coerceAtLeast(1_000L) }
+    internal fun nextBoundaryDelayMillis(
+        lessons: List<app.lesson.data.LessonEntity>,
+        closed: Set<Long>,
+        now: LocalDateTime,
+        temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap()
+    ): Long? {
+        val next = LessonTimetable.nextBoundary(lessons, closed, now, temporaryOverrides)
+        return next?.let { Duration.between(now, it).toMillis().coerceAtLeast(1_000L) }
     }
 
     private fun enqueue(context: Context, delayMillis: Long) {
@@ -98,8 +95,8 @@ object LessonSilence {
         state.edit().putBoolean(ACTIVE, false).remove(OLD_RING).remove(OLD_NOTIFICATION).remove(OLD_FILTER).remove(CHANGED_FILTER).commit()
     }
 
-    internal fun enqueueNext(context: Context, lessons: List<app.lesson.data.LessonEntity>, closed: Set<Long>, now: LocalDateTime) {
-        nextBoundaryDelayMillis(lessons, closed, now)?.let { enqueue(context, it) }
+    internal fun enqueueNext(context: Context, lessons: List<app.lesson.data.LessonEntity>, closed: Set<Long>, now: LocalDateTime, temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap()) {
+        nextBoundaryDelayMillis(lessons, closed, now, temporaryOverrides)?.let { enqueue(context, it) }
     }
 }
 
@@ -109,13 +106,14 @@ class LessonSilenceWorker(context: Context, params: WorkerParameters) : Coroutin
         val dao = LessonDatabase.get(applicationContext).dao()
         val lessons = dao.allLessons()
         val closed = dao.allLessonDayClosures().map { it.epochDay }.toSet()
+        val temporaryOverrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
         val now = LocalDateTime.now()
-        val dayLessons = LessonTimetable.lessonsOn(lessons, now.toLocalDate(), now.toLocalDate().toEpochDay() in closed)
+        val dayLessons = LessonTimetable.lessonsOn(lessons, now.toLocalDate(), now.toLocalDate().toEpochDay() in closed, temporaryOverrides[now.toLocalDate().toEpochDay()])
         val active = LessonTimetable.contextState(dayLessons, now.hour * 60 + now.minute) is LessonContextState.Active
         val access = applicationContext.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
         if (enabled && active && access) LessonSilence.apply(applicationContext)
         else LessonSilence.restore(applicationContext)
-        LessonSilence.enqueueNext(applicationContext, lessons, closed, now)
+        LessonSilence.enqueueNext(applicationContext, lessons, closed, now, temporaryOverrides)
         Result.success()
     } catch (_: Exception) {
         Result.retry()

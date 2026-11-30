@@ -1,6 +1,8 @@
 package app.lesson.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -11,10 +13,33 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.lesson.data.TemporaryBellOverrideEntity
+import java.time.LocalDate
 
-@Composable fun SettingsScreen(p:Preferences,onChange:(Preferences)->Unit,onExport:()->Unit,onImport:()->Unit,canRecover:Boolean,onRecover:()->Unit,dndAccessGranted:Boolean=false,onRequestDndAccess:()->Unit={},onRequestPreciseSchedule:()->Unit={}) {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun SettingsScreen(
+    p: Preferences,
+    onChange: (Preferences) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    canRecover: Boolean,
+    onRecover: () -> Unit,
+    dndAccessGranted: Boolean = false,
+    onRequestDndAccess: () -> Unit = {},
+    onRequestPreciseSchedule: () -> Unit = {},
+    temporaryBellOverrides: List<TemporaryBellOverrideEntity> = emptyList(),
+    onSetTemporaryBellOverrideRange: (Long, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    onDeleteTemporaryBellOverride: (Long) -> Unit = {}
+) {
     val w=LocalWords.current
+    var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var shortRangeDays by rememberSaveable { mutableIntStateOf(1) }
+    var shortLessonMinutes by rememberSaveable { mutableStateOf("35") }
+    var shortBreakMinutes by rememberSaveable { mutableStateOf("5") }
+    var chooseShortStart by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
         SectionTitle(w.t("Appearance","Оформление","Aspect"))
         Text(w.t("Theme","Тема","Temă"),color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -62,6 +87,49 @@ import androidx.compose.ui.unit.dp
             OutlinedButton(onClick=onRequestPreciseSchedule, modifier=Modifier.fillMaxWidth()) {
                 Text(w.t("Allow precise schedule updates", "Разрешить точные обновления расписания", "Permite actualizări precise ale orarului"))
             }
+        }
+        SectionTitle(w.t("One-off shortened timetable", "Разовое сокращённое расписание", "Orar scurtat temporar"))
+        Text(w.t("Choose one day, one week or two weeks. Existing lesson entries are kept; the bell times are recalculated for these dates only.", "Выберите один день, неделю или две. Существующие уроки сохранятся, а время звонков пересчитается только на выбранные даты.", "Alege o zi, o săptămână sau două. Lecțiile existente rămân; orele se recalculează doar pentru datele selectate."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={chooseShortStart=true}, modifier=Modifier.fillMaxWidth()) {
+            Text(w.t("Starts: ", "Начало: ", "Începe: ") + LocalDate.ofEpochDay(shortStartDay))
+        }
+        if (chooseShortStart) {
+            val picker = rememberDatePickerState(initialSelectedDateMillis = shortStartDay * 86_400_000L)
+            DatePickerDialog(
+                onDismissRequest = { chooseShortStart = false },
+                confirmButton = { TextButton(onClick={picker.selectedDateMillis?.let{shortStartDay=Math.floorDiv(it,86_400_000L)};chooseShortStart=false}) { Text(w.save) } },
+                dismissButton = { TextButton(onClick={chooseShortStart=false}) { Text(w.cancel) } }
+            ) { DatePicker(picker) }
+        }
+        Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            listOf(1 to w.t("1 day","1 день","1 zi"),7 to w.t("1 week","1 неделя","1 săptămână"),14 to w.t("2 weeks","2 недели","2 săptămâni")).forEach { (count,label) ->
+                Row(
+                    Modifier.fillMaxWidth().testTag("short-range-$count-days")
+                        .selectable(selected=shortRangeDays==count,onClick={shortRangeDays=count},role=Role.RadioButton)
+                        .padding(vertical=3.dp),
+                    verticalAlignment=androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    RadioButton(selected=shortRangeDays==count,onClick=null)
+                    Text(label,modifier=Modifier.padding(start=8.dp))
+                }
+            }
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(value=shortLessonMinutes,onValueChange={shortLessonMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Lesson min","Урок, мин","Lecție, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            OutlinedTextField(value=shortBreakMinutes,onValueChange={shortBreakMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Break min","Перемена, мин","Pauză, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        }
+        val lessonValue = shortLessonMinutes.toIntOrNull()
+        val breakValue = shortBreakMinutes.toIntOrNull()
+        Button(onClick={if(lessonValue!=null&&breakValue!=null)onSetTemporaryBellOverrideRange(shortStartDay,shortRangeDays,lessonValue,breakValue)},enabled=lessonValue!=null&&lessonValue in 1..180&&breakValue!=null&&breakValue in 0..120,modifier=Modifier.fillMaxWidth()) {
+            Text(w.t("Apply temporary bells", "Применить сокращённые звонки", "Aplică orarul scurtat"))
+        }
+        temporaryBellOverrides.sortedBy { it.epochDay }.forEach { override ->
+            ListItem(
+                headlineContent={Text(LocalDate.ofEpochDay(override.epochDay).toString())},
+                supportingContent={Text(w.t("${override.lessonMinutes} min lessons · ${override.breakMinutes} min breaks", "Уроки ${override.lessonMinutes} мин · перемены ${override.breakMinutes} мин", "Lecții ${override.lessonMinutes} min · pauze ${override.breakMinutes} min"))},
+                trailingContent={IconButton(onClick={onDeleteTemporaryBellOverride(override.epochDay)}){Icon(Icons.Outlined.Delete,w.t("Remove","Удалить","Șterge"))}},
+                colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+            )
         }
         SectionTitle(w.t("Language","Язык","Limbă"))
         listOf("system" to w.t("Follow system","Как в системе","Limba sistemului"),"ru" to "Русский","ro" to "Română","en" to "English").forEach{(key,title)->

@@ -58,6 +58,18 @@ data class LessonDayClosureEntity(@PrimaryKey val epochDay: Long) {
     }
 }
 
+@Entity(tableName = "temporary_bell_overrides")
+data class TemporaryBellOverrideEntity(
+    @PrimaryKey val epochDay: Long,
+    val lessonMinutes: Int,
+    val breakMinutes: Int
+) {
+    init {
+        require(epochDay in -719162L..2932896L)
+        require(lessonMinutes in 1..180 && breakMinutes in 0..120)
+    }
+}
+
 @Entity(tableName = "homework", foreignKeys = [ForeignKey(entity = SubjectEntity::class,
     parentColumns = ["id"], childColumns = ["subjectId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index("subjectId")])

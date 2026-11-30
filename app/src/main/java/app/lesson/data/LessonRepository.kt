@@ -68,10 +68,12 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
     private suspend fun encodeSnapshot(): String {
         val lessons = dao.allLessons()
         val dayClosures = dao.allLessonDayClosures()
+        val temporaryOverrides = dao.allTemporaryBellOverrides()
         val decks = cardsDao.allDecks()
         val cards = cardsDao.allCards()
         val books = dao.allBooks()
         val version = when {
+            temporaryOverrides.isNotEmpty() -> BACKUP_VERSION
             books.any { it.subjectId != null } -> BACKUP_VERSION
             decks.isNotEmpty() -> 4
             dayClosures.isNotEmpty() -> 3
@@ -100,6 +102,9 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
             })
         if (dayClosures.isNotEmpty()) {
             snapshot.put("lessonDayClosures", array(dayClosures) { JSONObject().put("date", it.epochDay) })
+        }
+        if (temporaryOverrides.isNotEmpty()) {
+            snapshot.put("temporaryBellOverrides", array(temporaryOverrides) { JSONObject().put("date", it.epochDay).put("lessonMinutes", it.lessonMinutes).put("breakMinutes", it.breakMinutes) })
         }
         if (version >= 4) {
             snapshot.put("lessCardsDecks", array(decks) { deck ->
@@ -147,12 +152,14 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
             cardsDao.clearCards()
             cardsDao.clearDecks()
             dao.clearLessonDayClosures()
+            dao.clearTemporaryBellOverrides()
             dao.clearBooks()
             dao.clearLessons();dao.clearHomework();dao.clearGrades();dao.clearSubjects();dao.clearNotes()
             parsed.subjects.forEach{dao.upsertSubject(it)};parsed.lessons.forEach{dao.upsertLesson(it)}
             parsed.homework.forEach{dao.upsertHomework(it)};parsed.grades.forEach{dao.upsertGrade(it)}
             parsed.notes.forEach{dao.upsertNote(it)};parsed.books.forEach{dao.upsertBook(it)}
             parsed.lessonDayClosures.forEach { dao.closeLessonDay(it) }
+            dao.upsertTemporaryBellOverrides(parsed.temporaryBellOverrides)
             parsed.lessCardsDecks.forEach { cardsDao.upsertDeck(it) }
             parsed.lessCardsCards.forEach { cardsDao.upsertCard(it) }
         }
@@ -175,7 +182,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
         const val MAX_INDEXED_PAGES = 1_000
         const val MAX_BOOK_INDEX_CHARACTERS = 1_200_000
         private const val MAX_INDEX_QUERY_CHARACTERS = 256
-        private const val BACKUP_VERSION = 5
+        private const val BACKUP_VERSION = 6
 
         private fun normalizeSearchText(value: String): String =
             Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFC)
@@ -254,6 +261,10 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
                 rows("lessonDayClosures") { LessonDayClosureEntity(it.exactLong("date")) }
             } else emptyList()
             require(lessonDayClosures.distinctBy { it.epochDay }.size == lessonDayClosures.size) { "Duplicate lesson day closures" }
+            val temporaryBellOverrides = if (version >= 6 && root.has("temporaryBellOverrides")) rows("temporaryBellOverrides") {
+                TemporaryBellOverrideEntity(it.exactLong("date"), it.exactInt("lessonMinutes"), it.exactInt("breakMinutes"))
+            } else emptyList()
+            require(temporaryBellOverrides.distinctBy { it.epochDay }.size == temporaryBellOverrides.size) { "Duplicate temporary bell overrides" }
             fun unique(ids:List<Long>){require(ids.all{it in 1..MAX_ID}&&ids.size==ids.toSet().size){"Invalid or duplicate IDs"}}
             unique(subjects.map{it.id});unique(lessons.map{it.id});unique(homework.map{it.id});unique(grades.map{it.id});unique(notes.map{it.id});unique(books.map{it.id})
             val decks = if (version >= 4) rows("lessCardsDecks") { row ->
@@ -276,7 +287,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
                 grades.map { it.subjectId } + books.mapNotNull { it.subjectId }).all { it in ids }) {
                 "Broken subject references"
             }
-            return BackupData(subjects, lessons, homework, grades, notes, books, lessonDayClosures, decks, cards)
+            return BackupData(subjects, lessons, homework, grades, notes, books, lessonDayClosures, decks, cards, temporaryBellOverrides)
         }
     }
 }
@@ -289,7 +300,8 @@ data class BackupData(
     val books: List<BookEntity>,
     val lessonDayClosures: List<LessonDayClosureEntity> = emptyList(),
     val lessCardsDecks: List<LessCardsDeckEntity> = emptyList(),
-    val lessCardsCards: List<LessCardsCardEntity> = emptyList()
+    val lessCardsCards: List<LessCardsCardEntity> = emptyList(),
+    val temporaryBellOverrides: List<TemporaryBellOverrideEntity> = emptyList()
 )
 
 object LessonMath {

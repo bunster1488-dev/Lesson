@@ -73,6 +73,16 @@ class BackupRecoveryTest {
         assertEquals(olderState, state())
     }
 
+    @Test fun temporaryBellOverridesSurviveBackupRestore() = runBlocking {
+        populate()
+        val values = listOf(TemporaryBellOverrideEntity(20_787, 30, 5), TemporaryBellOverrideEntity(20_788, 30, 5))
+        dao.upsertTemporaryBellOverrides(values)
+        val snapshot = repository.exportJson()
+        dao.clearTemporaryBellOverrides()
+        repository.importJson(snapshot)
+        assertEquals(values, dao.allTemporaryBellOverrides())
+    }
+
     @Test fun closedDaysUseV3AndSurviveImportAndRecoveryWhileOlderBackupsStayCompatible() = runBlocking {
         populate()
         val v1 = repository.exportJson()

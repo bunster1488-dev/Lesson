@@ -101,18 +101,19 @@ import java.util.Locale
     val snackbar=remember { SnackbarHostState() }; val haptic=LocalHapticFeedback.current
     val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
     val closedLessonDays by vm.closedLessonDays.collectAsStateWithLifecycle()
-    LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays) { LessonSilence.reconcile(context) }
+    val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
+    LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
     val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
     val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
-    LaunchedEffect(lessons, closedLessonDays, clock.value.toLocalDate()) {
-        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet())
+    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, clock.value.toLocalDate()) {
+        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet(), temporaryBellOverrides.associateBy { it.epochDay })
     }
-    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects) {
+    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects, temporaryBellOverrides) {
         val date = clock.value.toLocalDate()
-        val schedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays)
+        val schedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() })
         val state = LessonTimetable.contextState(schedule, clock.value.hour * 60 + clock.value.minute)
         if (state is LessonContextState.Active) {
             val next = state.nextLesson
@@ -157,7 +158,7 @@ import java.util.Locale
     }
     LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, clock.value.hour, clock.value.minute) {
         val day = clock.value.toLocalDate()
-        val scheduled = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays)
+        val scheduled = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == day.toEpochDay() })
         val inClass = LessonTimetable.contextState(scheduled, clock.value.hour * 60 + clock.value.minute) is LessonContextState.Active
         LessonSilence.syncNow(context, inClass, prefs.silenceDuringLessons, dndAccess)
     }
@@ -361,11 +362,12 @@ $recognized"""
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                })
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride)
             } else {
                 destinationStates.SaveableStateProvider(if(tab<=1) "planner" else tab.toString()) { when(tab) {
                     0, 1 -> PlannerScreen(
                         subjects, lessons, homework, selectedDate,
+                        temporaryBellOverrides = temporaryBellOverrides.associateBy { it.epochDay },
                         onDate = { plannerDate = it; if (tab == 0) tab = 1 },
                         todayMode = tab == 0,
                         onAdd = { add(it) }, onEdit = { form = it }, onDelete = { remove(it) },

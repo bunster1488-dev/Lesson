@@ -32,23 +32,41 @@ object LessonTimetable {
         return if (weeks % 2 == 0L) LessonRecurrence.WEEK_A else LessonRecurrence.WEEK_B
     }
 
-    fun lessonsOn(lessons: List<LessonEntity>, date: LocalDate, dayClosed: Boolean = false): List<LessonEntity> {
+    fun lessonsOn(
+        lessons: List<LessonEntity>,
+        date: LocalDate,
+        dayClosed: Boolean = false,
+        temporaryOverride: TemporaryBellOverrideEntity? = null
+    ): List<LessonEntity> {
         if (dayClosed) return emptyList()
         val week = alternatingWeek(date)
-        return lessons.filter {
+        val daily = lessons.filter {
             it.dayOfWeek == date.dayOfWeek.value &&
                 (it.recurrence == LessonRecurrence.WEEKLY || it.recurrence == week)
         }.sortedBy { it.startMinute }
+        if (temporaryOverride == null || daily.isEmpty()) return daily
+        val firstStart = daily.first().startMinute
+        val stride = temporaryOverride.lessonMinutes + temporaryOverride.breakMinutes
+        return daily.mapIndexedNotNull { index, lesson ->
+            val start = firstStart + index * stride
+            if (start + temporaryOverride.lessonMinutes > 1440) null
+            else lesson.copy(startMinute = start, durationMinutes = temporaryOverride.lessonMinutes)
+        }
     }
 
     fun currentOrNext(dayLessons: List<LessonEntity>, minute: Int): LessonEntity? =
         dayLessons.firstOrNull { it.startMinute + it.durationMinutes > minute }
 
     /** Next school-day start/end boundary used to arm a single low-power background alarm. */
-    fun nextBoundary(lessons: List<LessonEntity>, closedDays: Set<Long>, now: LocalDateTime): LocalDateTime? =
+    fun nextBoundary(
+        lessons: List<LessonEntity>,
+        closedDays: Set<Long>,
+        now: LocalDateTime,
+        temporaryOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap()
+    ): LocalDateTime? =
         (0L..14L).asSequence().flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
-            lessonsOn(lessons, date, date.toEpochDay() in closedDays).asSequence().flatMap { lesson ->
+            lessonsOn(lessons, date, date.toEpochDay() in closedDays, temporaryOverrides[date.toEpochDay()]).asSequence().flatMap { lesson ->
                 sequenceOf(
                     date.atStartOfDay().plusMinutes(lesson.startMinute.toLong()),
                     date.atStartOfDay().plusMinutes((lesson.startMinute + lesson.durationMinutes).toLong())

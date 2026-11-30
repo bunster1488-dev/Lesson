@@ -89,7 +89,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onPrepareExam: (HomeworkEntity) -> Unit = {},
     onContinueExamBreak: (HomeworkEntity, LessonEntity) -> Unit = { task, _ -> onPrepareExam(task) },
     showHomeTimetable: Boolean = true,
-    showHomeAssignments: Boolean = true
+    showHomeAssignments: Boolean = true,
+    temporaryBellOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap()
 ) {
     val w = LocalWords.current
     val now by clock
@@ -109,7 +110,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
     val epochDay = date.toEpochDay()
     val dayClosed = epochDay in closedLessonDays
-    val dayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed).filter { lesson ->
+    val dayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed, temporaryBellOverrides[date.toEpochDay()]).filter { lesson ->
         subjectMap[lesson.subjectId]?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
