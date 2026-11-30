@@ -3,7 +3,8 @@
 - APK 8.19 built and installed on API 35; main activity launched without a fatal exception.
 - Visual fix: Planner first-subject action no longer overflows at 130% system font; screenshot rechecked, font scale restored to 100%.
 - Tests: `ProgressEmptyStateTest` 1/1 passed; debug and Android test APK assembly succeeded using JDK 17.
-- UI audit sampled: Today, Planner, Progress, menu, Settings, LessCards, AI, Calculator, Library, diary scan, substitutions, subject editor, widget editor. Remaining: populated data, 200% font, API 36, Redmi/OEM, live AI inference.
+- Public GitHub release verified: [v8.19](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.19); the API reports both APK assets and exact SHA-256 matches.
+- UI audit sampled: Today, Planner, Progress, menu, Settings, LessCards, AI, Calculator, Library, diary scan, substitutions, subject editor, widget editor. Remaining: populated data, API 36, Redmi/OEM, live AI inference. Planner was sampled at 200% font scale and remains scrollable.
 - Typography and theme retained: Unbounded + Google Sans Flex, AMOLED black + charcoal, no liquid glass.
-- APK SHA-256: arm64 `ddbd50359c9bf1bb4fc5cf91f6829a8651f459c7be1a42ab95b8a6688cbe9c93`; x86_64 `0d8a199a34ddbb27a146bf25c54949615e5119df662d26b02e9d56c7bbdd2a32`. GitHub upload status is pending verification.
+- APK SHA-256: arm64 `ddbd50359c9bf1bb4fc5cf91f6829a8651f459c7be1a42ab95b8a6688cbe9c93`; x86_64 `0d8a199a34ddbb27a146bf25c54949615e5119df662d26b02e9d56c7bbdd2a32`. Both APKs are publicly downloadable from GitHub Release v8.19.
 - Host: about 2.2 GB free on `/`; avoid parallel full builds. Product remains in progress; this is a preview checkpoint, not final app acceptance.
