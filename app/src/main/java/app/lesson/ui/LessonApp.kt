@@ -59,6 +59,8 @@ import app.lesson.lesscards.LessCardsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -99,6 +101,19 @@ import java.util.Locale
     }
     val destinationStates=rememberSaveableStateHolder()
     val snackbar=remember { SnackbarHostState() }; val haptic=LocalHapticFeedback.current
+    LaunchedEffect(Unit) {
+        delay(1200)
+        val missing = mutableListOf<String>().apply {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) add(w.t("notifications", "уведомления", "notificări"))
+            if (android.os.Build.VERSION.SDK_INT >= 36 && !runCatching { context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications() }.getOrDefault(false)) add(w.t("Live Updates", "Live Updates", "Live Updates"))
+            if (android.os.Build.VERSION.SDK_INT >= 31 && !runCatching { context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms() }.getOrDefault(false)) add(w.t("precise background schedule", "точные фоновые сигналы", "alarme exacte în fundal"))
+            if (prefs.silenceDuringLessons && !runCatching { context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted }.getOrDefault(false)) add(w.t("quiet mode access", "доступ к тихому режиму", "acces Nu deranja"))
+            if (!runCatching { context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)) add(w.t("battery optimization may defer background alarms", "режим экономии батареи может задерживать сигналы", "optimizarea bateriei poate întârzia alarmele"))
+        }
+        val hasSchedule = runCatching { withContext(Dispatchers.IO) { vm.dao.observeLessons().first().isNotEmpty() } }.getOrDefault(false)
+        if (!hasSchedule) missing.add(w.t("a saved timetable", "сохранённое расписание", "un orar salvat"))
+        if (missing.isNotEmpty()) snackbar.showSnackbar(w.t("Setup check: allow ", "Проверка запуска: разрешите ", "Verificare: permite ") + missing.joinToString() + w.t(" in Settings for full background updates.", " в настройках для полных фоновых обновлений.", " în setări pentru actualizări complete în fundal."), duration = SnackbarDuration.Long)
+    }
     val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
     val closedLessonDays by vm.closedLessonDays.collectAsStateWithLifecycle()
     val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
@@ -362,7 +377,7 @@ $recognized"""
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride)
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty())
             } else {
                 destinationStates.SaveableStateProvider(if(tab<=1) "planner" else tab.toString()) { when(tab) {
                     0, 1 -> PlannerScreen(
@@ -398,7 +413,8 @@ $recognized"""
                             quickLessonPage = 1
                         },
                         showHomeTimetable = prefs.homeTimetable,
-                        showHomeAssignments = prefs.homeAssignments
+                        showHomeAssignments = prefs.homeAssignments,
+                        homeAssignmentsFirst = prefs.homeAssignmentsFirst
                     )
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
                     3 -> LibraryScreen(

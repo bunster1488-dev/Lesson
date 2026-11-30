@@ -8,6 +8,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +91,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onContinueExamBreak: (HomeworkEntity, LessonEntity) -> Unit = { task, _ -> onPrepareExam(task) },
     showHomeTimetable: Boolean = true,
     showHomeAssignments: Boolean = true,
+    homeAssignmentsFirst: Boolean = false,
     temporaryBellOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap()
 ) {
     val w = LocalWords.current
@@ -143,6 +145,39 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             onQuickAccess = { onQuickAccess(lessonState.lesson) }
         )
         return
+    }
+
+    val assignmentContent: LazyListScope.() -> Unit = {
+        if (!todayMode || showHomeAssignments) {
+        if(subjects.isNotEmpty()) item {
+            SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
+            }
+            if(tasks.isEmpty())Text(w.t("Nothing here. Enjoy a clear head.","Здесь пока пусто. Всё под контролем.","Nimic aici. Bucură-te de liniște."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
+        }
+        items(tasks,key={"homework-${it.id}"}) { task->
+            Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
+                Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
+                    if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
+                        if(task.importance>1) AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(if(task.importance==3)w.t("Urgent","Срочно","Urgent") else w.t("Important","Важно","Important"))})
+                    }
+                    Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
+                    val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
+                    Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
+                        TextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
+                            Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
+                        }
+                    }
+                }
+                ItemMenu({onEdit(EditRequest("homework",task))},{onDelete(task)})
+            }
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        }
+        }
     }
     LazyColumn(Modifier.fillMaxSize(),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
         item {
@@ -218,9 +253,12 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     onClick = { onContinueExamBreak(breakTask, breakLesson) }
                 )
             }
+        }
+        if (todayMode && homeAssignmentsFirst) assignmentContent()
+        if (!todayMode || !homeAssignmentsFirst) item {
             if (!todayMode || showHomeTimetable) {
-            if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
-            if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+                if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
+                if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
             }
         }
         if (!todayMode || showHomeTimetable) {
@@ -248,36 +286,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
             }
-        if (!todayMode || showHomeAssignments) {
-        if(subjects.isNotEmpty()) item {
-            SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
-                listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
-            }
-            if(tasks.isEmpty())Text(w.t("Nothing here. Enjoy a clear head.","Здесь пока пусто. Всё под контролем.","Nimic aici. Bucură-te de liniște."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
-        }
-        items(tasks,key={"homework-${it.id}"}) { task->
-            Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
-                Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
-                    if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
-                        if(task.importance>1) AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(if(task.importance==3)w.t("Urgent","Срочно","Urgent") else w.t("Important","Важно","Important"))})
-                    }
-                    Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
-                    val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
-                    Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
-                        TextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
-                            Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
-                        }
-                    }
-                }
-                ItemMenu({onEdit(EditRequest("homework",task))},{onDelete(task)})
-            }
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-        }
-        }
+        if (!todayMode || !homeAssignmentsFirst) assignmentContent()
         if(!todayMode && subjects.isNotEmpty())item {
             SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})
             subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(Color(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}

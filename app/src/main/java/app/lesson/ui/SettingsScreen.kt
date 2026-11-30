@@ -32,7 +32,8 @@ import java.time.LocalDate
     onRequestPreciseSchedule: () -> Unit = {},
     temporaryBellOverrides: List<TemporaryBellOverrideEntity> = emptyList(),
     onSetTemporaryBellOverrideRange: (Long, Int, Int, Int) -> Unit = { _, _, _, _ -> },
-    onDeleteTemporaryBellOverride: (Long) -> Unit = {}
+    onDeleteTemporaryBellOverride: (Long) -> Unit = {},
+    hasTimetableData: Boolean = true
 ) {
     val w=LocalWords.current
     var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -79,6 +80,12 @@ import java.time.LocalDate
         ListItem(
             headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
             trailingContent={Switch(p.homeAssignments,{onChange(p.copy(homeAssignments=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
+        ListItem(
+            headlineContent={Text(w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului"))},
+            supportingContent={Text(w.t("Choose the order of the two Home screen sections.","Измените порядок двух блоков на главном экране.","Alege ordinea celor două secțiuni de pe ecranul principal."))},
+            trailingContent={Switch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         SectionTitle(w.t("Background Live Updates", "Фоновые Live Updates", "Live Updates în fundal"))
@@ -140,7 +147,7 @@ import java.time.LocalDate
         Spacer(Modifier.height(12.dp));OutlinedButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text(w.t("Export backup","Сохранить резервную копию","Exportă copia de siguranță"))}
         OutlinedButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text(w.t("Restore backup","Восстановить копию","Restabilește copia"))}
         OutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo last restore","Отменить восстановление","Anulează ultima restaurare"))}
-        app.lesson.system.SystemSettings()
+        app.lesson.system.SystemSettings(hasTimetableData)
         SectionTitle("Lesson")
         Text(w.t("Development build · 0.1.0\nOne app. All features free. Offline first.","Сборка для разработки · 0.1.0\nОдно приложение. Всё бесплатно. Работает офлайн.","Versiune de dezvoltare · 0.1.0\nO singură aplicație. Totul gratuit. Funcționează offline."),color=MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -15,13 +15,15 @@ import org.robolectric.annotation.Config
 class PreferencesStoreTest {
     @Test fun homeSectionVisibilityDefaultsOnAndPersistsChanges() = runBlocking {
         val store = PreferencesStore(RuntimeEnvironment.getApplication())
-        store.save(Preferences(homeTimetable = false, homeAssignments = true))
+        store.save(Preferences(homeTimetable = false, homeAssignments = true, homeAssignmentsFirst = true))
         val restored = store.flow.first()
         assertFalse(restored.homeTimetable)
         assertTrue(restored.homeAssignments)
+        assertTrue(restored.homeAssignmentsFirst)
         store.save(restored.copy(homeAssignments = false))
         val restoredAgain = store.flow.first()
         assertFalse(restoredAgain.homeTimetable)
         assertFalse(restoredAgain.homeAssignments)
+        assertTrue(restoredAgain.homeAssignmentsFirst)
     }
 }

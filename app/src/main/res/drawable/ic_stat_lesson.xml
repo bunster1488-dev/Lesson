@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Transparent canvas and foreground-only geometry are required for Android status icons. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,3h3v14h11v3H5zM11,3h8v3h-8zM11,9h6v3h-6z" />
+</vector>

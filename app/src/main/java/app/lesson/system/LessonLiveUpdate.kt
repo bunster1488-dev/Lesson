@@ -42,14 +42,14 @@ object LessonLiveUpdate {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val publicVersion = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_lesson)
+            .setSmallIcon(R.drawable.ic_stat_lesson)
             .setContentTitle("Lesson in progress")
             .setContentText("Class is in progress")
             .setCategory(Notification.CATEGORY_PROGRESS)
             .build()
         val extras = Bundle().apply { putBoolean("android.requestPromotedOngoing", true) }
         val notification = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_lesson)
+            .setSmallIcon(R.drawable.ic_stat_lesson)
             .setContentTitle(subject)
             .setContentText("$countdown · $remainingLabel")
             .setSubText(details.take(42))

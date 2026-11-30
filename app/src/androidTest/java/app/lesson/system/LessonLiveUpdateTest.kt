@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.lesson.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -35,6 +36,7 @@ class LessonLiveUpdateTest {
         }
         assertNotNull("Ongoing lesson Live Update should be posted", notification)
         assertTrue(notification!!.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+        assertEquals(R.drawable.ic_stat_lesson, notification.smallIcon?.resId)
         assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
         assertEquals("Lesson in progress", notification.publicVersion?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE))
         assertEquals("Mathematics", notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))

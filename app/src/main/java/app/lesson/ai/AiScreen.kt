@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.ui.LocalWords
@@ -57,6 +58,10 @@ import kotlinx.coroutines.withContext
     var autoPrompt by rememberSaveable { mutableStateOf("") }
     var autoAnalysisPending by rememberSaveable { mutableStateOf(false) }
     var autoSubmitted by rememberSaveable { mutableStateOf(false) }
+    var remoteEndpoint by rememberSaveable { mutableStateOf("") }
+    var remoteModel by rememberSaveable { mutableStateOf("") }
+    var remoteKey by rememberSaveable { mutableStateOf("") }
+    var remoteConsent by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
             prompt = initialPrompt
@@ -67,12 +72,12 @@ import kotlinx.coroutines.withContext
             onInitialPromptConsumed()
         }
     }
-    LaunchedEffect(autoPrompt, state.modelBytes, state.busy) {
-        if (autoPrompt.isNotBlank() && state.modelBytes > 0 && !state.busy) {
+    LaunchedEffect(autoPrompt, state.modelBytes, state.remoteEnabled, remoteConsent, state.busy) {
+        if (autoPrompt.isNotBlank() && (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && !state.busy) {
             val request = autoPrompt
             autoPrompt = ""
             autoSubmitted = true
-            vm.generate(request, gpu = false, useTextbooks = true, lessonContext = lessonContext, subjectId = lessonSubjectId)
+            vm.generate(request, gpu = false, useTextbooks = true, lessonContext = lessonContext, subjectId = lessonSubjectId, allowRemote = remoteConsent)
         }
     }
     LaunchedEffect(state.busy, state.answer, autoAnalysisPending) {
@@ -85,7 +90,7 @@ import kotlinx.coroutines.withContext
         if (uri != null) vm.importModel(uri)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (autoAnalysisPending && state.modelBytes == 0L) item {
+        if (autoAnalysisPending && state.modelBytes == 0L && !state.remoteEnabled) item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(w.t("OCR text is ready; automatic field extraction is waiting for AI Engine.", "OCR-текст готов; разбор записей ждёт модель AI Engine.", "Textul OCR este gata; extragerea automată așteaptă modelul AI Engine."), style = MaterialTheme.typography.titleSmall)
@@ -96,8 +101,38 @@ import kotlinx.coroutines.withContext
             }
         }
         item {
-            Text(w.t("Local study assistant", "Локальный помощник", "Asistent local"), style = MaterialTheme.typography.headlineSmall)
-            Text(w.t("Your model runs on this device. Questions and answers stay here.", "Модель работает на этом устройстве. Вопросы и ответы остаются здесь.", "Modelul rulează pe acest dispozitiv. Întrebările și răspunsurile rămân aici."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(w.t("Lesson AI assistant", "AI-помощник Lesson", "Asistentul AI Lesson"), style = MaterialTheme.typography.headlineSmall)
+            Text(w.t("Choose local inference or configure your own remote provider below.", "Выберите локальную модель или подключите свой API ниже.", "Alege inferență locală sau configurează propriul furnizor la distanță."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(w.t("Custom AI API", "Свой AI API", "API AI personalizat"), style = MaterialTheme.typography.titleMedium)
+                    Text(w.t("Use an OpenAI-compatible HTTPS provider. Free quotas vary; Lesson does not include a shared API key.", "Подключите HTTPS-провайдера с совместимым API OpenAI. Бесплатные лимиты зависят от сервиса; общего ключа в Lesson нет.", "Conectează un furnizor HTTPS compatibil cu API-ul OpenAI. Limitele gratuite diferă; Lesson nu include o cheie comună."), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free" }) {
+                        Text(w.t("Try anonymous community gateway (experimental)", "Попробовать анонимный шлюз (экспериментально)", "Încearcă gateway anonim (experimental)"))
+                    }
+                    Text(w.t("This public gateway claims up to 20 anonymous requests per day and internal upstream fallback. Availability and privacy depend on the gateway and its current providers.", "Публичный шлюз заявляет до 20 анонимных запросов в день и внутреннее переключение между провайдерами. Доступность и конфиденциальность зависят от шлюза и его текущих источников.", "Gateway-ul public declară până la 20 de cereri anonime pe zi și fallback intern între furnizori. Disponibilitatea și confidențialitatea depind de gateway și sursele sale actuale."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = !state.busy)
+                    OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = !state.busy)
+                    OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !state.busy)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !state.busy && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey); remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
+                        if (state.remoteConfigured) TextButton(enabled = !state.busy, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
+                    }
+                    if (state.remoteConfigured) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(state.remoteEnabled, { vm.setRemoteEnabled(it) }, enabled = !state.busy)
+                            Text(w.t("Use this provider", "Использовать этот API", "Folosește acest API"))
+                        }
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(remoteConsent, { remoteConsent = it })
+                            Text(w.t("I agree to send this question, relevant chat history, lesson context and selected RAG excerpts to this provider.", "Разрешаю отправить этому провайдеру вопрос, релевантную историю чата, контекст урока и выбранные фрагменты RAG.", "Sunt de acord să trimit acestui furnizor întrebarea, istoricul relevant, contextul lecției și fragmentele RAG selectate."), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(w.t("Only the selected question and enabled source excerpts are sent when you ask. Check the provider’s privacy policy and age requirements.", "При запросе отправляются только выбранный вопрос и включённые фрагменты источников. Проверьте политику конфиденциальности и возрастные условия провайдера.", "La întrebare sunt trimise doar întrebarea și fragmentele selectate. Verifică politica de confidențialitate și cerințele de vârstă."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         lessonContext?.let { context ->
             item {
@@ -175,7 +210,7 @@ import kotlinx.coroutines.withContext
                     }
                 ) { Text(w.t("Find images / portraits", "Найти изображения / портреты", "Caută imagini / portrete")) }
                 TextButton(
-                    enabled = state.modelBytes > 0 && !state.busy && prompt.isNotBlank(),
+                    enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && !state.busy && prompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         val visualPrompt = w.t(
@@ -183,7 +218,7 @@ import kotlinx.coroutines.withContext
                             "Объясни это визуально. Для процесса добавь короткую цепочку этапов через стрелки (A -> B -> C). Для сравнения чисел добавь таблицу Markdown с числовым столбцом. Затем объясни схему простыми словами: ",
                             "Explică vizual. Pentru un proces, include o succesiune scurtă cu săgeți (A -> B -> C). Pentru valori numerice, include un tabel Markdown compact cu o coloană numerică. Apoi explică pe scurt: "
                         ) + prompt
-                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId)
+                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent)
                     }
                 ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
             }
@@ -205,9 +240,9 @@ import kotlinx.coroutines.withContext
         item {
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 TextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
-            } else Button(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId) }, enabled = state.modelBytes > 0 && prompt.isNotBlank()) { Text(w.t("Ask locally", "Спросить локально", "Întreabă local")) }
+            } else Button(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent) }, enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && prompt.isNotBlank()) { Text(if (state.remoteEnabled) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
         state.problem?.let { problem -> item {
             Text(when (problem) {
@@ -216,6 +251,7 @@ import kotlinx.coroutines.withContext
                 AiProblem.IMPORT -> w.t("Could not read or store the file. Choose a local file and try again.", "Не удалось прочитать или сохранить файл. Выберите локальный файл и повторите.", "Fișierul nu a putut fi citit sau salvat. Alege un fișier local și reîncearcă.")
                 AiProblem.PROMPT -> w.t("The question exceeds this model's context. Shorten it and retry.", "Вопрос превышает контекст модели. Сократите его и повторите.", "Întrebarea depășește contextul modelului. Scurteaz-o și reîncearcă.")
                 AiProblem.MEMORY -> w.t("Not enough memory. Close other apps or import a smaller model.", "Недостаточно оперативной памяти. Закройте другие приложения или импортируйте меньшую модель.", "Memorie insuficientă. Închide alte aplicații sau importă un model mai mic.")
+                AiProblem.REMOTE_CONFIG -> w.t("Could not save provider settings. Check the HTTPS URL and API key.", "Не удалось сохранить настройки API. Проверьте HTTPS-адрес и ключ.", "Setările API nu au putut fi salvate. Verifică adresa HTTPS și cheia.")
                 AiProblem.INFERENCE -> w.t("The model could not run. Check the model format, disable GPU, or try a smaller model.", "Не удалось запустить модель. Проверьте формат, выключите GPU или попробуйте меньшую модель.", "Modelul nu a putut rula. Verifică formatul, dezactivează GPU sau încearcă un model mai mic.")
             }, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         } }

@@ -24,7 +24,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY }
+internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG }
 internal data class AiState(
     val modelName: String = "",
     val modelBytes: Long = 0,
@@ -40,7 +40,9 @@ internal data class AiState(
     val retrievalAttempted: Boolean = false,
     val phase: AiSessionPhase = AiSessionPhase.IDLE,
     val studySession: LessonStudySession? = null,
-    val studyHistory: List<LessonStudySession> = emptyList()
+    val studyHistory: List<LessonStudySession> = emptyList(),
+    val remoteConfigured: Boolean = false,
+    val remoteEnabled: Boolean = false
 )
 
 internal class AiViewModel(application: Application) : AndroidViewModel(application) {
@@ -66,12 +68,31 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         modelBytes = if (model.isFile) model.length() else 0,
         digest = if (model.isFile) metadata.getString("sha256", "").orEmpty() else "",
         studySession = restoredSessions.firstOrNull(),
-        studyHistory = restoredSessions
+        studyHistory = restoredSessions,
+        remoteConfigured = RemoteAiConfigStore.isConfigured(app),
+        remoteEnabled = RemoteAiConfigStore.isEnabled(app)
     ))
     val state: StateFlow<AiState> = mutable
     val memoryBytes: Long = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Application.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }.totalMem
+
+    fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String) {
+        runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, apiKey) }
+            .onSuccess { mutable.update { it.copy(remoteConfigured = true, problem = null) } }
+            .onFailure { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) } }
+    }
+
+    fun setRemoteEnabled(enabled: Boolean) {
+        runCatching { RemoteAiConfigStore.setEnabled(app, enabled) }
+            .onSuccess { mutable.update { it.copy(remoteEnabled = enabled, problem = null) } }
+            .onFailure { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) } }
+    }
+
+    fun clearRemoteConfig() {
+        RemoteAiConfigStore.clear(app)
+        mutable.update { it.copy(remoteConfigured = false, remoteEnabled = false, problem = null) }
+    }
 
     @Synchronized fun beginStudySession(key: String, subjectId: Long, context: String) {
         require(key.isNotBlank() && subjectId > 0)
@@ -220,10 +241,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         useNotes: Boolean = false,
         useTextbooks: Boolean = false,
         lessonContext: String? = null,
-        subjectId: Long? = null
+        subjectId: Long? = null,
+        allowRemote: Boolean = false
     ) {
-        if (mutable.value.busy || !model.isFile || prompt.isBlank()) return
-        if (model.length() > maximumModelBytes) {
+        val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
+        val useRemote = remoteConfig != null
+        if (mutable.value.busy || (!useRemote && !model.isFile) || prompt.isBlank()) return
+        if (!useRemote && model.length() > maximumModelBytes) {
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
@@ -253,7 +277,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     append("Student question:\n").append(prompt.trim())
                 }
                 mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
-                MediaPipeProvider(app, model, gpu, operationCancellation).use { engine ->
+                val engine: AiProvider = if (useRemote) RemoteAiProvider(remoteConfig!!, operationCancellation) else MediaPipeProvider(app, model, gpu, operationCancellation)
+                engine.use {
                     provider = engine
                     val answer = engine.generate(contextualPrompt, snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial ->
                         mutable.update { it.copy(answer = partial) }
