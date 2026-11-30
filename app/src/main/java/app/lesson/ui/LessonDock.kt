@@ -226,11 +226,11 @@ fun LessonDock(
                     val direction = if (reducedMotion) 0f else (velocity / 7f).coerceIn(-1f, 1f)
                     val stretch = abs(direction) * 0.31f
                     val cell = size.width / 3f
-                    val width = (cell - 8.dp.toPx()) * (1f + stretch + 0.12f * press)
-                    val height = (size.height - 10.dp.toPx()) * (1f - 0.21f * stretch - 0.09f * press)
+                    val width = (cell - 12.dp.toPx()) * (1f + stretch + 0.12f * press)
+                    val height = (size.height - 12.dp.toPx()) * (1f - 0.21f * stretch - 0.09f * press)
                     val centerX = (index + 0.5f + direction * 0.07f) * cell
                     val left = (centerX - width / 2f)
-                        .coerceIn(3.dp.toPx(), (size.width - width - 3.dp.toPx()).coerceAtLeast(3.dp.toPx()))
+                        .coerceIn(6.dp.toPx(), (size.width - width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
                     val right = left + width
                     val top = (size.height - height) / 2f
                     val bottom = top + height
@@ -241,15 +241,15 @@ fun LessonDock(
                     lensPath.reset()
                     lensPath.moveTo(left + leftCurve, top)
                     lensPath.lineTo(right - rightCurve, top)
-                    lensPath.quadraticBezierTo(right, top, right, middle)
-                    lensPath.quadraticBezierTo(right, bottom, right - rightCurve, bottom)
+                    lensPath.quadraticTo(right, top, right, middle)
+                    lensPath.quadraticTo(right, bottom, right - rightCurve, bottom)
                     lensPath.lineTo(left + leftCurve, bottom)
-                    lensPath.quadraticBezierTo(left, bottom, left, middle)
-                    lensPath.quadraticBezierTo(left, top, left + leftCurve, top)
+                    lensPath.quadraticTo(left, bottom, left, middle)
+                    lensPath.quadraticTo(left, top, left + leftCurve, top)
                     lensPath.close()
                     val fill = androidx.compose.ui.graphics.lerp(lensFill, ink, 0.12f + 0.08f * press)
                     drawPath(lensPath, fill, alpha = alpha)
-                    drawPath(lensPath, edge.copy(alpha = 0.78f), alpha = alpha, style = Stroke(1.dp.toPx()))
+                    drawPath(lensPath, edge.copy(alpha = 0.94f), alpha = alpha, style = Stroke(1.25.dp.toPx()))
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
