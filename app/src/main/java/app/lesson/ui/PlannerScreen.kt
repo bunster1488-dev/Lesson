@@ -343,22 +343,48 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 }
             }
             if (lessonState == LessonContextState.Finished) item {
-                val firstTask = todayTasks.firstOrNull()
+                // Keep this on-device and grounded in saved school data: overdue work first,
+                // then a near exam, then the nearest due date with importance as a tie-breaker.
+                val todayEpoch = today.toEpochDay()
+                val firstTask = todayTasks.minWithOrNull(
+                    compareBy<HomeworkEntity> {
+                        when {
+                            it.dueEpochDay < todayEpoch -> 0
+                            it.kind == "EXAM" && it.dueEpochDay <= todayEpoch + 3 -> 1
+                            it.dueEpochDay <= todayEpoch + 1 -> 2
+                            else -> 3
+                        }
+                    }.thenBy { it.dueEpochDay }.thenByDescending { it.importance }
+                )
                 val tomorrowFirst = tomorrowLessons.firstOrNull()
-                val summary = buildList {
-                    if (firstTask != null) {
-                        val cue = if (firstTask.dueEpochDay <= today.toEpochDay()) w.t("Start with", "Начни с", "Începe cu") else w.t("Get ahead", "Можно сделать заранее", "Poți începe din timp")
-                        add("$cue: ${firstTask.text} · ${subjectMap[firstTask.subjectId]?.name.orEmpty()}")
-                    } else add(w.t("All homework is done.", "Домашние задания выполнены.", "Toate temele sunt făcute."))
-                    if (tomorrowFirst != null) add("${w.t("Tomorrow", "Завтра", "Mâine")}: ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} · ${time(tomorrowFirst.startMinute)}")
-                    else add(w.t("Tomorrow's timetable is clear.", "На завтра пока нет уроков по расписанию.", "Mâine nu ai lecții în orar."))
-                }.joinToString("\n")
-                HomeWidgetTile(
-                    w.t("School day complete", "Уроки закончились", "Ziua de școală s-a încheiat"),
-                    summary,
-                    if (firstTask != null) w.t("Plan homework", "К домашним заданиям", "Planifică temele") else w.t("Preview tomorrow", "Посмотреть завтра", "Vezi ziua de mâine"),
-                    HomeWidgetSize.EXPANDED
-                ) { onOpenHomeWidget(if (firstTask != null) "assignments" else "schedule") }
+                val subjectName = firstTask?.let { subjectMap[it.subjectId]?.name }.orEmpty()
+                val taskHeading = when {
+                    firstTask == null -> w.t("You’re clear for today", "На сегодня всё сделано", "Ai terminat pentru azi")
+                    firstTask.dueEpochDay < todayEpoch -> w.t("Catch up on an overdue task", "Сначала закрой просроченное задание", "Începe cu tema restantă")
+                    firstTask.kind == "EXAM" -> w.t("A test is coming up", "Скоро контрольная", "Se apropie un test")
+                    firstTask.dueEpochDay == todayEpoch -> w.t("This is due today", "Это нужно сдать сегодня", "Termenul este azi")
+                    firstTask.dueEpochDay == todayEpoch + 1 -> w.t("Get tomorrow’s homework ready", "Подготовь это к завтрашнему дню", "Pregătește tema pentru mâine")
+                    else -> w.t("A useful next step", "Полезный следующий шаг", "Un pas util pentru mai târziu")
+                }
+                val taskSummary = if (firstTask == null) {
+                    w.t("Your homework list is clear. Take a break or preview tomorrow’s classes.", "Домашних заданий не осталось. Можно отдохнуть или заранее посмотреть завтрашние уроки.", "Nu mai ai teme. Ia o pauză sau vezi lecțiile de mâine.")
+                } else "$subjectName · ${firstTask.text}"
+                val tomorrowSummary = if (tomorrowFirst != null) {
+                    val count = tomorrowLessons.size
+                    w.t(
+                        "Tomorrow starts with ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} at ${time(tomorrowFirst.startMinute)} · $count classes",
+                        "Завтра первым будет ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} в ${time(tomorrowFirst.startMinute)} · уроков: $count",
+                        "Mâine începi cu ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} la ${time(tomorrowFirst.startMinute)} · lecții: $count"
+                    )
+                } else w.t("No classes are scheduled for tomorrow.", "На завтра уроков по расписанию нет.", "Mâine nu sunt lecții în orar.")
+                AfterSchoolCoachCard(
+                    title = w.t("Lesson’s plan for the rest of the day", "План Lesson на остаток дня", "Planul Lesson pentru restul zilei"),
+                    taskHeading = taskHeading,
+                    taskSummary = taskSummary,
+                    tomorrowSummary = tomorrowSummary,
+                    action = if (firstTask != null) w.t("Open homework", "Открыть задания", "Deschide temele") else w.t("Preview tomorrow", "Посмотреть завтра", "Vezi ziua de mâine"),
+                    onClick = { onOpenHomeWidget(if (firstTask?.kind == "EXAM") "exams" else if (firstTask != null) "assignments" else "schedule") }
+                )
             }
             val order = HomeWidgetIds.sanitize(homeWidgetOrder)
             fun sizeOf(id: String) = HomeWidgetSize.sanitize(homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)
@@ -399,6 +425,41 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         }
     }
     if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
+}
+
+@Composable
+private fun AfterSchoolCoachCard(
+    title: String,
+    taskHeading: String,
+    taskSummary: String,
+    tomorrowSummary: String,
+    action: String,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp).testTag("after-school-coach"),
+        shape = RoundedCornerShape(24.dp),
+        color = if (scheme.background == Color.Black) Color(0xFF292A2D) else scheme.surfaceContainerHigh,
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = CircleShape, color = scheme.primary.copy(alpha = 0.14f)) {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = scheme.primary, modifier = Modifier.padding(9.dp).size(19.dp))
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(taskHeading, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                Text(taskSummary, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            }
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.7f))
+            Text(tomorrowSummary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Text(action, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        }
+    }
 }
 
 @Composable

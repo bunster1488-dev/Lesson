@@ -91,9 +91,38 @@ class EditorAndHomeworkTest {
                 }
             }
         }
-        compose.onNodeWithText("School day complete").assertIsDisplayed()
-        compose.onNodeWithText("Get ahead: Read chapter four", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Chemistry · 10:00", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("after-school-coach").assertIsDisplayed()
+        compose.onNodeWithText("Lesson’s plan for the rest of the day").assertIsDisplayed()
+        compose.onNodeWithText("Get tomorrow’s homework ready").assertIsDisplayed()
+        compose.onNodeWithText("Mathematics · Read chapter four").assertIsDisplayed()
+        compose.onNodeWithText("Tomorrow starts with Chemistry at 10:00 · 1 classes").assertIsDisplayed()
+    }
+
+    @Test fun afterSchoolCoachPrioritizesAnUpcomingExamAndOpensPreparation() {
+        val monday = LocalDate.of(2026, 11, 30)
+        val clock = mutableStateOf(monday.atTime(14, 0))
+        val subjects = listOf(SubjectEntity(1, "Mathematics"), SubjectEntity(2, "Chemistry"))
+        val lessons = listOf(LessonEntity(1, 1, 1, 9 * 60, 45))
+        val homework = listOf(
+            HomeworkEntity(6, 1, "Finish workbook", monday.plusDays(1).toEpochDay()),
+            HomeworkEntity(7, 2, "Chemical reactions", monday.plusDays(2).toEpochDay(), kind = "EXAM")
+        )
+        var opened = ""
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects, lessons, homework, monday.toEpochDay(), onDate = {}, todayMode = true,
+                        onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock,
+                        onOpenHomeWidget = { opened = it }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("A test is coming up").assertIsDisplayed()
+        compose.onNodeWithText("Chemistry · Chemical reactions").assertIsDisplayed()
+        compose.onNodeWithText("Open homework").performClick()
+        assertEquals("exams", opened)
     }
 
     @Test fun homeWidgetSizePickerPersistsTheSelectedSize() {
