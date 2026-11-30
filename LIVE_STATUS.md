@@ -1,16 +1,10 @@
-# LIVE STATUS · 30.11.2026 · Europe/Chisinau
+# LIVE STATUS · Lesson · 30 Nov 2026
 
-- **APK 8.14 собран:** [arm64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-arm64-debug.apk>) SHA `ffa075047b281ff36a200e8c22111cf5d7185cead21102bae65e6bfa735884ea` · [x86_64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.14-x86_64-debug.apk>) SHA `ce574e37e69a8e4f4150fb1e3f7f42ba80f4b9aa425c90879d6ab0ee8a11c2d3`; debug signing.
-- GitHub prerelease опубликован и проверен: [v8.14](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.14), оба APK прикреплены. Последний исходник на main: `ecc6cc0`.
-- Первичный UI-аудит: Today/Planner/Progress/Menu осмотрены на API 35; пустая Today улучшена. Детали и открытые визуальные проверки — `DESIGN_AUDIT.md`.
-- AI получил прямую загрузку рекомендуемой модели для 64-bit устройств с ≥4 GiB RAM: публичная MediaPipe Qwen2.5-0.5B `.task` (~521 MiB), resumable download, SHA-256 до атомарной установки; русское качество и скорость не тестировались. Нет полного сетевого download smoke-check.
-- Проверено: 2 целевых JVM-теста модели; `assembleDebug`; APK установлен и запущен на Android 15/API 35, fatal exception не найден; `git diff --check` чистый.
-
-- **APK 8.13 готов локально:** [arm64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.13-arm64-debug.apk>) · [x86_64](</home/bunster/Documents/Codex/2026-11-29/files-pasted-by-the-user-lesson/outputs/Lesson-8.13-x86_64-debug.apk>); debug-сборка, не опубликованный GitHub Release.
-- Главные модули теперь можно включать, выключать и перетаскивать; замены вручную или из OCR связываются с классом и датой, отмены и «домой после урока» меняют эффективное расписание.
-- Live Update теперь включает минутные низкочастотные обновления progress во время перемены, публичную видимость на lock screen и монохромную иконку; dock selection залит сплошным серым.
-- Проверки: **82 JVM-теста**, **2 UI-теста** настройки главной/замен, **1 UI-тест** Live Update прошли; APK установлен и запущен без fatal exception на эмуляторе API 35.
-- API: LLMFaucet preset заявляет 20 анонимных запросов/IP/день, но экспериментален и не имеет SLA; API host не разрешился в этой среде. OpenRouter даёт $0 модели (`openrouter/free`) с ключом пользователя и лимитом 50/день для `:free` вариантов; приложение позволяет также добавить свой HTTPS endpoint. Автоматического переключения между сохранёнными провайдерами в Lesson пока нет. Источники: [LLMFaucet](https://github.com/llmfaucet/llmfaucet), [OpenRouter free models](https://openrouter.ai/collections/free-models/).
-- Осталось: реальная проверка OCR объявлений; прямой multi-provider fallback; проверка API 36 и Xiaomi/OEM; полировка широких экранов, общий jelly-эффект/обводка кнопок и drag QA; FSRS/учебные контрольные и Lesson Wear.
-- Оценка: OCR объявлений 1–2 ч; multi-provider fallback 3–5 ч; приёмка Android 36/OEM 2–3 ч; FSRS и полноценная контрольная 6–10 ч; широкие экраны и дизайн 2–4 ч; Wear 1–2 рабочих дня. **Полноценный Android — ориентировочно 3–6 рабочих дней** при доступе к устройству/API 36; Wear отдельно.
-- Компьютер: эмулятор API 35 запущен, API 36 отсутствует в установленных AVD; свободно около 1.4 GB на системном разделе и 46 GB в `/mnt/data`. GitHub ранее отклонил сохранённую авторизацию, поэтому APK сохранён локально и не опубликован.
+- **Опубликован prerelease [v8.15](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.15)**: arm64 и x86_64 debug APK + проверенный ZIP-контейнер Wear prototype RPK.
+- Проверки: 3/3 targeted Android UI/storage tests прошли на API 35; x86_64 APK установлен и запущен без fatal exception; подписи APK и целостность RPK проверены.
+- Готово в этом блоке: LessCards empty state; API key не теряется при неудачном сохранении, настройки пояснены и доступны при model download; установленная рекомендованная модель больше не предлагает повторное скачивание.
+- Визуально: Today/Planner/Progress/menu/LessCards/AI осмотрены; 1920×1080 wide layout проверен. Шрифты сохранены, liquid glass не добавлял.
+- **Далее:** расширить настройки размера/плотности главных виджетов; сделать экран проверки разрешений с прямыми переходами в системные настройки и без крупного повтора при каждом запуске.
+- Следующий UI-проход: общая нажимаемая физика/обводки кнопок, переходные анимации, плавающий dock (граница, пропорции, срез/блик, локальный blur); проверить тройной свайп по всей площади активного урока. Конспекты — фото + короткая заметка.
+- Ограничения: API 36/OEM и активный режим локальной модели не доступны на этой AVD; AI cloud inference и Wear на физическом устройстве не принимались.
+- Состояние: APK выложен; компьютер не перегружен, старые APK сохранены на `/mnt/data`, рабочее дерево готово к следующему блоку.
