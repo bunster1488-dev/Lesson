@@ -9,7 +9,7 @@
 | Progress | Date filter, subject chips, add-grade entry point, explicit no-grade panel | Empty page remains visually sparse; inspect populated charts/journal and date-picker at narrow and wide sizes. |
 | Menu | Readable grouped icon rows, functioning modal sheet, no glass/backdrop blur | Long list has uniform emphasis; assess grouping/scroll behavior on small screens. |
 | LessCards | Empty state explains the feature; header icon/text contrast is explicitly on-surface. Navigation and review persistence tests pass. | Active deck/review visual walk-through on small phone and wide screen remains. |
-| AI Engine | Provider, local model, RAG and prompt sections are visible in one scroll. On 1920×1080 the 840 dp column is centered and readable. | Long page still needs section hierarchy polish. Anonymous gateway is experimental; real inference and model download remain unverified. Model state now distinguishes verified installed files from download actions. |
+| AI Engine | Primary free gateway action and saved-provider state are visible first; optional provider presets, key links, HTTPS fields, consent and local model/RAG remain available in a disclosure. Targeted API 35 Compose test passed. | Real inference and model download remain unverified; populated prompt/RAG state and wide layout still need a visual pass. |
 
 ## Cross-app checks
 

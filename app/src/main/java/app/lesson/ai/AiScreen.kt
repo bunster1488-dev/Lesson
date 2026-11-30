@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import androidx.compose.animation.AnimatedVisibility
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -65,6 +66,7 @@ import kotlinx.coroutines.withContext
     var remoteEndpoint by rememberSaveable { mutableStateOf("") }
     var remoteModel by rememberSaveable { mutableStateOf("") }
     var remoteKey by rememberSaveable { mutableStateOf("") }
+    var providerSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var remoteConsent by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         RemoteAiConfigStore.load(context)?.let { saved ->
@@ -115,28 +117,40 @@ import kotlinx.coroutines.withContext
             }
         }
         item {
-            Text(w.t("Lesson AI assistant", "AI-помощник Lesson", "Asistentul AI Lesson"), style = MaterialTheme.typography.headlineSmall)
-            Text(w.t("Choose local inference or configure your own remote provider below.", "Выберите локальную модель или подключите свой API ниже.", "Alege inferență locală sau configurează propriul furnizor la distanță."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(w.t("Choose how Lesson AI runs", "Выберите, как работает AI", "Alege cum rulează AI Lesson"), style = MaterialTheme.typography.titleLarge)
+            Text(w.t("Use a model on this phone or connect a remote provider.", "Используйте модель на телефоне или подключите облачный провайдер.", "Folosește un model de pe telefon sau conectează un furnizor la distanță."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(w.t("Custom AI API", "Свой AI API", "API AI personalizat"), style = MaterialTheme.typography.titleMedium)
-                    Text(w.t("Choose a free gateway or add your own OpenAI-compatible HTTPS provider. Remote questions, lesson context and selected textbook excerpts are sent only after you enable the provider and agree below.", "Выберите бесплатный шлюз или укажите свой HTTPS-провайдер с совместимым API OpenAI. Вопрос, контекст урока и фрагменты учебника отправятся только после включения API и согласия ниже.", "Alege un gateway gratuit sau adaugă propriul furnizor HTTPS compatibil cu OpenAI. Datele se trimit doar după activare și acord."), style = MaterialTheme.typography.bodySmall)
-                    LessonTextButton(onClick = { remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free" }) {
-                        Text(w.t("Try anonymous community gateway (experimental)", "Попробовать анонимный шлюз (экспериментально)", "Încearcă gateway anonim (experimental)"))
-                    }
+                    Text(w.t("Lesson includes no shared API secret. Provider data is sent only after you enable it and agree below.", "В Lesson нет общего API-ключа. Данные отправятся провайдеру только после включения и вашего согласия.", "Lesson nu include o cheie API comună. Datele sunt trimise numai după activare și acordul tău."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LessonButton(enabled = !state.busy, onClick = {
                         if (vm.saveRemoteConfig("https://api.llmfaucet.dev/v1", "auto", "free")) {
                             vm.setRemoteEnabled(true)
                             remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free"
                         }
-                    }) { Text(w.t("Connect free AI automatically", "Подключить бесплатный AI", "Conectează AI gratuit")) }
-                    LessonTextButton(onClick = { remoteEndpoint = "https://openrouter.ai/api/v1"; remoteModel = "openrouter/free"; remoteKey = "" }) { Text("OpenRouter · free models (API key required)") }
-                    LessonTextButton(onClick = { remoteEndpoint = "https://api.groq.com/openai/v1"; remoteModel = "llama-3.3-70b-versatile"; remoteKey = "" }) { Text("Groq · free tier (own key required)") }
-                    LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys"))) } }) { Text(w.t("Create Groq key", "Получить ключ Groq", "Creează cheia Groq")) }
-                    LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))) } }) { Text(w.t("Create OpenRouter key", "Получить ключ OpenRouter", "Creează cheia OpenRouter")) }
-                    Text(w.t("The anonymous gateway claims 20 requests per IP per day and internal fallback; it is experimental with no uptime guarantee. OpenRouter free routes require your own key. Limits and providers may change. Lesson never embeds a shared API secret.", "Анонимный шлюз заявляет до 20 запросов с IP в сутки и резервные источники, но работает экспериментально без гарантии доступности. Бесплатные модели OpenRouter требуют ваш ключ. Лимиты меняются; общего встроенного секрета в Lesson нет.", "Gateway-ul anonim declară 20 de cereri/IP/zi și fallback, dar este experimental. Modelele gratuite OpenRouter necesită cheia ta. Limitele se pot schimba; Lesson nu include secrete comune."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }) { Text(if (state.remoteEnabled && remoteEndpoint == "https://api.llmfaucet.dev/v1") w.t("Free AI is connected", "Бесплатный AI подключён", "AI gratuit este conectat") else w.t("Connect free AI automatically", "Подключить бесплатный AI", "Conectează AI gratuit")) }
+                    if (state.remoteConfigured) {
+                        Text(w.t("Provider saved on this phone · key encrypted", "Провайдер сохранён на телефоне · ключ зашифрован", "Furnizor salvat pe telefon · cheia este criptată"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    LessonOutlinedButton(onClick = { providerSettingsExpanded = !providerSettingsExpanded }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (providerSettingsExpanded) w.t("Hide provider settings", "Скрыть настройки провайдера", "Ascunde setările") else w.t("Set up or manage another provider", "Настроить свой провайдер", "Configurează alt furnizor"))
+                    }
+                    AnimatedVisibility(visible = providerSettingsExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LessonOutlinedButton(onClick = { remoteEndpoint = "https://openrouter.ai/api/v1"; remoteModel = "openrouter/free"; remoteKey = "" }, modifier = Modifier.weight(1f)) { Text("OpenRouter") }
+                                LessonOutlinedButton(onClick = { remoteEndpoint = "https://api.groq.com/openai/v1"; remoteModel = "llama-3.3-70b-versatile"; remoteKey = "" }, modifier = Modifier.weight(1f)) { Text("Groq") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys"))) } }) { Text(w.t("Get Groq key", "Получить ключ Groq", "Cheie Groq")) }
+                                LessonTextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))) } }) { Text(w.t("Get OpenRouter key", "Получить ключ OpenRouter", "Cheie OpenRouter")) }
+                            }
+                            LessonTextButton(onClick = { remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free" }) {
+                                Text(w.t("Use anonymous community gateway · experimental", "Анонимный шлюз · экспериментально", "Gateway anonim · experimental"))
+                            }
+                            Text(w.t("The community gateway has no uptime guarantee or shared fallback contract. OpenRouter and Groq may require your own key; limits and free tiers can change.", "У экспериментального шлюза нет гарантии доступности. OpenRouter и Groq могут требовать собственный ключ; тарифы и лимиты меняются.", "Gateway-ul comunitar nu garantează disponibilitatea. OpenRouter și Groq pot cere cheia proprie; limitele se pot schimba."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val canEditRemote = !state.busy || state.importing
                     OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
@@ -160,6 +174,8 @@ import kotlinx.coroutines.withContext
                             Text(w.t("I agree to send this question, relevant chat history, lesson context and selected RAG excerpts to this provider.", "Разрешаю отправить этому провайдеру вопрос, релевантную историю чата, контекст урока и выбранные фрагменты RAG.", "Sunt de acord să trimit acestui furnizor întrebarea, istoricul relevant, contextul lecției și fragmentele RAG selectate."), style = MaterialTheme.typography.bodySmall)
                         }
                         Text(w.t("Only the selected question and enabled source excerpts are sent when you ask. Check the provider’s privacy policy and age requirements.", "При запросе отправляются только выбранный вопрос и включённые фрагменты источников. Проверьте политику конфиденциальности и возрастные условия провайдера.", "La întrebare sunt trimise doar întrebarea și fragmentele selectate. Verifică politica de confidențialitate și cerințele de vârstă."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                        }
                     }
                 }
             }
