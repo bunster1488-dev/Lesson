@@ -406,7 +406,12 @@ $recognized"""
     Scaffold(containerColor=MaterialTheme.colorScheme.background,snackbarHost={SnackbarHost(snackbar)},
         bottomBar={if(!settings && !activeLessonFocus) LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)}
     ) { padding->
-        Column(Modifier.fillMaxSize().padding(padding).widthIn(max=900.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(padding)
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .widthIn(max = 900.dp)
+                .fillMaxHeight()
+        ) {
             if (!activeLessonFocus) {
             Row(Modifier.fillMaxWidth().padding(start=24.dp,end=12.dp,top=8.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

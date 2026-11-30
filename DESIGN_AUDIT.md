@@ -18,6 +18,7 @@
 - AI provider configuration and local model downloader were not yet visually walked end-to-end in this pass. Remote free quotas require provider accounts/keys; no shared secret is embedded. Local model download currently has a public no-account entry point for eligible devices.
 - API 36, physical Redmi/OEM, large-font accessibility, populated timetable/grades/AI screens, portrait/landscape pair remain to inspect.
 - A real AI screen screenshot was captured; provider network flow and successful inference still need end-to-end validation.
+- Main content previously ignored its 900 dp cap because `fillMaxSize` imposed a minimum width before `widthIn`. Reordered the container to center content inside a 900 dp maximum. Verified screenshots at 1080×2400 and 1920×1080: the wide layout is centered and bounded while the phone layout remains full-width.
 
 ## Current visual direction
 
