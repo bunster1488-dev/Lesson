@@ -17,6 +17,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.ui.LocalWords
+import app.lesson.ui.LessonViewModel
+import app.lesson.data.BookTextMatch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private data class BookTopicSuggestion(val topic: String, val match: BookTextMatch)
 
 @Composable
 fun LessonQuickAccessScreen(sessionKey: String, context: String, onStart: () -> Unit) {
@@ -51,18 +57,32 @@ fun LessonStudyAssistantScreen(
     subjectId: Long,
     onManageModel: () -> Unit,
     onOpenBook: (Long, Int) -> Unit,
-    onAppBackground: () -> Unit
+    onAppBackground: () -> Unit,
+    subjectName: String = "",
+    relatedTopics: List<String> = emptyList()
 ) {
     val vm: AiViewModel = viewModel()
+    val lessonVm: LessonViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val w = LocalWords.current
     val examPreparation = lessonContext.startsWith("EXAM_PREP:")
     val displayContext = if (examPreparation) lessonContext.removePrefix("EXAM_PREP:") else lessonContext
     var prompt by rememberSaveable(sessionKey) { mutableStateOf("") }
     var useTextbooks by rememberSaveable(sessionKey) { mutableStateOf(true) }
+    var bookSuggestions by remember(sessionKey) { mutableStateOf(emptyList<BookTopicSuggestion>()) }
     LaunchedEffect(sessionKey, subjectId, lessonContext) {
         vm.beginStudySession(sessionKey, subjectId, lessonContext)
         prompt = vm.state.value.studySession?.takeIf { it.key == sessionKey }?.draft.orEmpty()
+    }
+    LaunchedEffect(sessionKey, subjectId, subjectName, relatedTopics) {
+        val topics = (relatedTopics.map { it.substringAfter(":").trim().take(80) } + subjectName)
+            .filter { it.length >= 3 }.distinct().take(6)
+        bookSuggestions = withContext(Dispatchers.IO) {
+            topics.flatMap { topic ->
+                lessonVm.repository.searchBookText(topic, subjectId = subjectId, limit = 2)
+                    .map { BookTopicSuggestion(topic, it) }
+            }.distinctBy { it.match.bookId to it.match.pageNumber }.take(6)
+        }
     }
     LaunchedEffect(prompt, sessionKey) { vm.updateStudyDraft(prompt) }
     val latestPrompt by rememberUpdatedState(prompt)
@@ -79,12 +99,52 @@ fun LessonStudyAssistantScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val session = state.studySession?.takeIf { it.key == sessionKey }
+    val askNow: (String) -> Unit = { question ->
+        if (!state.busy && question.isNotBlank()) {
+            prompt = ""
+            vm.generate(question, gpu = false, useTextbooks = useTextbooks, lessonContext = lessonContext, subjectId = subjectId)
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (examPreparation) w.t("Exam preparation", "Подготовка к контрольной", "Pregătire pentru test") else displayContext, style = MaterialTheme.typography.titleMedium)
                     Text(displayContext.takeIf { examPreparation } ?: w.t("Focused local study helper", "Учебный помощник по уроку", "Asistent local pentru lecție"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (relatedTopics.isNotEmpty()) item {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(w.t(if (examPreparation) "Test topics from your tasks" else "Topics from your study tasks", if (examPreparation) "Темы контрольной из заданий" else "Темы из ваших заданий", if (examPreparation) "Subiecte pentru test din teme" else "Subiecte din temele tale"), style = MaterialTheme.typography.titleSmall)
+                    relatedTopics.take(4).forEach { topic ->
+                        Text(topic, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val plainTopic = topic.substringAfter(":").trim()
+                        AssistChip(
+                            onClick = { askNow(w.t("Give me a concise textbook-based review of: ", "Кратко повтори по учебнику тему: ", "Recapitulează concis din manual: ") + plainTopic + w.t(". Then ask one exam-style question.", ". Затем задай один вопрос в формате контрольной.", ". Apoi pune o întrebare de tip test.")) },
+                            label = { Text(w.t("Quick review", "Повторить", "Recapitulare")) },
+                            enabled = !state.busy
+                        )
+                    }
+                }
+            }
+        }
+        if (bookSuggestions.isNotEmpty()) item {
+            Text(w.t("Relevant pages from your textbook", "Подходящие страницы учебника", "Pagini relevante din manual"), style = MaterialTheme.typography.titleSmall)
+        }
+        items(bookSuggestions) { suggestion ->
+            val match = suggestion.match
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${match.title} · ${w.t("page", "стр.", "pag.")} ${match.pageNumber}", style = MaterialTheme.typography.labelLarge)
+                    Text(match.text.take(240), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { onOpenBook(match.bookId, match.pageNumber) }) { Text(w.t("Open page", "Открыть страницу", "Deschide pagina")) }
+                        FilledTonalButton(enabled = !state.busy, onClick = { askNow(w.t("Explain the passage about ", "Объясни отрывок о теме ", "Explică fragmentul despre ") + suggestion.topic + w.t(" using page ", " по странице ", " folosind pagina ") + match.pageNumber + ". " + w.t("Give me one test question.", "Задай один вопрос для контрольной.", "Pune-mi o întrebare pentru test.")) }) {
+                            Text(w.t("Ask from this page", "Спросить по странице", "Întreabă despre pagină"))
+                        }
+                    }
                 }
             }
         }
@@ -116,7 +176,7 @@ fun LessonStudyAssistantScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 (if (examPreparation) listOf(w.t("Make a revision plan", "Составь план повторения", "Fă un plan de recapitulare"), w.t("Quiz me one question at a time", "Проверь меня вопросами по одному", "Testează-mă cu câte o întrebare"), w.t("Explain the hardest topic", "Объясни самую сложную тему", "Explică subiectul cel mai dificil")) else listOf(w.t("Explain the main idea", "Объясни главное", "Explică ideea principală"), w.t("Give me a hint", "Дай подсказку", "Dă-mi un indiciu"), w.t("Check my reasoning", "Проверь ход решения", "Verifică raționamentul"))).forEach { seed ->
-                    AssistChip(onClick = { prompt = seed }, label = { Text(seed) })
+                    AssistChip(onClick = { askNow(seed) }, enabled = !state.busy, label = { Text(seed) })
                 }
             }
         }

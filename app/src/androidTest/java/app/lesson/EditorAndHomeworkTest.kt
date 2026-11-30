@@ -270,15 +270,13 @@ class EditorAndHomeworkTest {
                 }
             }
         }
-        val card = compose.onNodeWithTag("active-lesson-card")
-        card.performScrollTo().assertIsDisplayed()
-        card.performTouchInput { swipeDown() }
+        val focus = compose.onNodeWithTag("active-lesson-focus")
+        focus.assertIsDisplayed()
+        focus.performTouchInput { swipeDown() }
         compose.onNodeWithText("Quick access open").assertDoesNotExist()
-        compose.onNodeWithText("Quick access gesture · 1/3").assertIsDisplayed()
-        card.performTouchInput { swipeDown() }
+        focus.performTouchInput { swipeDown() }
         compose.onNodeWithText("Quick access open").assertDoesNotExist()
-        compose.onNodeWithText("Quick access gesture · 2/3").assertIsDisplayed()
-        card.performTouchInput { swipeDown() }
+        focus.performTouchInput { swipeDown() }
         compose.onNodeWithText("Quick access open").assertIsDisplayed()
     }
 
@@ -298,12 +296,12 @@ class EditorAndHomeworkTest {
                 }
             }
         }
-        compose.onNodeWithTag("active-lesson-card").performScrollTo().performTouchInput {
+        compose.onNodeWithTag("active-lesson-focus").performTouchInput {
             swipeDown(); swipeDown(); swipeDown()
         }
         assertFalse(opened)
         compose.runOnIdle { clock.value = LocalDateTime.of(2026, 11, 28, 8, 0) }
-        compose.onNodeWithTag("active-lesson-card").assertDoesNotExist()
+        compose.onNodeWithTag("active-lesson-focus").assertDoesNotExist()
         compose.onRoot().performTouchInput { swipeDown(); swipeDown(); swipeDown() }
         assertFalse(opened)
     }
@@ -327,10 +325,36 @@ class EditorAndHomeworkTest {
                 }
             }
         }
-        val card = compose.onNodeWithTag("active-lesson-card")
-        card.performScrollTo().assertIsDisplayed()
-        card.performTouchInput { swipeDown(); swipeDown(); swipeDown() }
+        val focus = compose.onNodeWithTag("active-lesson-focus")
+        focus.assertIsDisplayed()
+        focus.performTouchInput { swipeDown(); swipeDown(); swipeDown() }
         compose.onNodeWithText("Quick access open").assertIsDisplayed()
+    }
+
+    @Test fun activeLessonScreenIsMinimalAndShowsCountdownNextLessonAndBreak() {
+        val math = SubjectEntity(1, "Mathematics")
+        val biology = SubjectEntity(2, "Biology")
+        val current = LessonEntity(5, 1, 6, 9 * 60, 45)
+        val next = LessonEntity(6, 2, 6, 10 * 60, 45)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(math, biology), lessons = listOf(current, next), homework = emptyList(), selectedDate = date,
+                        onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
+                        clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15)), onStudyLesson = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("active-lesson-focus").assertIsDisplayed()
+        compose.onNodeWithText("MATHEMATICS").assertIsDisplayed()
+        compose.onNodeWithText("LESSON 1").assertIsDisplayed()
+        compose.onNodeWithText("Biology").assertIsDisplayed()
+        compose.onNodeWithText("Break · 09:45–10:00 · 15 min").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Time remaining", substring = true)).assertExists()
+        compose.onNodeWithText("Today").assertDoesNotExist()
+        compose.onNodeWithText("Planner").assertDoesNotExist()
     }
 
     @Test fun lessonEditorCanReuseAPreviouslySavedPeriod() {

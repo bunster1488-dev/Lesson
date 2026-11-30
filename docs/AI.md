@@ -28,13 +28,20 @@ This is lexical retrieval over recent notes, not semantic vector search and not 
 
 Six pure JVM retrieval tests passed using Kotlin 2.0.21/JUnit 4 in an isolated `/tmp` output directory, without invoking Gradle or writing shared Android build outputs. Cases cover unrelated-note privacy, Romanian/Cyrillic matching, title relevance, distant passages and bounds, escaped source content, and empty/common-word questions.
 
+## Visual answers and fast exam preparation (Lesson 8 follow-up)
+
+- LessonStudyAssistantScreen receives the current subject/lesson context and unfinished or upcoming homework topics. It searches the subject's local textbook index for related pages; one-tap chips ask the local model to review a topic, quiz the student, or explain a page. Linked citations open the exact local textbook page in Lesson's reader.
+- AiVisualizationParser renders numeric Markdown tables as native bar charts and arrow-separated steps as flow diagrams. “Explain visually” asks the local model for these compact formats plus a plain-language explanation; arbitrary generated images and general diagram languages are not rendered.
+- “Find images / portraits” is an explicit user action. It sends the prompt text to Wikimedia Commons' public API, displays thumbnails and available author/licence metadata, and links each image's file description/reuse terms. AI model prompts and local study records are not sent with the image search. The network feature requires internet; offline OCR, local inference, and textbook RAG remain local.
+- Diary OCR is implemented in the separate offline scanner and can hand recognized text to the local model for evidence-checked Room import. See [OCR notes](OCR.md).
+
 ## Compatibility and limits
 
 MediaPipe's published library remains available and its Java API is verified against the downloaded AAR. Official documentation now directs new projects toward LiteRT-LM, so this pinned provider should be replaced behind `AiProvider` once the newer SDK is evaluated against this project's Kotlin/minSdk constraints. The present dependency is Apache-2.0; model licences vary.
 
 No model inference has been executed in this pass. Actual supported phone/model combinations, time-to-first-token, thermal behaviour, model licence compliance, native crash resilience, and cancellation latency remain device qualification requirements. Java exception handling cannot prevent every failure inside native code. The app does not require AI to use the school organizer.
 
-Not yet implemented: OCR, table recognition, multimodal prompts, symbolic mathematics, online user-key providers, model downloader, hardware benchmark and automatic model selection. The textbook RAG path uses extracted/indexed text only and still needs end-to-end validation with a real compatible model.
+Not yet implemented: image input to the local LLM (multimodal prompts), arbitrary generated image/video, general Mermaid/SVG rendering, symbolic mathematics, online user-key providers, model downloader, hardware benchmark and automatic model selection. The textbook RAG path uses extracted/indexed text only; its context selection needs end-to-end validation with a real compatible model.
 
 ## Primary sources checked 2026-11-28
 

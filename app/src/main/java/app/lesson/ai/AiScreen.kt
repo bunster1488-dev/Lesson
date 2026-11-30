@@ -1,15 +1,23 @@
 package app.lesson.ai
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,22 +28,59 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.ui.LocalWords
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Library destination; model import and inference never require network access or a key. */
 @Composable fun AiScreen(
     lessonContext: String? = null,
     lessonSubjectId: Long? = null,
+    initialPrompt: String = "",
+    onInitialPromptConsumed: () -> Unit = {},
+    onAutoAnalysisResult: (String) -> Unit = {},
     onOpenBook: (Long, Int) -> Unit = { _, _ -> }
 ) {
     val vm: AiViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val w = LocalWords.current
     val context = LocalContext.current
-    var prompt by rememberSaveable { mutableStateOf("") }
+    var prompt by rememberSaveable { mutableStateOf(initialPrompt) }
     var gpu by rememberSaveable { mutableStateOf(false) }
     var useNotes by rememberSaveable { mutableStateOf(false) }
-    var useTextbooks by rememberSaveable { mutableStateOf(false) }
+    var useTextbooks by rememberSaveable { mutableStateOf(initialPrompt.isNotBlank()) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
+    var commonsImages by remember { mutableStateOf(emptyList<CommonsImage>()) }
+    var imageSearchBusy by remember { mutableStateOf(false) }
+    var imageSearchFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var autoPrompt by rememberSaveable { mutableStateOf("") }
+    var autoAnalysisPending by rememberSaveable { mutableStateOf(false) }
+    var autoSubmitted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(initialPrompt) {
+        if (initialPrompt.isNotBlank()) {
+            prompt = initialPrompt
+            useTextbooks = true
+            autoPrompt = initialPrompt
+            autoAnalysisPending = true
+            autoSubmitted = false
+            onInitialPromptConsumed()
+        }
+    }
+    LaunchedEffect(autoPrompt, state.modelBytes, state.busy) {
+        if (autoPrompt.isNotBlank() && state.modelBytes > 0 && !state.busy) {
+            val request = autoPrompt
+            autoPrompt = ""
+            autoSubmitted = true
+            vm.generate(request, gpu = false, useTextbooks = true, lessonContext = lessonContext, subjectId = lessonSubjectId)
+        }
+    }
+    LaunchedEffect(state.busy, state.answer, autoAnalysisPending) {
+        if (autoAnalysisPending && autoSubmitted && !state.busy && state.answer.isNotBlank()) {
+            autoAnalysisPending = false
+            onAutoAnalysisResult(state.answer)
+        }
+    }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importModel(uri)
     }
@@ -102,6 +147,52 @@ import java.util.Locale
             OutlinedTextField(value = prompt, onValueChange = { if (it.length <= 4000) prompt = it }, label = { Text(w.t("What are you studying?", "Что вы изучаете?", "Ce studiezi?")) }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, minLines = 3, supportingText = { Text("${prompt.length}/4000") })
         }
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilledTonalButton(
+                    enabled = prompt.isNotBlank() && !state.busy && !imageSearchBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val query = prompt.trim()
+                        imageSearchBusy = true
+                        imageSearchFailed = false
+                        commonsImages = emptyList()
+                        scope.launch {
+                            val images = runCatching { withContext(Dispatchers.IO) { WikimediaImageSearch.search(query) } }
+                            commonsImages = images.getOrDefault(emptyList())
+                            imageSearchFailed = images.isFailure
+                            imageSearchBusy = false
+                        }
+                    }
+                ) { Text(w.t("Find images / portraits", "Найти изображения / портреты", "Caută imagini / portrete")) }
+                TextButton(
+                    enabled = state.modelBytes > 0 && !state.busy && prompt.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val visualPrompt = w.t(
+                            "Explain this visually. When a process is involved, include one short arrow-separated flow line (A -> B -> C). When comparing numeric values, include a compact Markdown table with a numeric column. Then explain the visual in plain language: ",
+                            "Объясни это визуально. Для процесса добавь короткую цепочку этапов через стрелки (A -> B -> C). Для сравнения чисел добавь таблицу Markdown с числовым столбцом. Затем объясни схему простыми словами: ",
+                            "Explică vizual. Pentru un proces, include o succesiune scurtă cu săgeți (A -> B -> C). Pentru valori numerice, include un tabel Markdown compact cu o coloană numerică. Apoi explică pe scurt: "
+                        ) + prompt
+                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId)
+                    }
+                ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
+            }
+            Text(w.t("The image search phrase is sent to Wikimedia Commons. Image author and license are shown with each result.", "Фраза поиска отправляется в Wikimedia Commons. Автор и лицензия показаны у каждого изображения.", "Expresia de căutare este trimisă la Wikimedia Commons. Autorul și licența apar pentru fiecare rezultat."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (imageSearchBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(w.t("Searching freely licensed images…", "Ищем свободно лицензированные изображения…", "Se caută imagini cu licență liberă…")) }
+        if (imageSearchFailed) item { Text(w.t("Image search failed. Check your internet connection and retry.", "Не удалось выполнить поиск. Проверьте интернет и повторите попытку.", "Căutarea a eșuat. Verifică internetul și încearcă din nou."), color = MaterialTheme.colorScheme.error) }
+        items(commonsImages) { image ->
+            val bitmap = remember(image.imageBytes) { BitmapFactory.decodeByteArray(image.imageBytes, 0, image.imageBytes.size)?.asImageBitmap() }
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bitmap?.let { Image(it, contentDescription = image.title, modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Fit) }
+                    Text(image.title, style = MaterialTheme.typography.titleSmall)
+                    Text(w.t("Author: ", "Автор: ", "Autor: ") + image.author + " · " + w.t("License: ", "Лицензия: ", "Licență: ") + image.license, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(image.descriptionUrl))) } }) { Text(w.t("Source and reuse terms", "Источник и условия использования", "Sursa și condițiile de utilizare")) }
+                }
+            }
+        }
+        item {
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -140,6 +231,7 @@ import java.util.Locale
         }
         if (state.answer.isNotBlank()) item {
             Text(w.t("Model response", "Ответ модели", "Răspunsul modelului"), style = MaterialTheme.typography.titleMedium)
+            AiVisualizationParser.parse(state.answer)?.let { AiAnswerVisualization(it) }
             SelectionContainer { Text(state.answer) }
         }
         item { Text(w.t("Model answers may be wrong. Check calculations and sources. This session stays in memory and is not included in backups.", "Модель может ошибаться. Проверяйте вычисления и источники. Сеанс хранится в памяти и не включается в резервные копии.", "Modelul poate greși. Verifică calculele și sursele. Sesiunea se păstrează în memorie și nu este inclusă în copiile de siguranță."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

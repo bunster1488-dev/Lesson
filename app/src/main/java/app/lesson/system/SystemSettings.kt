@@ -2,6 +2,7 @@ package app.lesson.system
 
 import android.Manifest
 import android.content.Intent
+import android.app.NotificationManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +26,10 @@ import app.lesson.ui.SectionTitle
     var allowed by remember{mutableStateOf(SchoolReminders.notificationsAllowed(context))}
     var denied by remember{mutableStateOf(false)}
     var failure by remember{mutableStateOf(false)}
+    val supportsLiveUpdates = Build.VERSION.SDK_INT >= 36
+    val liveUpdatesAllowed = remember { if (supportsLiveUpdates) runCatching {
+        context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
+    }.getOrDefault(false) else false }
     fun change(value:Boolean){try{SchoolReminders.setEnabled(context,value);enabled=value;failure=false}catch(_:Exception){failure=true}}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         allowed=SchoolReminders.notificationsAllowed(context)
@@ -45,6 +50,20 @@ import app.lesson.ui.SectionTitle
             TextButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}.onFailure{failure=true}}){Text(w.t("Notification settings","Настройки уведомлений","Setări de notificare"))}
         }
         if(failure)Text(w.t("Could not update reminders. Please try again.","Не удалось обновить напоминания. Повторите попытку.","Mementourile nu au putut fi actualizate. Încearcă din nou."),color=MaterialTheme.colorScheme.error)
+        if (supportsLiveUpdates) {
+            Text(w.t("Live lesson update", "Live Update урока", "Live Update pentru lecție"), style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (liveUpdatesAllowed) w.t("Android allows promoted lesson updates.", "Android разрешает Live Updates урока.", "Android permite Live Updates pentru lecție.")
+                else w.t("Allow Live Updates in Android so the current subject, next lesson and break appear on the lock screen.", "Разрешите Live Updates в Android, чтобы видеть текущий урок, следующий предмет и перемену на экране блокировки.", "Permite Live Updates în Android pentru a vedea lecția curentă, următoarea disciplină și pauza pe ecranul de blocare."),
+                color=MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = {
+                val intent = Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS")
+                    .putExtra("android.provider.extra.APP_PACKAGE", context.packageName)
+                runCatching { context.startActivity(intent) }
+                    .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) } }
+            }) { Text(w.t("Open Live Updates settings", "Настройки Live Updates", "Setări Live Updates")) }
+        }
         Text(w.t("Home screen: add the Lesson widget using your launcher's widget picker. Tap its refresh icon after changing your timetable. Notifications may appear on a connected band if its companion app forwards Lesson notifications.","На главном экране добавьте виджет Lesson через меню виджетов лаунчера. После изменения расписания нажмите значок обновления. Уведомления могут появляться на браслете, если его приложение пересылает уведомления Lesson.","Adaugă widgetul Lesson din meniul de widgeturi al lansatorului. După modificarea orarului, apasă reîmprospătare. Notificările pot apărea pe o brățară dacă aplicația ei redirecționează notificările Lesson."),color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

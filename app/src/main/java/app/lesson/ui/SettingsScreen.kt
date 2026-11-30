@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
-@Composable fun SettingsScreen(p:Preferences,onChange:(Preferences)->Unit,onExport:()->Unit,onImport:()->Unit,canRecover:Boolean,onRecover:()->Unit) {
+@Composable fun SettingsScreen(p:Preferences,onChange:(Preferences)->Unit,onExport:()->Unit,onImport:()->Unit,canRecover:Boolean,onRecover:()->Unit,dndAccessGranted:Boolean=false,onRequestDndAccess:()->Unit={}) {
     val w=LocalWords.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
         SectionTitle(w.t("Appearance","Оформление","Aspect"))
@@ -31,6 +31,19 @@ import androidx.compose.ui.unit.dp
             trailingContent={Switch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
+        ListItem(
+            headlineContent={Text(w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor"))},
+            supportingContent={Text(w.t("Mutes ring and notification sounds and blocks interruptions while class is in session. Alarms stay available; previous sound settings are restored after class.", "Во время урока отключает звонки и уведомления, оставляя будильники. После урока прежние уровни звука и режим DND восстанавливаются.", "În timpul lecției oprește sunetele apelurilor și notificărilor, păstrând alarmele. După lecție restabilește setările anterioare."))},
+            trailingContent={Switch(p.silenceDuringLessons,{enabled ->
+                onChange(p.copy(silenceDuringLessons=enabled))
+                if (enabled && !dndAccessGranted) onRequestDndAccess()
+            },modifier=Modifier.semantics{contentDescription=w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
+        if (p.silenceDuringLessons && !dndAccessGranted) {
+            Text(w.t("Android requires special Do Not Disturb access to suppress notifications. Lesson will not change sound settings until you grant it.", "Android требует специальное разрешение «Не беспокоить». Lesson не будет менять звук, пока вы его не разрешите.", "Android solicită acces special la Nu deranja. Lesson nu modifică sunetul până nu acorzi accesul."), style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
+        }
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
         ListItem(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},

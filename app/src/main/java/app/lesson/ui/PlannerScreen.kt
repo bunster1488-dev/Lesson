@@ -53,6 +53,22 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     return now
 }
 
+@Composable private fun ExamBreakCard(subjectName: String, nextStart: String, onClick: () -> Unit) {
+    val w = LocalWords.current
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(w.t("Exam break", "Перемена после контрольной", "Pauză după test"), style = MaterialTheme.typography.titleMedium)
+            Text(
+                w.t("Continue your " + subjectName + " revision before the next lesson at " + nextStart + ".", "Продолжите подготовку по предмету «" + subjectName + "» до следующего урока в " + nextStart + ".", "Continuă recapitularea la " + subjectName + " până la următoarea lecție la " + nextStart + "."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                Text(w.t("Continue exam helper", "Продолжить помощник контрольной", "Continuă asistentul pentru test"))
+            }
+        }
+    }
+}
+
 @Composable fun PlannerScreen(
     subjects: List<SubjectEntity>,
     lessons: List<LessonEntity>,
@@ -71,6 +87,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onQuickAccess: (LessonEntity) -> Unit = onStudyLesson,
     quickLessonGestureEnabled: Boolean = true,
     onPrepareExam: (HomeworkEntity) -> Unit = {},
+    onContinueExamBreak: (HomeworkEntity, LessonEntity) -> Unit = { task, _ -> onPrepareExam(task) },
     showHomeTimetable: Boolean = true,
     showHomeAssignments: Boolean = true
 ) {
@@ -99,10 +116,33 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
     val minuteOfDay = now.hour * 60 + now.minute
     val lessonState = if (todayMode) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
+    val completedExamLesson = if (todayMode && lessonState is LessonContextState.Upcoming)
+        dayLessons.filter { it.startMinute + it.durationMinutes <= minuteOfDay }
+            .maxByOrNull { it.startMinute }?.takeIf { lesson ->
+                homework.any { it.subjectId == lesson.subjectId && it.kind == "EXAM" && it.dueEpochDay == today.toEpochDay() }
+            }
+    else null
+    val examBreakTask = completedExamLesson?.let { lesson ->
+        homework.firstOrNull { it.subjectId == lesson.subjectId && it.kind == "EXAM" && it.dueEpochDay == today.toEpochDay() }
+    }
     val active = when (val state = lessonState) {
         is LessonContextState.Active -> state.lesson
         is LessonContextState.Upcoming -> state.lesson
         else -> if (!todayMode && date == today) LessonTimetable.currentOrNext(dayLessons, minuteOfDay) else null
+    }
+    if (todayMode && lessonState is LessonContextState.Active) {
+        ActiveLessonFocusScreen(
+            state = lessonState,
+            subjectName = subjectMap[lessonState.lesson.subjectId]?.name.orEmpty(),
+            nextSubjectName = lessonState.nextLesson?.let { subjectMap[it.subjectId]?.name },
+            now = now,
+            lessonNumber = dayLessons.indexOfFirst { it.id == lessonState.lesson.id } + 1,
+            totalLessons = dayLessons.size,
+            onStudy = { onStudyLesson(lessonState.lesson) },
+            gestureEnabled = quickLessonGestureEnabled,
+            onQuickAccess = { onQuickAccess(lessonState.lesson) }
+        )
+        return
     }
     LazyColumn(Modifier.fillMaxSize(),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
         item {
@@ -169,6 +209,15 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             } else if(subjects.isEmpty()) {
                 EmptyPanel(w.t("Your day, in focus","Ваш день — под контролем","Ziua ta, mai clară"),w.t("Add your subjects to build your timetable. Everything stays on your device.","Добавьте предметы и своё расписание. Всё хранится на устройстве.","Adaugă disciplinele și orarul tău. Totul rămâne pe dispozitiv."),w.t("Add your first subject","Добавить первый предмет","Adaugă prima disciplină"),{onAdd("subject")})
             }
+            val breakTask = examBreakTask
+            val breakLesson = completedExamLesson
+            if (breakTask != null && breakLesson != null && lessonState is LessonContextState.Upcoming) {
+                ExamBreakCard(
+                    subjectName = subjectMap[breakLesson.subjectId]?.name.orEmpty(),
+                    nextStart = time(lessonState.lesson.startMinute),
+                    onClick = { onContinueExamBreak(breakTask, breakLesson) }
+                )
+            }
             if (!todayMode || showHomeTimetable) {
             if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
             if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
@@ -229,12 +278,142 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
         }
-        if(subjects.isNotEmpty())item {
+        if(!todayMode && subjects.isNotEmpty())item {
             SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})
             subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(Color(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
         }
     }
     if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={TextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={TextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
+}
+
+@Composable
+private fun ActiveLessonFocusScreen(
+    state: LessonContextState.Active,
+    subjectName: String,
+    nextSubjectName: String?,
+    now: LocalDateTime,
+    lessonNumber: Int,
+    totalLessons: Int,
+    onStudy: () -> Unit,
+    gestureEnabled: Boolean,
+    onQuickAccess: () -> Unit
+) {
+    val words = LocalWords.current
+    var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
+    var nowSecond by remember(state.lesson.id) { mutableIntStateOf(now.second) }
+    LaunchedEffect(state.lesson.id) {
+        while (true) {
+            nowSecond = LocalDateTime.now().second
+            delay(250)
+        }
+    }
+    val endSecond = state.lesson.startMinute * 60 + state.lesson.durationMinutes * 60
+    val currentSecond = now.hour * 3600 + now.minute * 60 + nowSecond
+    val remainingSeconds = (endSecond - currentSecond).coerceAtLeast(0)
+    val minutes = remainingSeconds / 60
+    val seconds = remainingSeconds % 60
+    val exactProgress = ((currentSecond - state.lesson.startMinute * 60).toFloat() /
+        (state.lesson.durationMinutes * 60)).coerceIn(0f, 1f)
+
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(420)) +
+            androidx.compose.animation.scaleIn(initialScale = 0.975f, animationSpec = androidx.compose.animation.core.tween(420))
+    ) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(Color.Black)
+            .testTag("active-lesson-focus")
+            .tripleDownSwipeGesture(
+                enabled = gestureEnabled,
+                onProgress = { swipeCount = it },
+                onComplete = onQuickAccess
+            )
+            .padding(horizontal = 26.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            subjectName.uppercase(words.locale),
+            color = Color.White,
+            style = MaterialTheme.typography.headlineSmall,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            maxLines = 2,
+            modifier = Modifier.semantics { contentDescription = words.t("Current lesson", "Текущий урок", "Lecția curentă") + ": $subjectName" }
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            words.t("LESSON $lessonNumber", "УРОК $lessonNumber", "LECȚIA $lessonNumber"),
+            color = Color(0xFF88888F),
+            style = MaterialTheme.typography.labelLarge
+        )
+        Spacer(Modifier.height(30.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val density = LocalDensity.current
+            val timerSize = minOf(76f, ((maxWidth.value - 12f) / (4.3f * density.fontScale))).sp
+            Text(
+                "%02d:%02d".format(minutes, seconds),
+                color = Color.White,
+                style = MaterialTheme.typography.displayLarge,
+                fontSize = timerSize,
+                lineHeight = timerSize * 1.12f,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-3).sp,
+                maxLines = 1,
+                modifier = Modifier.semantics {
+                    contentDescription = words.t("Time remaining", "Осталось времени", "Timp rămas") + " $minutes " + words.t("minutes", "минут", "minute") + " $seconds " + words.t("seconds", "секунд", "secunde")
+                }
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+        LinearProgressIndicator(
+            progress = { exactProgress },
+            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+            color = Color.White,
+            trackColor = Color(0xFF303036)
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            words.t("$minutes minutes remaining", "ОСТАЛОСЬ $minutes МИН", "MAI SUNT $minutes MIN"),
+            color = Color(0xFFB5B5BA),
+            style = MaterialTheme.typography.labelMedium
+        )
+        Spacer(Modifier.height(36.dp))
+        Text(
+            words.t("NEXT LESSON", "СЛЕДУЮЩИЙ УРОК", "LECȚIA URMĂTOARE"),
+            color = Color(0xFF77777E),
+            style = MaterialTheme.typography.labelSmall
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            nextSubjectName ?: words.t("No more lessons today", "На сегодня уроков больше нет", "Nu mai sunt lecții azi"),
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2
+        )
+        Spacer(Modifier.height(8.dp))
+        val breakMinutes = state.nextLesson?.let {
+            (it.startMinute - (state.lesson.startMinute + state.lesson.durationMinutes)).coerceAtLeast(0)
+        }
+        val breakText = when {
+            breakMinutes == null -> words.t("Last lesson today", "Последний урок сегодня", "Ultima lecție de azi")
+            breakMinutes == 0 -> words.t("Next lesson starts right after this one", "Следующий урок сразу после этого", "Următoarea lecție începe imediat")
+            else -> words.t(
+                "Break · ${time(state.lesson.startMinute + state.lesson.durationMinutes)}–${time(state.nextLesson.startMinute)} · $breakMinutes min",
+                "Перемена · ${time(state.lesson.startMinute + state.lesson.durationMinutes)}–${time(state.nextLesson.startMinute)} · $breakMinutes мин",
+                "Pauză · ${time(state.lesson.startMinute + state.lesson.durationMinutes)}–${time(state.nextLesson.startMinute)} · $breakMinutes min"
+            )
+        }
+        Text(breakText, color = Color(0xFFB5B5BA), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            words.t("$totalLessons lessons · ${state.laterLessons + 1} left", "Уроков сегодня: $totalLessons · осталось: ${state.laterLessons + 1}", "$totalLessons lecții · mai sunt ${state.laterLessons + 1}"),
+            color = Color(0xFF77777E), style = MaterialTheme.typography.labelSmall
+        )
+    }
+    }
 }
 
 

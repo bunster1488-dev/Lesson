@@ -71,3 +71,9 @@ Dispatch follows current machine load and scope isolation. No lifetime dispatch 
 
 - Timetable recurrence agent added date-wide cancellations, then implemented persistent LessCards decks, cards and four review ratings. Root integrated navigation, Room v4 and backup v4.
 - PDF export agent independently reviewed dock and menu routing. Custom reduced-motion effects are disabled as before. Stock Material sheet transitions remain open for native reduced-motion polish.
+
+## APK 8.8 · 30.11.2026
+
+- Root implemented compact active-lesson focus screen, API 36 Live Update notification, first-run notification permission request and global Unbounded / Google Sans Flex typography. Unbounded and Google Sans Flex are local variable font resources with OFL notices; obsolete Manrope/Inter resources were removed.
+- Targeted API 36 verification: compact/wide triple-swipe and disabled-state tests, active screen content/minimal navigation test, and Live Update notification privacy/countdown test passed. OCR + Room tests had passed earlier and were not repeated.
+- APK 8.8 arm64 and x86_64 assembled and launched/tested on API 36. See `LIVE_STATUS.md` and `FEATURE_MATRIX.md`. Physical-device lock-screen and OEM promotion behavior remain unverified.
