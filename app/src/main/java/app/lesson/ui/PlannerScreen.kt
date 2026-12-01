@@ -687,7 +687,7 @@ private fun ActiveLessonCard(
                 modifier = Modifier.semantics { contentDescription = words.t("Current time", "Текущее время", "Ora curentă") + " " + time(now.hour * 60 + now.minute) }
             )
             LinearProgressIndicator(
-                progress = { state.progress },
+                progress = { LessonTimetable.progressAt(state.lesson, now.hour * 60 + now.minute, now.second) },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)

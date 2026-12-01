@@ -57,6 +57,12 @@ object LessonTimetable {
     fun currentOrNext(dayLessons: List<LessonEntity>, minute: Int): LessonEntity? =
         dayLessons.firstOrNull { it.startMinute + it.durationMinutes > minute }
 
+    /** Progress with second precision for active timers and notification bars. */
+    fun progressAt(lesson: LessonEntity, minute: Int, second: Int): Float {
+        val elapsedSeconds = minute * 60 + second - lesson.startMinute * 60
+        return (elapsedSeconds.toFloat() / (lesson.durationMinutes * 60)).coerceIn(0f, 1f)
+    }
+
     /** Next school-day start/end boundary used to arm a single low-power background alarm. */
     fun nextBoundary(
         lessons: List<LessonEntity>,

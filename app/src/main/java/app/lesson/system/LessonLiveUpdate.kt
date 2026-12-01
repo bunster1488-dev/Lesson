@@ -9,8 +9,12 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import app.lesson.MainActivity
 import app.lesson.R
+import kotlin.math.roundToInt
+
+internal fun liveUpdateProgressUnits(progress: Float): Int = (progress.coerceIn(0f, 1f) * 1_000).roundToInt()
 
 /** Android Live Update for the user's active, time-sensitive school lesson. */
 object LessonLiveUpdate {
@@ -75,10 +79,10 @@ object LessonLiveUpdate {
                 if (Build.VERSION.SDK_INT >= 36) {
                     val accent = Color.rgb(211, 255, 101)
                     val style = Notification.ProgressStyle()
-                        .setProgress((progress.coerceIn(0f, 1f) * 1_000).toInt())
+                        .setProgress(liveUpdateProgressUnits(progress))
                         .setStyledByProgress(true)
                         .addProgressSegment(Notification.ProgressStyle.Segment(1_000).setColor(accent))
-                        .addProgressPoint(Notification.ProgressStyle.Point(1_000).setColor(accent))
+                        .setProgressTrackerIcon(Icon.createWithResource(app, R.drawable.ic_stat_lesson))
                     setStyle(style)
                 } else {
                     setContentText("$countdown · $remainingLabel")

@@ -187,13 +187,13 @@ import java.util.Locale
                     "Urmează · ${nextName ?: "nimic"}\n$breakDescription"
                 ),
                 secondsRemaining = (state.remainingMinutes * 60 - clock.value.second).coerceAtLeast(0),
-                progress = state.progress,
+                progress = LessonTimetable.progressAt(state.lesson, clock.value.hour * 60 + clock.value.minute, clock.value.second),
                 remainingLabel = w.t("Remaining", "До конца", "Rămân")
             )
         } else if (state is LessonContextState.Upcoming) {
             val item = state.lesson
             val subject = displayedSubject(item)?.name.orEmpty()
-            val until = (state.minutesUntilStart * 60 - clock.value.second).coerceAtLeast(0)
+            val until = (item.startMinute * 60 - (clock.value.hour * 3600 + clock.value.minute * 60 + clock.value.second)).coerceAtLeast(0)
             val previous = schedule.lastOrNull { it.startMinute + it.durationMinutes <= item.startMinute }
             val breakTotal = previous?.let { item.startMinute - (it.startMinute + it.durationMinutes) }?.coerceAtLeast(0) ?: 0
             val breakElapsed = if (breakTotal > 0) (breakTotal * 60 - until).coerceIn(0, breakTotal * 60) else 0

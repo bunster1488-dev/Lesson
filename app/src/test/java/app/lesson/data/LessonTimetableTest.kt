@@ -77,4 +77,11 @@ class LessonTimetableTest {
         assertEquals(LessonContextState.Upcoming(second, 15, 0), LessonTimetable.contextState(listOf(first, second), 585))
         assertEquals(LessonContextState.Finished, LessonTimetable.contextState(listOf(first, second), 640))
     }
+
+    @Test fun liveProgressUsesSecondsAndStaysWithinTheBar() {
+        val lesson = LessonEntity(1, 1, 1, 9 * 60, 45)
+        assertEquals(0f, LessonTimetable.progressAt(lesson, 9 * 60, 0), 0.0001f)
+        assertEquals(.5f, LessonTimetable.progressAt(lesson, 9 * 60 + 22, 30), 0.0001f)
+        assertEquals(1f, LessonTimetable.progressAt(lesson, 10 * 60, 0), 0.0001f)
+    }
 }

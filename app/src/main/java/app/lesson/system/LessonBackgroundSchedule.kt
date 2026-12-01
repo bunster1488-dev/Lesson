@@ -71,8 +71,12 @@ object LessonBackgroundSchedule {
         val baseToday = LessonTimetable.lessonsOn(lessons, today, today.toEpochDay() in closedDays, temporaryOverrides[today.toEpochDay()])
         val effectiveToday = ScheduleChangeResolver.effective(baseToday, emptyList(), today, schoolClass, scheduleChanges).lessons
         val state = LessonTimetable.contextState(effectiveToday, now.hour * 60 + now.minute)
-        val nextBreakProgressTick = if (state is LessonContextState.Upcoming && effectiveToday.any { it.startMinute + it.durationMinutes <= state.lesson.startMinute }) now.withSecond(0).plusMinutes(1) else null
-        val next = listOfNotNull(boundary, nextBreakProgressTick).filter { it.isAfter(now) }.minOrNull()
+        val hasBreakInProgress = state is LessonContextState.Upcoming &&
+            effectiveToday.any { it.startMinute + it.durationMinutes <= state.lesson.startMinute }
+        val nextProgressTick = if (state is LessonContextState.Active || hasBreakInProgress) {
+            now.withSecond(0).withNano(0).plusMinutes((5 - now.minute % 5).toLong())
+        } else null
+        val next = listOfNotNull(boundary, nextProgressTick).filter { it.isAfter(now) }.minOrNull()
         return next?.let {
             it.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
@@ -121,14 +125,15 @@ object LessonBackgroundSchedule {
                 LessonLiveUpdate.update(
                     app, displaySubject(state.lesson)?.name.orEmpty(),
                     words.t("Next · ${nextName ?: "No next lesson"}\n$breakDescription", "Далее · ${nextName ?: "уроков нет"}\n$breakDescription", "Urmează · ${nextName ?: "nimic"}\n$breakDescription"),
-                    (state.remainingMinutes * 60 - now.second).coerceAtLeast(0), state.progress,
+                    (state.remainingMinutes * 60 - now.second).coerceAtLeast(0),
+                    LessonTimetable.progressAt(state.lesson, now.hour * 60 + now.minute, now.second),
                     words.t("Remaining", "До конца", "Rămân")
                 )
             }
             is LessonContextState.Upcoming -> {
                 val item = state.lesson
                 val subject = displaySubject(item)?.name.orEmpty()
-                val until = (state.minutesUntilStart * 60 - now.second).coerceAtLeast(0)
+                val until = (item.startMinute * 60 - (now.hour * 3600 + now.minute * 60 + now.second)).coerceAtLeast(0)
                 val previous = day.lastOrNull { it.startMinute + it.durationMinutes <= item.startMinute }
                 val breakTotal = previous?.let { item.startMinute - (it.startMinute + it.durationMinutes) }?.coerceAtLeast(0) ?: 0
                 val breakElapsed = if (breakTotal > 0) (breakTotal * 60 - until).coerceIn(0, breakTotal * 60) else 0
