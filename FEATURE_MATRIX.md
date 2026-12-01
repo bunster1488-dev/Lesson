@@ -162,3 +162,18 @@
 - **Lock-screen Live Update:** the notification is public, ongoing and includes countdown/progress. API 36 device notification service reported package `app.lesson`, channel `lesson-live-class`, `ONGOING_EVENT`, and notification `vis=PUBLIC`. The native countdown is no longer repeated in body text; the body carries next-lesson/break detail. Android keeps channel visibility at `VISIBILITY_NO_OVERRIDE` and inherits the user's system privacy choice. The AVD has no configured keyguard, so it could not verify the rendered lock-screen surface; physical Redmi/OEM and OS privacy settings remain external acceptance checks.
 - **Visual pass:** API 36 review covered Today with lessons/homework, Planner with an exam-break card, Progress with a grade, Library, LessCards empty state, AI Engine, Settings, and Progress at 1920×1080. AMOLED/graphite surfaces, Unbounded headings and Google Sans Flex reading text are consistent. No liquid-glass treatment or font substitutions were introduced. Progress remained centered at the wide viewport size.
 - **Open visual/acceptance items:** physical Redmi lock-screen behavior, a new large-font screenshot pass across every screen, imported populated book/vision inference, and populated LessCards study flow remain unverified. See [design audit](DESIGN_AUDIT.md).
+
+## 8.24 audit follow-up
+
+- Home tomorrow summary: fully implemented for Russian, Romanian and English count wording.
+- Android 16 visual/runtime spot check: Calculator, Diary Scan, Substitutions, Home Widget settings and AI Engine/provider setup opened and inspected. API key fields remain reachable while model options are present.
+- Lock-screen Live Update rendering: notification is ongoing and requests public visibility; final appearance remains device/OEM and user-setting dependent, and could not be observed on the current AVD keyguard.
+
+## 8.24 implementation follow-up
+
+- Active lesson: the triple-down detector is attached at the app content root while an active lesson exists; the ordinary lesson screen stays minimal. Automated API 36 coverage was interrupted when the managed emulator disconnected; the remaining swipe scenarios need a fresh device run.
+- Illness: “Я болею” is stored by date, suppresses the lesson focus, Live Update and lesson quieting, and shows “Я выздоровел” on Today. The launcher widget reflects the away day too.
+- Launcher home screen: Settings can request one-tap placement of the Lesson widget through the Android launcher. The widget uses a native countdown during class/break and refreshes at timetable state transitions, avoiding per-second app wakeups. Placement still requires launcher confirmation.
+- Android 16 Live Update: corrected the system promotion-settings action and removed colorization, which Android explicitly rejects for promoted Live Updates. Notification shade/lock-screen eligibility still depends on notification permission, the user's promoted-notification setting and OEM policy.
+- AI attachments: chat accepts image, PDF and common text/document files; image requests are sent only to an enabled remote provider with consent. OpenRouter model capability lookup uses its official API `input_modalities`; an actual user key/provider response was not available for end-to-end verification.
+- The phone emulator dropped offline during the 50-test API 36 run after 40 cases. Six assertions were recorded, including stale screen copy and one duplicated selector; two tests did not finish. Source expectations were updated and the build/test APKs reassembled, but API 36 instrumentation needs a fresh run.

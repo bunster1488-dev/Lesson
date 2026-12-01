@@ -27,7 +27,7 @@ object HomeWidgetSize {
     fun sanitize(value: Int): Int = value.coerceIn(COMPACT, EXPANDED)
 }
 
-data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="",val homeWidgetSizes:Map<String,Int> = emptyMap())
+data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="",val homeWidgetSizes:Map<String,Int> = emptyMap(),val awayDays:Set<Long> = emptySet())
 class PreferencesStore(context:Context) {
     private val store = context.applicationContext.lessonPreferences
     private val theme = stringPreferencesKey("theme")
@@ -44,6 +44,7 @@ class PreferencesStore(context:Context) {
     private val homeWidgetSizesKey = stringPreferencesKey("home-widget-sizes")
     private val schoolClassKey = stringPreferencesKey("school-class")
     private val calculatorHistoryKey = stringPreferencesKey("calculator-history")
+    private val awayDaysKey = stringPreferencesKey("away-days")
     private val data = store.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }
@@ -51,7 +52,7 @@ class PreferencesStore(context:Context) {
         val legacy = buildList { if (preferences[homeTimetable] != false) add("schedule"); if (preferences[homeAssignments] != false) add("assignments") }
         val widgets = preferences[homeWidgetsKey]?.let(::decodeHomeWidgets) ?: (listOf("lesson") + legacy)
         val sizes = preferences[homeWidgetSizesKey]?.let(::decodeHomeWidgetSizes).orEmpty()
-        Preferences(preferences[theme]?:"amoled",preferences[language]?:"system",preferences[motion]?:false,preferences[haptics]?:true,preferences[accent]?:0,preferences[quickLessonGesture]?:true,preferences[homeTimetable]?:true,preferences[homeAssignments]?:true,preferences[silenceDuringLessons]?:true,preferences[homeAssignmentsFirst]?:false,HomeWidgetIds.sanitize(widgets),preferences[schoolClassKey].orEmpty(),sizes)
+        Preferences(preferences[theme]?:"amoled",preferences[language]?:"system",preferences[motion]?:false,preferences[haptics]?:true,preferences[accent]?:0,preferences[quickLessonGesture]?:true,preferences[homeTimetable]?:true,preferences[homeAssignments]?:true,preferences[silenceDuringLessons]?:true,preferences[homeAssignmentsFirst]?:false,HomeWidgetIds.sanitize(widgets),preferences[schoolClassKey].orEmpty(),sizes,decodeAwayDays(preferences[awayDaysKey]))
     }
     val calculatorHistory = data.map { readCalculatorHistory(it[calculatorHistoryKey]) }
 
@@ -73,7 +74,12 @@ class PreferencesStore(context:Context) {
         }
     }
 
-    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30) } }
+    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30);it[awayDaysKey]=JSONArray(p.awayDays.sorted()).toString() } }
+
+    private fun decodeAwayDays(raw: String?): Set<Long> = runCatching {
+        val json = JSONArray(raw ?: "[]")
+        List(minOf(json.length(), 90)) { json.getLong(it) }.toSet()
+    }.getOrDefault(emptySet())
 
     private fun decodeHomeWidgets(raw: String): List<String> = runCatching {
         val json = JSONArray(raw)

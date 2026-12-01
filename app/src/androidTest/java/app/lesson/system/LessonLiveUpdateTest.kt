@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,7 @@ class LessonLiveUpdateTest {
         assertNotEquals(0, notification.flags and Notification.FLAG_ONGOING_EVENT)
         assertEquals("Mathematics", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
+        assertFalse("Colorized notifications cannot qualify for a Live Update", notification.extras.getBoolean(Notification.EXTRA_COLORIZED, false))
         assertTrue("API 36 should recognize the notification as promotable; notification=$notification, channel=${manager.getNotificationChannel("lesson-live-class")?.importance}", notification.hasPromotableCharacteristics())
     }
 }

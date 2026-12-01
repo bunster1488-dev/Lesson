@@ -15,9 +15,9 @@ internal fun Modifier.tripleDownSwipeGesture(
     onComplete: () -> Unit
 ): Modifier = pointerInput(enabled) {
     if (!enabled) return@pointerInput
-    val counter = TripleDownSwipeCounter()
+    val counter = TripleDownSwipeCounter(sequenceTimeoutMs = 6_000L)
     val minDistance = 72.dp.toPx()
-    val maxHorizontalDrift = 56.dp.toPx()
+    val maxHorizontalDrift = 84.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         var last = down
@@ -31,7 +31,7 @@ internal fun Modifier.tripleDownSwipeGesture(
         val dy = last.position.y - down.position.y
         val duration = last.uptimeMillis - down.uptimeMillis
         val validDown = !multiTouch && dy >= minDistance &&
-            abs(dx) <= maxHorizontalDrift && duration in 80L..900L
+            abs(dx) <= maxHorizontalDrift && duration in 60L..1_500L
         val complete = counter.record(validDown, last.uptimeMillis)
         onProgress(counter.count)
         if (complete) onComplete()

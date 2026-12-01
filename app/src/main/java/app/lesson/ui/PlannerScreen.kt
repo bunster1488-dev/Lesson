@@ -2,6 +2,7 @@
 package app.lesson.ui
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -26,9 +27,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import app.lesson.data.*
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -97,6 +100,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     schoolClass: String = "",
     homeWidgetOrder: List<String> = HomeWidgetIds.defaults,
     homeWidgetSizes: Map<String, Int> = emptyMap(),
+    awayDays: Set<Long> = emptySet(),
+    onToggleAway: (Long) -> Unit = {},
     onOpenHomeWidget: (String) -> Unit = {}
 ) {
     val w = LocalWords.current
@@ -122,7 +127,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     }
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
     fun subjectFor(lesson: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[lesson.id] ?: subjectMap[lesson.subjectId]
-    val dayLessons = effectiveSchedule.lessons.filter { lesson ->
+    val isAway = epochDay in awayDays
+    val dayLessons = if (isAway) emptyList() else effectiveSchedule.lessons.filter { lesson ->
         subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
@@ -161,7 +167,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             lessonNumber = dayLessons.indexOfFirst { it.id == lessonState.lesson.id } + 1,
             totalLessons = dayLessons.size,
             gestureEnabled = quickLessonGestureEnabled,
-            onQuickAccess = { onQuickAccess(lessonState.lesson) }
+            onQuickAccess = { onQuickAccess(lessonState.lesson) },
+            onToggleAway = { onToggleAway(today.toEpochDay()) }
         )
         return
     }
@@ -244,6 +251,21 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         }
     }
     LazyColumn(Modifier.fillMaxSize(),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+        if (todayMode) item {
+            if (today.toEpochDay() in awayDays) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(w.t("You're home sick today", "Сегодня ты дома, болеешь", "Ești acasă bolnav azi"), style = MaterialTheme.typography.titleMedium)
+                            Text(w.t("Lesson focus, Live Update and lesson quieting are paused for today.", "Режим урока, Live Update и тихий режим уроков сегодня приостановлены.", "Modul lecție, Live Update și silențierea lecțiilor sunt oprite azi."), style = MaterialTheme.typography.bodySmall)
+                        }
+                        LessonButton(onClick = { onToggleAway(today.toEpochDay()) }) { Text(w.t("I'm recovered", "Я выздоровел", "M-am însănătoșit")) }
+                    }
+                }
+            } else {
+                LessonTextButton(onClick = { onToggleAway(today.toEpochDay()) }) { Text(w.t("I'm sick today · pause lessons", "Я болею · выключить уроки на сегодня", "Sunt bolnav · oprește lecțiile azi")) }
+            }
+        }
         item {
             if(subjects.isNotEmpty()||!todayMode) {
             PlannerDateControls(date, today, date.toEpochDay(), onDate, onChooseMonth={picker=true})
@@ -369,10 +391,24 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 } else "$subjectName · ${firstTask.text}"
                 val tomorrowSummary = if (tomorrowFirst != null) {
                     val count = tomorrowLessons.size
+                    val classCount = when (w.locale.language) {
+                        "ru" -> {
+                            val mod100 = count % 100
+                            val mod10 = count % 10
+                            when {
+                                mod100 in 11..14 -> "уроков"
+                                mod10 == 1 -> "урок"
+                                mod10 in 2..4 -> "урока"
+                                else -> "уроков"
+                            }
+                        }
+                        "ro" -> if (count == 1) "lecție" else "lecții"
+                        else -> if (count == 1) "class" else "classes"
+                    }
                     w.t(
-                        "Tomorrow starts with ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} at ${time(tomorrowFirst.startMinute)} · $count classes",
-                        "Завтра первым будет ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} в ${time(tomorrowFirst.startMinute)} · уроков: $count",
-                        "Mâine începi cu ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} la ${time(tomorrowFirst.startMinute)} · lecții: $count"
+                        "Tomorrow starts with ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} at ${time(tomorrowFirst.startMinute)} · $count $classCount",
+                        "Завтра первым будет ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} в ${time(tomorrowFirst.startMinute)} · $count $classCount",
+                        "Mâine începi cu ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} la ${time(tomorrowFirst.startMinute)} · $count $classCount"
                     )
                 } else w.t("No classes are scheduled for tomorrow.", "На завтра уроков по расписанию нет.", "Mâine nu sunt lecții în orar.")
                 AfterSchoolCoachCard(
@@ -489,7 +525,8 @@ private fun ActiveLessonFocusScreen(
     lessonNumber: Int,
     totalLessons: Int,
     gestureEnabled: Boolean,
-    onQuickAccess: () -> Unit
+    onQuickAccess: () -> Unit,
+    onToggleAway: () -> Unit
 ) {
     val words = LocalWords.current
     var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
@@ -546,15 +583,11 @@ private fun ActiveLessonFocusScreen(
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val density = LocalDensity.current
             val timerSize = minOf(76f, ((maxWidth.value - 12f) / (4.3f * density.fontScale))).sp
-            Text(
-                "%02d:%02d".format(minutes, seconds),
+            AnimatedTimeDigits(
+                value = "%02d:%02d".format(minutes, seconds),
                 color = Color.White,
-                style = MaterialTheme.typography.displayLarge,
                 fontSize = timerSize,
-                lineHeight = timerSize * 1.12f,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = (-3).sp,
-                maxLines = 1,
+                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum", lineHeight = timerSize * 1.12f, fontWeight = FontWeight.Medium, letterSpacing = (-3).sp),
                 modifier = Modifier.semantics {
                     contentDescription = words.t("Time remaining", "Осталось времени", "Timp rămas") + " $minutes " + words.t("minutes", "минут", "minute") + " $seconds " + words.t("seconds", "секунд", "secunde")
                 }
@@ -605,6 +638,9 @@ private fun ActiveLessonFocusScreen(
             words.t("$totalLessons lessons · ${state.laterLessons + 1} left", "Уроков сегодня: $totalLessons · осталось: ${state.laterLessons + 1}", "$totalLessons lecții · mai sunt ${state.laterLessons + 1}"),
             color = Color(0xFF77777E), style = MaterialTheme.typography.labelSmall
         )
+        LessonTextButton(onClick = onToggleAway, modifier = Modifier.fillMaxWidth()) {
+            Text(words.t("I'm sick today", "Я болею · выключить уроки сегодня", "Sunt bolnav azi"))
+        }
     }
     }
 }
@@ -645,10 +681,9 @@ private fun ActiveLessonCard(
                 maxLines = 2,
                 modifier = Modifier.semantics { contentDescription = words.t("Current lesson", "Текущий урок", "Lecția curentă") + ": $subjectName" }
             )
-            Text(
-                time(now.hour * 60 + now.minute),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.SemiBold,
+            AnimatedTimeDigits(
+                value = time(now.hour * 60 + now.minute),
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.semantics { contentDescription = words.t("Current time", "Текущее время", "Ora curentă") + " " + time(now.hour * 60 + now.minute) }
             )
             LinearProgressIndicator(
@@ -686,6 +721,33 @@ private fun ActiveLessonCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun AnimatedTimeDigits(
+    value: String,
+    style: ComposeTextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified
+) {
+    val resolvedStyle = style.copy(
+        fontSize = if (fontSize == TextUnit.Unspecified) style.fontSize else fontSize,
+        color = if (color == Color.Unspecified) style.color else color
+    )
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        value.forEachIndexed { index, digit ->
+            if (digit == ':') Text(":", style = resolvedStyle)
+            else AnimatedContent(
+                targetState = digit,
+                transitionSpec = {
+                    (slideInVertically(animationSpec = tween(170)) { -it / 2 } + fadeIn(tween(140))) togetherWith
+                        (slideOutVertically(animationSpec = tween(150)) { it / 2 } + fadeOut(tween(120)))
+                },
+                label = "time-digit-$index"
+            ) { current -> Text(current.toString(), style = resolvedStyle) }
         }
     }
 }

@@ -14,6 +14,7 @@ internal class RemoteAiProvider(
     private val config: RemoteAiConfig,
     private val cancelled: AtomicBoolean,
     private val pageImages: List<RemoteBookPageImage> = emptyList(),
+    private val chatImages: List<RemoteChatImage> = emptyList(),
     private val onRetry: (Int, Long) -> Unit = { _, _ -> }
 ) : AiProvider {
     @Volatile private var connection: HttpURLConnection? = null
@@ -25,10 +26,14 @@ internal class RemoteAiProvider(
         val fullPrompt = NotesRetriever.prompt(prompt, selected)
         val base = config.endpoint.trimEnd('/')
         val endpoint = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
-        val content = if (pageImages.isEmpty()) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
+        val content = if (pageImages.isEmpty() && chatImages.isEmpty()) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
             pageImages.take(MAX_BOOK_IMAGES).forEach { page ->
                 put(JSONObject().put("type", "text").put("text", "Imported textbook page ${page.pageNumber + 1}: ${page.title}"))
                 put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${Base64.encodeToString(page.jpegBytes, Base64.NO_WRAP)}")))
+            }
+            chatImages.take(MAX_CHAT_IMAGES).forEach { image ->
+                put(JSONObject().put("type", "text").put("text", "User attachment: ${image.name.take(160)}"))
+                put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${Base64.encodeToString(image.jpegBytes, Base64.NO_WRAP)}")))
             }
         }
         fun payload(messageContent: Any) = JSONObject()
@@ -62,7 +67,7 @@ internal class RemoteAiProvider(
                 if (status !in 200..299) {
                     val message = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
                     val failure = RemoteAiHttpException(status, "AI API ($status): ${message.ifBlank { "проверьте ключ, модель и квоту" }.take(180)}")
-                    if (!failure.retryable && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
+                    if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
                         visionFallbackTried = true
                         requestPayload = payload(fullPrompt)
                         onRetry(0, 0)
@@ -149,3 +154,4 @@ internal object RetryPolicy {
 }
 
 private const val MAX_BOOK_IMAGES = 2
+        private const val MAX_CHAT_IMAGES = 4

@@ -66,10 +66,10 @@ class EditorAndHomeworkTest {
                 }
             }
         }
-        compose.onNodeWithText("Sunday classroom").assertIsDisplayed()
+        compose.onNodeWithText("SUNDAY CLASS").assertIsDisplayed()
         compose.runOnIdle { clock.value = before.plusMinutes(1) }
-        compose.onNodeWithText("Monday classroom").assertIsDisplayed()
-        compose.onNodeWithText("Sunday classroom").assertDoesNotExist()
+        compose.onNodeWithText("MONDAY CLASS").assertIsDisplayed()
+        compose.onNodeWithText("SUNDAY CLASS").assertDoesNotExist()
     }
 
     @Test fun finishedSchoolDaySuggestsNextHomeworkAndTomorrowLesson() {
@@ -95,7 +95,7 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("Lesson’s plan for the rest of the day").assertIsDisplayed()
         compose.onNodeWithText("Get tomorrow’s homework ready").assertIsDisplayed()
         compose.onNodeWithText("Mathematics · Read chapter four").assertIsDisplayed()
-        compose.onNodeWithText("Tomorrow starts with Chemistry at 10:00 · 1 classes").assertIsDisplayed()
+        compose.onNodeWithText("Tomorrow starts with CHEMISTRY at 10:00 · 1 class").assertIsDisplayed()
     }
 
     @Test fun afterSchoolCoachPrioritizesAnUpcomingExamAndOpensPreparation() {
@@ -139,7 +139,7 @@ class EditorAndHomeworkTest {
                 }
             }
         }
-        compose.onAllNodesWithText("Compact").onFirst().performClick()
+        compose.onAllNodesWithText("S").onFirst().performClick()
         assertEquals("lesson" to HomeWidgetSize.COMPACT, selected)
     }
 
@@ -251,27 +251,48 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("10:20").assertExists()
     }
 
-    @Test fun activeLessonShowsClockProgressAndExplicitStudyEntry() {
+    @Test fun activeLessonShowsMinimalClockProgressAndSubject() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45, room = "Room 4")
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
-        val opened = AtomicBoolean(false)
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     PlannerScreen(
                         subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
                         onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
-                        clock = clock, onStudyLesson = { opened.set(it.id == lesson.id) }
+                        clock = clock
                     )
                 }
             }
         }
-        compose.onNodeWithContentDescription("Current lesson: Mathematics").assertIsDisplayed()
-        compose.onNodeWithText("09:15").assertIsDisplayed()
-        compose.onNodeWithText("30 min until the break").assertIsDisplayed()
-        compose.onNodeWithText("Study this lesson").performClick()
-        assertTrue(opened.get())
+        compose.onNodeWithText("MATHEMATICS").assertIsDisplayed()
+        compose.onNodeWithText("УРОК 6").assertDoesNotExist()
+        compose.onNodeWithText("LESSON 6").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Time remaining 30 minutes 0 seconds").assertIsDisplayed()
+        compose.onNodeWithText("NEXT LESSON").assertIsDisplayed()
+    }
+
+    @Test fun awayDayPausesLessonAndOffersRecoveredAction() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
+        var recovered = false
+        val clock = mutableStateOf(LocalDate.ofEpochDay(date).atTime(9, 15))
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                        onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock,
+                        awayDays = setOf(date), onToggleAway = { recovered = true }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("You're home sick today").assertIsDisplayed()
+        compose.onNodeWithText("I'm recovered").performClick()
+        assertTrue(recovered)
+        compose.onNodeWithText("MATHEMATICS").assertDoesNotExist()
     }
 
     @Test fun upcomingExamOffersVisibleAiPreparationEntry() {

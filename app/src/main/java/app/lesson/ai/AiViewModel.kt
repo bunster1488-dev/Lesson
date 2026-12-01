@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.net.Uri
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.os.Environment
@@ -12,6 +13,8 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.room.withTransaction
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonAiSessionEntity
+import app.lesson.library.DocumentTextExtraction
+import app.lesson.library.LocalDocumentText
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +34,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.io.ByteArrayOutputStream
 
-internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT }
+internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT, ATTACHMENT }
 internal data class AiState(
     val modelName: String = "",
     val modelBytes: Long = 0,
@@ -349,20 +352,26 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         lessonContext: String? = null,
         subjectId: Long? = null,
         allowRemote: Boolean = false,
-        includeVisualBookPages: Boolean = false
+        includeVisualBookPages: Boolean = false,
+        attachments: List<AiChatAttachment> = emptyList()
     ) {
         val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
         val useRemote = remoteConfig != null
         if (mutable.value.busy || (!useRemote && !model.isFile) || prompt.isBlank()) return
+        val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
+        if (selectedAttachments.any { it.mimeType.startsWith("image/", true) } && !useRemote) {
+            mutable.update { it.copy(problem = AiProblem.ATTACHMENT, errorDetail = "Image attachments require an enabled remote vision model and explicit cloud consent.") }
+            return
+        }
         if (!useRemote && model.length() > maximumModelBytes) {
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages)
+        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages, selectedAttachments)
         pendingRequest = requestSpec
         mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING) }
         mutable.value.studySession?.takeIf { it.subjectId == subjectId }?.let { session ->
-            val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "")
+            val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
             val history = persistStudySession(pending)
             mutable.update { it.copy(studySession = pending, studyHistory = history) }
         }
@@ -374,6 +383,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     retrieveSources(prompt, useNotes, useTextbooks, subjectId, operationCancellation)
                 } else emptyList()
                 if (operationCancellation.get()) throw CancellationException()
+                val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation)
                 val pageImages = if (useRemote && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
                 val contextualPrompt = buildString {
                     lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
@@ -383,11 +393,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     session?.turns?.takeLast(4)?.forEach { turn ->
                         append("Previous study exchange:\nStudent: ").append(turn.question.take(1000))
                             .append("\nTutor: ").append(turn.answer.take(1800)).append("\n")
+                        if (turn.attachmentNames.isNotEmpty()) append("Previous attachments: ").append(turn.attachmentNames.joinToString().take(400)).append("\n")
                     }
+                    if (preparedAttachments.text.isNotBlank()) append(preparedAttachments.text).append("\n")
                     append("Student question:\n").append(prompt.trim())
                 }
                 mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
-                val engine: AiProvider = if (useRemote) RemoteAiProvider(remoteConfig!!, operationCancellation, pageImages) { attempt, delay ->
+                val engine: AiProvider = if (useRemote) RemoteAiProvider(remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images) { attempt, delay ->
                     mutable.update { it.copy(retrying = true, retryAttempt = attempt, retryDelayMillis = delay, phase = AiSessionPhase.GENERATING) }
                 } else MediaPipeProvider(app, model, gpu, operationCancellation)
                 engine.use {
@@ -397,7 +409,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         updateStudyPartial(prompt, partial)
                     }
                     val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
-                    val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "")
+                    val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000), selectedAttachments.map { it.name }.take(5))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList())
                     val history = updatedSession?.let(::persistStudySession)
                     pendingRequest = null
                     mutable.update { it.copy(answer = answer, studySession = updatedSession ?: it.studySession, studyHistory = history ?: it.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
@@ -406,7 +418,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 // Keep any partial response; the UI explicitly marks a stopped request.
                 mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
             } catch (error: Exception) {
-                if (!operationCancellation.get()) mutable.update { it.copy(retrying = false, errorDetail = error.message?.take(240), problem = if (error.message == "PROMPT_TOO_LONG") AiProblem.PROMPT else AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
+                if (!operationCancellation.get()) mutable.update { it.copy(retrying = false, errorDetail = error.message?.take(240), problem = when (error.message) { "PROMPT_TOO_LONG" -> AiProblem.PROMPT; "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD" -> AiProblem.ATTACHMENT; else -> AiProblem.INFERENCE }, phase = AiSessionPhase.FAILED) }
             } catch (_: LinkageError) {
                 mutable.update { it.copy(retrying = false, problem = AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
             } catch (_: OutOfMemoryError) {
@@ -441,12 +453,130 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(problem = AiProblem.REMOTE_CONSENT, errorDetail = null) }
                 return
             }
-            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages)
+            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments)
             return
         }
         val session = mutable.value.studySession ?: return
         if (session.pendingQuestion.isBlank()) return
-        generate(session.pendingQuestion, gpu, useNotes, true, session.context, session.subjectId, allowRemote, includeVisualBookPages)
+        generate(session.pendingQuestion, gpu, useNotes, true, session.context, session.subjectId, allowRemote, includeVisualBookPages, session.pendingAttachments)
+    }
+
+    private fun prepareChatAttachments(
+        attachments: List<AiChatAttachment>,
+        useRemote: Boolean,
+        cancellation: AtomicBoolean
+    ): PreparedChatAttachments {
+        if (attachments.isEmpty()) return PreparedChatAttachments()
+        val text = StringBuilder()
+        val images = mutableListOf<RemoteChatImage>()
+        var usedText = 0
+        var usedBytes = 0L
+        attachments.take(MAX_CHAT_ATTACHMENTS).forEach { attachment ->
+            if (cancellation.get()) throw CancellationException()
+            val uri = Uri.parse(attachment.uri)
+            when {
+                attachment.mimeType.startsWith("image/", true) -> {
+                    if (!useRemote) error("ATTACH_IMAGE_REQUIRES_CLOUD")
+                    if (images.size >= MAX_CHAT_IMAGES) error("ATTACHMENT_TOO_LARGE")
+                    val bytes = readChatAttachment(uri, MAX_CHAT_FILE_BYTES.coerceAtMost(MAX_CHAT_TOTAL_BYTES - usedBytes))
+                    usedBytes += bytes.size
+                    images += RemoteChatImage(attachment.name, "image/jpeg", toChatJpeg(bytes))
+                }
+                attachment.mimeType.equals("application/pdf", true) || attachment.name.endsWith(".pdf", true) -> {
+                    val sourceBytes = readChatAttachment(uri, MAX_CHAT_FILE_BYTES.coerceAtMost(MAX_CHAT_TOTAL_BYTES - usedBytes))
+                    usedBytes += sourceBytes.size
+                    val extraction = kotlinx.coroutines.runBlocking { LocalDocumentText.extract(app, uri, "application/pdf", attachment.name) }
+                    val pages = (extraction as? DocumentTextExtraction.Success)?.pages.orEmpty()
+                    val pageText = pages.joinToString("\n") { "Page ${it.pageIndex + 1}: ${it.text}" }.take((MAX_CHAT_TEXT_CHARS - usedText).coerceAtLeast(0))
+                    if (pageText.isNotBlank()) {
+                        text.append("Attached PDF (").append(attachment.name.take(160)).append("):\n").append(pageText).append("\n")
+                        usedText += pageText.length
+                    }
+                    val pdfImages = if (useRemote && images.size < MAX_CHAT_IMAGES) renderAttachedPdfPages(uri, attachment.name, cancellation) else emptyList()
+                    images += pdfImages.take((MAX_CHAT_IMAGES - images.size).coerceAtLeast(0))
+                    if (pageText.isBlank() && pdfImages.isEmpty()) error("ATTACHMENT_UNSUPPORTED")
+                }
+                attachment.mimeType.startsWith("text/", true) || attachment.name.endsWith(".md", true) || attachment.name.endsWith(".csv", true) || attachment.name.endsWith(".json", true) -> {
+                    val remaining = MAX_CHAT_TEXT_CHARS - usedText
+                    if (remaining <= 0) return@forEach
+                    val bytes = readChatAttachment(uri, MAX_CHAT_FILE_BYTES.coerceAtMost(MAX_CHAT_TOTAL_BYTES - usedBytes))
+                    usedBytes += bytes.size
+                    val content = bytes.toString(Charsets.UTF_8).take(remaining)
+                    text.append("Attached file (").append(attachment.name.take(160)).append("):\n").append(content).append("\n")
+                    usedText += content.length
+                }
+                else -> error("ATTACHMENT_UNSUPPORTED")
+            }
+        }
+        return PreparedChatAttachments(text.toString().take(MAX_CHAT_TEXT_CHARS), images.take(MAX_CHAT_IMAGES))
+    }
+
+    private fun readChatAttachment(uri: Uri, maxBytes: Long): ByteArray {
+        require(maxBytes > 0) { "ATTACHMENT_TOO_LARGE" }
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(32 * 1024)
+        app.contentResolver.openInputStream(uri)?.use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size().toLong() + count > maxBytes) error("ATTACHMENT_TOO_LARGE")
+                output.write(buffer, 0, count)
+            }
+        } ?: error("ATTACHMENT_READ_FAILED")
+        return output.toByteArray()
+    }
+
+    private fun toChatJpeg(input: ByteArray): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(input, 0, input.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("ATTACHMENT_READ_FAILED")
+        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+        while (bounds.outWidth / options.inSampleSize > 1600 || bounds.outHeight / options.inSampleSize > 1600) options.inSampleSize *= 2
+        val bitmap = BitmapFactory.decodeByteArray(input, 0, input.size, options) ?: error("ATTACHMENT_READ_FAILED")
+        return try {
+            ByteArrayOutputStream().use { output ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output) || output.size() > MAX_CHAT_IMAGE_BYTES) error("ATTACHMENT_TOO_LARGE")
+                output.toByteArray()
+            }
+        } finally { bitmap.recycle() }
+    }
+
+    private fun renderAttachedPdfPages(uri: Uri, name: String, cancellation: AtomicBoolean): List<RemoteChatImage> {
+        val temporary = File.createTempFile("lesson-chat-", ".pdf", app.cacheDir)
+        try {
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    var total = 0L
+                    while (true) {
+                        if (cancellation.get()) throw CancellationException()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_CHAT_FILE_BYTES) error("ATTACHMENT_TOO_LARGE")
+                        output.write(buffer, 0, count)
+                    }
+                }
+            } ?: error("ATTACHMENT_READ_FAILED")
+            val descriptor = ParcelFileDescriptor.open(temporary, ParcelFileDescriptor.MODE_READ_ONLY)
+            return try {
+                PdfRenderer(descriptor).use { pdf ->
+                    (0 until minOf(pdf.pageCount, 2)).mapNotNull { index ->
+                        if (cancellation.get()) throw CancellationException()
+                        pdf.openPage(index).use { page ->
+                            val scale = minOf(1200f / page.width, 1600f / page.height, 1f)
+                            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val jpeg = ByteArrayOutputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.JPEG, 78, output); output.toByteArray() }
+                                jpeg.takeIf { it.size <= MAX_CHAT_IMAGE_BYTES }?.let { RemoteChatImage("$name · page ${index + 1}", "image/jpeg", it) }
+                            } finally { bitmap.recycle() }
+                        }
+                    }
+                }
+            } finally { runCatching { descriptor.close() } }
+        } finally { temporary.delete() }
     }
 
     private fun renderRelevantBookPages(snippets: List<StudySnippet>, cancellation: AtomicBoolean): List<RemoteBookPageImage> {
@@ -552,10 +682,19 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         const val MIN_MODEL_BYTES = 32L * 1024 * 1024
         const val MAX_MODEL_BYTES = 4L * 1024 * 1024 * 1024
+        private const val MAX_CHAT_ATTACHMENTS = 5
+        private const val MAX_CHAT_IMAGES = 4
+        private const val MAX_CHAT_FILE_BYTES = 8L * 1024 * 1024
+        private const val MAX_CHAT_TOTAL_BYTES = 20L * 1024 * 1024
+        private const val MAX_CHAT_IMAGE_BYTES = 1_400_000
+        private const val MAX_CHAT_TEXT_CHARS = 18_000
     }
 }
 
+private data class PreparedChatAttachments(val text: String = "", val images: List<RemoteChatImage> = emptyList())
+
 private data class PendingAiRequest(
     val prompt: String, val gpu: Boolean, val useNotes: Boolean, val useTextbooks: Boolean,
-    val lessonContext: String?, val subjectId: Long?, val allowRemote: Boolean, val includeVisualBookPages: Boolean
+    val lessonContext: String?, val subjectId: Long?, val allowRemote: Boolean, val includeVisualBookPages: Boolean,
+    val attachments: List<AiChatAttachment> = emptyList()
 )

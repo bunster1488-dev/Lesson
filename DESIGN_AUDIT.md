@@ -86,3 +86,16 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - Visual remote answers can include up to two locally matched rendered PDF pages plus RAG text. Images are only sent after explicit provider consent. Providers that reject image input fall back to text RAG.
 - Temporary network/429/5xx failures retry with a bounded exponential delay; Stop cancels in-flight work or delay, Continue retries the stored question. Permanent credential/model errors report provider detail rather than retrying forever.
 - Live Update uses public visibility, ongoing state, countdown and progress; API 36 eligibility test passes. Lock-screen display still depends on Android Live Updates permission, per-device lock-screen notification settings and OEM policy.
+
+## Android 16 follow-up audit · 8.24
+
+- Calculator: expression field and full keypad remain readable; graphite action surfaces and consistent rounded outlines are retained.
+- Diary Scan: cloud handwriting OCR disclosure is visible, including the Google project/key requirement, per-device scan cap and explicit photo-send switch.
+- Substitutions: class and date scope, notice scanning, numbered occurrence and replacement fields are accessible in a vertical scroll container.
+- Home Widget settings: widgets have individual visibility switches, order handles and Compact/Standard/Expanded choices.
+- AI Engine: own provider keys/endpoints remain available while downloading/importing a local model; provider setup is clearly exposed as a separate flow. No built-in shared provider secret is claimed.
+- Corrected localized lesson count wording in the home tomorrow summary.
+- The emulator has no active keyguard; notification shade was inspected, while real lock-screen rendering remains an open device-level check.
+- Android 16 promotion was rechecked against the official qualification list. The previous fallback turned colorization on, which disqualifies a Live Update; that fallback is removed and Settings now opens Android's actual notification-promotion settings action.
+- Launcher home screen uses a real resizable Lesson widget. Its active lesson and break timers are native countdowns; timetable-state transitions refresh the widget without per-second background wakeups. Android launcher confirmation is still required to place it.
+- The emulator disconnected during the broad API 36 run. The partial failures included stale expectations after the redesigned active lesson and one ambiguous `Today` selector; assertions were updated, but a fresh instrumented run is still required.

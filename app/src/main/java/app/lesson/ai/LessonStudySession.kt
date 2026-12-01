@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 internal enum class AiSessionPhase { IDLE, PREPARING, GENERATING, STOPPING, COMPLETED, CANCELLED, FAILED }
 
-internal data class LessonStudyTurn(val question: String, val answer: String)
+internal data class LessonStudyTurn(val question: String, val answer: String, val attachmentNames: List<String> = emptyList())
 internal data class LessonStudySession(
     val key: String,
     val subjectId: Long,
@@ -13,7 +13,8 @@ internal data class LessonStudySession(
     val turns: List<LessonStudyTurn> = emptyList(),
     val draft: String = "",
     val pendingQuestion: String = "",
-    val partialAnswer: String = ""
+    val partialAnswer: String = "",
+    val pendingAttachments: List<AiChatAttachment> = emptyList()
 )
 
 /** Small explicit reducer: only three valid, separately completed downward swipes open quick access. */
@@ -47,8 +48,13 @@ internal object LessonStudySessionCodec {
                 .put("context", session.context.take(500)).put("draft", session.draft.take(4000))
                 .put("pendingQuestion", session.pendingQuestion.take(4000))
                 .put("partialAnswer", session.partialAnswer.take(8000))
+                .put("pendingAttachments", JSONArray().apply { session.pendingAttachments.take(5).forEach { put(attachmentJson(it)) } })
                 .put("turns", JSONArray().apply {
-                    session.turns.takeLast(12).forEach { put(JSONObject().put("q", it.question.take(4000)).put("a", it.answer.take(8000))) }
+                    session.turns.takeLast(12).forEach { turn ->
+                        put(JSONObject().put("q", turn.question.take(4000)).put("a", turn.answer.take(8000))
+                            .put("attachments", JSONArray(turn.attachmentNames.take(5).map { it.take(160) }))
+                        )
+                    }
                 }))
         }
     }).toString()
@@ -68,9 +74,21 @@ internal object LessonStudySessionCodec {
         LessonStudySession(key, subjectId, json.optString("context").take(500),
             List(minOf(turns.length(), 12)) { index ->
                 val turn = turns.getJSONObject(index)
-                LessonStudyTurn(turn.optString("q").take(4000), turn.optString("a").take(8000))
+                LessonStudyTurn(turn.optString("q").take(4000), turn.optString("a").take(8000),
+                    turn.optJSONArray("attachments")?.let { names -> List(minOf(names.length(), 5)) { names.optString(it).take(160) } }.orEmpty())
             }.filter { it.question.isNotBlank() && it.answer.isNotBlank() },
             json.optString("draft").take(4000), json.optString("pendingQuestion").take(4000),
-            json.optString("partialAnswer").take(8000))
+            json.optString("partialAnswer").take(8000),
+            json.optJSONArray("pendingAttachments")?.let { attachments -> List(minOf(attachments.length(), 5)) { attachments.optJSONObject(it)?.let(::decodeAttachment) }.filterNotNull() }.orEmpty())
     }.getOrNull()
+
+    private fun attachmentJson(attachment: AiChatAttachment) = JSONObject()
+        .put("uri", attachment.uri.take(2048)).put("name", attachment.name.take(160)).put("mime", attachment.mimeType.take(120))
+
+    private fun decodeAttachment(json: JSONObject): AiChatAttachment? {
+        val uri = json.optString("uri").take(2048)
+        val name = json.optString("name").take(160)
+        val mime = json.optString("mime").take(120)
+        return AiChatAttachment(uri, name, mime).takeIf { uri.startsWith("content://") && name.isNotBlank() && mime.isNotBlank() }
+    }
 }

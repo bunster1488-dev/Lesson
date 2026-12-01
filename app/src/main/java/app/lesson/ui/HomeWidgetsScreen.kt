@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -34,9 +35,51 @@ fun HomeWidgetsScreen(
     )
     var order by remember(value) { mutableStateOf(HomeWidgetIds.sanitize(value)) }
     var dragDistance by remember { mutableFloatStateOf(0f) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var showControls by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(w.t("Home screen widgets", "Виджеты главного экрана", "Widgeturi pe ecranul principal"), style = MaterialTheme.typography.headlineSmall)
-        Text(w.t("Choose what appears, how much space each widget uses, and the order that fits your day.", "Выберите состав главной, размер каждого виджета и порядок под себя.", "Alege ce apare, cât spațiu ocupă fiecare widget și ordinea potrivită pentru ziua ta."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(w.t("Touch and hold a preview card to move it. Change its size right on the card.", "Зажми карточку предпросмотра и перетащи. Размер меняй прямо на карточке.", "Ține apăsat cardul de previzualizare pentru a-l muta. Schimbă dimensiunea chiar pe card."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(w.t("Your home preview", "Предпросмотр главной", "Previzualizare ecran principal"), style = MaterialTheme.typography.titleMedium)
+        order.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                row.forEach { id ->
+                    val index = order.indexOf(id)
+                    val size = HomeWidgetSize.sanitize(sizes[id] ?: HomeWidgetSize.STANDARD)
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.weight(1f).height(when (size) { HomeWidgetSize.COMPACT -> 116.dp; HomeWidgetSize.EXPANDED -> 190.dp; else -> 148.dp })
+                            .pointerInput(order, index) {
+                                detectDragGesturesAfterLongPress(onDragStart = { dragDistance = 0f; dragX = 0f }, onDragEnd = {
+                                    val step = when { dragDistance > 42.dp.toPx() -> 2; dragDistance < -42.dp.toPx() -> -2; dragX > 42.dp.toPx() -> 1; dragX < -42.dp.toPx() -> -1; else -> 0 }
+                                    val target = (index + step).coerceIn(0, order.lastIndex)
+                                    if (step != 0 && target != index) { order = order.toMutableList().apply { add(target, removeAt(index)) }; onChange(order) }
+                                    dragDistance = 0f; dragX = 0f
+                                }) { change, amount -> change.consume(); dragDistance += amount.y; dragX += amount.x }
+                            }
+                    ) {
+                        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(labels[id].orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                                Icon(Icons.Outlined.DragHandle, contentDescription = w.t("Hold and drag", "Зажми и перетащи", "Ține și trage"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                listOf(HomeWidgetSize.COMPACT, HomeWidgetSize.STANDARD, HomeWidgetSize.EXPANDED).forEach { option ->
+                                    FilterChip(selected = size == option, onClick = { onSizeChange(id, option) }, label = { Text(when (option) { HomeWidgetSize.COMPACT -> w.t("S", "S", "S"); HomeWidgetSize.EXPANDED -> w.t("L", "L", "L"); else -> w.t("M", "M", "M") }) })
+                                }
+                            }
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        LessonOutlinedButton(onClick = { showControls = !showControls }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showControls) w.t("Hide widget controls", "Скрыть управление", "Ascunde controalele") else w.t("More widget controls", "Другие настройки виджетов", "Mai multe setări pentru widgeturi"))
+        }
+        if (showControls) {
         order.forEachIndexed { index, id ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -81,6 +124,7 @@ fun HomeWidgetsScreen(
                     Switch(checked = false, onCheckedChange = { enabled -> if (enabled) { order = order + id; onChange(order) } })
                 }
             }
+        }
         }
         Spacer(Modifier.height(36.dp))
     }

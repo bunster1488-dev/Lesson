@@ -102,10 +102,11 @@ object LessonSilence {
 
 class LessonSilenceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        val enabled = PreferencesStore(applicationContext).flow.first().silenceDuringLessons
+        val settings = PreferencesStore(applicationContext).flow.first()
+        val enabled = settings.silenceDuringLessons
         val dao = LessonDatabase.get(applicationContext).dao()
         val lessons = dao.allLessons()
-        val closed = dao.allLessonDayClosures().map { it.epochDay }.toSet()
+        val closed = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }.apply { addAll(settings.awayDays) }
         val temporaryOverrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
         val now = LocalDateTime.now()
         val dayLessons = LessonTimetable.lessonsOn(lessons, now.toLocalDate(), now.toLocalDate().toEpochDay() in closed, temporaryOverrides[now.toLocalDate().toEpochDay()])

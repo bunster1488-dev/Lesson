@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -147,11 +148,15 @@ import java.util.Locale
     }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
-    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, clock.value.toLocalDate()) {
-        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet(), temporaryBellOverrides.associateBy { it.epochDay }, scheduleChanges = scheduleChanges, schoolClass = prefs.schoolClass)
+    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays, clock.value.toLocalDate()) {
+        app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet() + prefs.awayDays, temporaryBellOverrides.associateBy { it.epochDay }, scheduleChanges = scheduleChanges, schoolClass = prefs.schoolClass)
     }
-    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, clock.value.second, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass) {
+    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, clock.value.second, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
         val date = clock.value.toLocalDate()
+        if (date.toEpochDay() in prefs.awayDays) {
+            app.lesson.system.LessonLiveUpdate.end(context)
+            return@LaunchedEffect
+        }
         val baseSchedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() })
         val effectiveSchedule = ScheduleChangeResolver.effective(baseSchedule, subjects, date, prefs.schoolClass, scheduleChanges)
         val schedule = effectiveSchedule.lessons
@@ -202,11 +207,11 @@ import java.util.Locale
             )
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
-    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, subjects, clock.value.hour, clock.value.minute) {
+    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, clock.value.hour, clock.value.minute) {
         val day = clock.value.toLocalDate()
         val base = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == day.toEpochDay() })
         val scheduled = ScheduleChangeResolver.effective(base, subjects, day, prefs.schoolClass, scheduleChanges).lessons
-        val inClass = LessonTimetable.contextState(scheduled, clock.value.hour * 60 + clock.value.minute) is LessonContextState.Active
+        val inClass = day.toEpochDay() !in prefs.awayDays && LessonTimetable.contextState(scheduled, clock.value.hour * 60 + clock.value.minute) is LessonContextState.Active
         LessonSilence.syncNow(context, inClass, prefs.silenceDuringLessons, dndAccess)
     }
     val savedLessonTimes = remember(lessons) { lessons.map { it.startMinute to it.durationMinutes }.distinct().sortedBy { it.first }.take(8) }
@@ -431,17 +436,35 @@ $recognized"""
         }
         return
     }
-    val activeLessonFocus = tab == 0 && !settings && !aiOpen && quickLessonPage < 0 &&
+    val currentDay = clock.value.toLocalDate()
+    val currentDayLessons = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in (closedLessonDays + prefs.awayDays), temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
+    val currentLessonState = LessonTimetable.contextState(ScheduleChangeResolver.effective(currentDayLessons, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons, clock.value.hour * 60 + clock.value.minute)
+    val activeLessonNow = (currentLessonState as? LessonContextState.Active)?.lesson
+    fun openQuickLesson(lesson: LessonEntity) {
+        aiLessonSubjectId = lesson.subjectId
+        val scheduleForLesson = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
+        val subjectName = ScheduleChangeResolver.effective(scheduleForLesson, subjects, currentDay, prefs.schoolClass, scheduleChanges).replacementSubjectsByLessonId[lesson.id]?.name
+            ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
+        aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
+        aiLessonSessionKey = lesson.id.toString() + ":" + currentDay.toString()
+        quickLessonPage = 0
+    }
+    val activeLessonFocus = tab == 0 && activeLessonNow != null && !settings && !aiOpen && quickLessonPage < 0 &&
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
-        LessonTimetable.contextState(
-            ScheduleChangeResolver.effective(
-                LessonTimetable.lessonsOn(lessons, clock.value.toLocalDate(), clock.value.toLocalDate().toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == clock.value.toLocalDate().toEpochDay() }),
-                subjects, clock.value.toLocalDate(), prefs.schoolClass, scheduleChanges
-            ).lessons,
-            clock.value.hour * 60 + clock.value.minute
-        ) is LessonContextState.Active
+        currentDay.toEpochDay() !in prefs.awayDays
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
-    Scaffold(containerColor=MaterialTheme.colorScheme.background,snackbarHost={LessonSnackbarHost(snackbar)},
+    Scaffold(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to MaterialTheme.colorScheme.surfaceContainer,
+            0.055f to MaterialTheme.colorScheme.background,
+            0.94f to MaterialTheme.colorScheme.background,
+            1f to MaterialTheme.colorScheme.surfaceContainer
+        )
+    )).tripleDownSwipeGesture(
+        enabled = activeLessonFocus && prefs.quickLessonGesture,
+        onProgress = {},
+        onComplete = { activeLessonNow?.let(::openQuickLesson) }
+    ), containerColor=Color.Transparent,snackbarHost={LessonSnackbarHost(snackbar)},
         bottomBar={if(!settings && !activeLessonFocus) LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)}
     ) { padding->
         Column(
@@ -499,19 +522,7 @@ $recognized"""
                         onToggle = { toggle(it) }, clock = clock, closedLessonDays = closedLessonDays,
                         onSetLessonDayClosed = vm::setLessonDayClosed,
                         quickLessonGestureEnabled = prefs.quickLessonGesture,
-                        onStudyLesson = { lesson ->
-                            aiLessonSubjectId = lesson.subjectId
-                            val daySchedule = LessonTimetable.lessonsOn(
-                                lessons, today, today.toEpochDay() in closedLessonDays,
-                                temporaryBellOverrides.firstOrNull { it.epochDay == today.toEpochDay() }
-                            )
-                            val subjectName = ScheduleChangeResolver.effective(daySchedule, subjects, today, prefs.schoolClass, scheduleChanges)
-                                .replacementSubjectsByLessonId[lesson.id]?.name
-                                ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
-                            aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
-                            aiLessonSessionKey = lesson.id.toString() + ":" + today.toString()
-                            quickLessonPage = 0
-                        },
+                        onStudyLesson = ::openQuickLesson,
                         onPrepareExam = { task ->
                             aiLessonSubjectId = task.subjectId
                             val subjectName = subjects.firstOrNull { it.id == task.subjectId }?.name.orEmpty()
@@ -535,6 +546,12 @@ $recognized"""
                         schoolClass = prefs.schoolClass,
                         homeWidgetOrder = prefs.homeWidgets,
                         homeWidgetSizes = prefs.homeWidgetSizes,
+                        awayDays = prefs.awayDays,
+                        onToggleAway = { epochDay ->
+                            val updated = if (epochDay in prefs.awayDays) prefs.awayDays - epochDay else prefs.awayDays + epochDay
+                            vm.preferences(prefs.copy(awayDays = updated))
+                            app.lesson.system.LessonWidget.refresh(context)
+                        },
                         onOpenHomeWidget = { id -> when (id) {
                             "schedule", "assignments" -> { plannerDate = today.toEpochDay(); tab = 1 }
                             "substitutions" -> scheduleChangesOpen = true

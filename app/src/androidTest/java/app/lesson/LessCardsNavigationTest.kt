@@ -39,6 +39,6 @@ class LessCardsNavigationTest {
         compose.onNodeWithContentDescription("Progress").performClick().assertIsSelected()
         compose.onNodeWithText("Progress").assertIsDisplayed()
         compose.onNodeWithContentDescription("Today").performClick().assertIsSelected()
-        compose.onNodeWithText("Today").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Today").assertIsDisplayed()
     }
 }

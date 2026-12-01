@@ -93,6 +93,7 @@ object LessonBackgroundSchedule {
         val temporaryOverrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
         val subjects = dao.allSubjects()
         val settings = PreferencesStore(app).flow.first()
+        closedDays.addAll(settings.awayDays)
         val scheduleChanges = dao.allScheduleChanges()
         val now = LocalDateTime.now()
         val today = now.toLocalDate()
@@ -139,6 +140,16 @@ object LessonBackgroundSchedule {
                 LessonLiveUpdate.update(app, subject, summary, until, if (breakTotal > 0) breakElapsed.toFloat() / (breakTotal * 60) else 0f, if (breakTotal > 0) words.t("Break", "Перемена", "Pauză") else words.t("Starts in", "До начала", "Începe în"))
             }
             LessonContextState.Empty, LessonContextState.Finished -> LessonLiveUpdate.end(app)
+        }
+        val widgetStateKey = when (state) {
+            is LessonContextState.Active -> "${today.toEpochDay()}:active:${state.lesson.id}"
+            is LessonContextState.Upcoming -> "${today.toEpochDay()}:upcoming:${state.lesson.id}"
+            LessonContextState.Empty, LessonContextState.Finished -> "${today.toEpochDay()}:empty"
+        }
+        val widgetPrefs = app.getSharedPreferences("lesson-widget-state", Context.MODE_PRIVATE)
+        if (widgetPrefs.getString("state", null) != widgetStateKey) {
+            widgetPrefs.edit().putString("state", widgetStateKey).apply()
+            LessonWidget.refresh(app)
         }
         scheduleNext(app, lessons, closedDays, temporaryOverrides, now, scheduleChanges, settings.schoolClass)
     }

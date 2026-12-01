@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.app.NotificationManager
 import android.app.AlarmManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.os.PowerManager
 import android.os.Build
 import android.provider.Settings
@@ -74,12 +76,37 @@ import app.lesson.ui.SectionTitle
                 color=MaterialTheme.colorScheme.onSurfaceVariant
             )
             LessonTextButton(onClick = {
-                val intent = Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS")
+                val intent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
                     .putExtra("android.provider.extra.APP_PACKAGE", context.packageName)
                 runCatching { context.startActivity(intent) }
                     .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) } }
             }) { Text(w.t("Open Live Updates settings", "Настройки Live Updates", "Setări Live Updates")) }
         }
-        Text(w.t("Home screen: add the Lesson widget using your launcher's widget picker. Tap its refresh icon after changing your timetable. Notifications may appear on a connected band if its companion app forwards Lesson notifications.","На главном экране добавьте виджет Lesson через меню виджетов лаунчера. После изменения расписания нажмите значок обновления. Уведомления могут появляться на браслете, если его приложение пересылает уведомления Lesson.","Adaugă widgetul Lesson din meniul de widgeturi al lansatorului. După modificarea orarului, apasă reîmprospătare. Notificările pot apărea pe o brățară dacă aplicația ei redirecționează notificările Lesson."),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+        val canPinWidget = Build.VERSION.SDK_INT >= 26 && appWidgetManager.isRequestPinAppWidgetSupported
+        var widgetAddState by remember { mutableIntStateOf(0) }
+        LessonOutlinedButton(
+            onClick = {
+                if (canPinWidget) {
+                    val requested = runCatching {
+                        appWidgetManager.requestPinAppWidget(ComponentName(context, LessonWidget::class.java), null, null)
+                    }.getOrDefault(false)
+                    widgetAddState = if (requested) 1 else 2
+                } else {
+                    widgetAddState = 2
+                }
+            },
+            modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+        ) {
+            Text(w.t("Add timetable to home screen", "Добавить расписание на главный экран", "Adaugă orarul pe ecranul principal"))
+        }
+        Text(
+            when (widgetAddState) {
+                1 -> w.t("Confirm the add request in your launcher. The widget updates at lesson changes and shows the live countdown.", "Подтвердите добавление в лаунчере. Виджет показывает расписание и обновляется при смене урока.", "Confirmă adăugarea în lansator. Widgetul afișează orarul și se actualizează la schimbarea lecției.")
+                2 -> w.t("This launcher can't place widgets from inside Lesson. Long-press the home screen, choose Widgets, then add Lesson.", "Этот лаунчер не позволяет добавить виджет из приложения. Удерживайте главный экран → «Виджеты» → добавьте Lesson.", "Acest lansator nu poate plasa widgeturi din Lesson. Ține apăsat pe ecranul principal, alege Widgeturi și adaugă Lesson.")
+                else -> w.t("Android Live Updates appear in the notification drawer, lock screen and status chip when the system allows them. The launcher home screen uses this Lesson timetable widget.", "Системный Live Update появляется в шторке, на экране блокировки и статусным чипом, если Android разрешил продвижение. На домашнем экране лаунчера расписание показывает отдельный виджет Lesson.", "Live Updates apar în notificări, pe ecranul de blocare și ca indicator dacă Android permite promovarea. Ecranul principal al lansatorului folosește widgetul Lesson.")
+            }
+            , color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

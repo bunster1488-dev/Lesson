@@ -68,6 +68,7 @@ object LessonLiveUpdate {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setOngoing(true)
+            .setShowWhen(true)
             .setOnlyAlertOnce(true)
             .addExtras(extras)
             .apply {
@@ -85,14 +86,8 @@ object LessonLiveUpdate {
                     setProgress(100, (progress.coerceIn(0f, 1f) * 100).toInt(), false)
                 }
             }
-        var notification = builder.build()
-        // Android 16 devices without the newer rich-ongoing flag still require colorization
-        // for promotion. Newer system builds accept the uncolorized ProgressStyle path above.
-        if (Build.VERSION.SDK_INT == 36 && !notification.hasPromotableCharacteristics()) {
-            builder.setColorized(true)
-            notification = builder.build()
-        }
-        return notification
+        // Colorized notifications are explicitly ineligible for Android 16 Live Update promotion.
+        return builder.build()
     }
 
     fun end(context: Context) {

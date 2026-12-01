@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.provider.OpenableColumns
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
@@ -69,6 +70,18 @@ import kotlinx.coroutines.withContext
     var remoteKey by rememberSaveable { mutableStateOf("") }
     var providerSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var remoteConsent by rememberSaveable { mutableStateOf(false) }
+    var chatAttachmentUris by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var lastSentAttachmentNames by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var officialModelInfo by remember { mutableStateOf<OpenRouterModelInfo?>(null) }
+    var modelCheckFinished by remember { mutableStateOf(false) }
+    val chatAttachments = remember(chatAttachmentUris) {
+        chatAttachmentUris.mapNotNull { value -> runCatching { describeChatAttachment(context, Uri.parse(value)) }.getOrNull() }
+    }
+    val hasVisualAttachments = chatAttachments.any { it.mimeType.startsWith("image/", true) || it.mimeType.equals("application/pdf", true) || it.name.endsWith(".pdf", true) }
+    val canSendAttachments = chatAttachments.none { it.mimeType.startsWith("image/", true) || it.mimeType.equals("application/pdf", true) || it.name.endsWith(".pdf", true) } ||
+        (state.remoteEnabled && remoteConsent)
+    val chatQuestion = prompt.trim().ifBlank { if (chatAttachments.isNotEmpty()) w.t("Please analyze the attached file.", "Проанализируй прикреплённый файл.", "Analizează fișierul atașat.") else "" }
+    val canAsk = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && canSendAttachments && chatQuestion.isNotBlank()
     LaunchedEffect(Unit) {
         RemoteAiConfigStore.load(context)?.let { saved ->
             remoteEndpoint = saved.endpoint
@@ -101,6 +114,21 @@ import kotlinx.coroutines.withContext
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importModel(uri)
+    }
+    val attach = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val next = (chatAttachmentUris + uris.map(Uri::toString)).distinct().take(5)
+        uris.forEach { uri -> runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        chatAttachmentUris = next
+    }
+    LaunchedEffect(remoteEndpoint, remoteModel) {
+        officialModelInfo = null
+        modelCheckFinished = false
+        if (remoteEndpoint.contains("openrouter.ai", ignoreCase = true) && remoteModel.isNotBlank() && remoteModel != "openrouter/free") {
+            kotlinx.coroutines.delay(450)
+            val result = runCatching { withContext(Dispatchers.IO) { OpenRouterModelCatalog.find(remoteModel) } }.getOrNull()
+            officialModelInfo = result
+            modelCheckFinished = true
+        }
     }
     LazyColumn(
         Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 840.dp),
@@ -155,6 +183,18 @@ import kotlinx.coroutines.withContext
                     val canEditRemote = !state.busy || state.importing
                     OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
+                    if (remoteEndpoint.contains("openrouter.ai", ignoreCase = true)) {
+                        val capability = officialModelInfo
+                        Text(
+                            when {
+                                remoteModel == "openrouter/free" -> w.t("OpenRouter free router can choose different models; image support depends on the model it selects.", "Бесплатный маршрутизатор OpenRouter выбирает разные модели; поддержка изображений зависит от выбранной модели.", "Routerul gratuit OpenRouter poate alege modele diferite; suportul imaginilor depinde de modelul ales.")
+                                capability?.acceptsImages == true -> w.t("Official OpenRouter catalog confirms image input: ${capability.id}", "Официальный каталог OpenRouter подтверждает Vision: ${capability.id}", "Catalogul oficial OpenRouter confirmă intrări de imagine: ${capability.id}")
+                                capability != null -> w.t("Official OpenRouter catalog lists text input only for ${capability.id}.", "В официальном каталоге OpenRouter у ${capability.id} указана только работа с текстом.", "Catalogul oficial OpenRouter indică doar text pentru ${capability.id}.")
+                                modelCheckFinished -> w.t("This model ID was not found in the official OpenRouter catalog.", "Модель с таким ID не найдена в официальном каталоге OpenRouter.", "Modelul nu a fost găsit în catalogul oficial OpenRouter.")
+                                else -> w.t("Checking image support in OpenRouter's official catalog…", "Проверяю поддержку изображений в официальном каталоге OpenRouter…", "Se verifică suportul imaginilor în catalogul oficial OpenRouter…")
+                            }, style = MaterialTheme.typography.bodySmall, color = if (capability?.acceptsImages == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (state.remoteConfigured) w.t("API key · saved, enter to replace", "API-ключ · сохранён, введите новый для замены", "Cheie API · salvată, introdu pentru înlocuire") else w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = canEditRemote)
                     LessonTextButton(enabled = canEditRemote, onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -277,12 +317,34 @@ import kotlinx.coroutines.withContext
             }
         }
         item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                LessonOutlinedButton(enabled = !state.busy && chatAttachmentUris.size < 5, onClick = { attach.launch(arrayOf("image/*", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json")) }) {
+                    Text(w.t("Attach files or photos", "Прикрепить файлы или фото", "Atașează fișiere sau fotografii"))
+                }
+                if (chatAttachmentUris.isNotEmpty()) LessonTextButton(enabled = !state.busy, onClick = { chatAttachmentUris = emptyList() }) { Text(w.t("Clear", "Очистить", "Șterge")) }
+            }
+            if (chatAttachments.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    chatAttachments.forEachIndexed { index, file ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${file.name} · ${file.mimeType}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            LessonTextButton(enabled = !state.busy, onClick = { chatAttachmentUris = chatAttachmentUris.toMutableList().apply { removeAt(index) } }) { Text("×") }
+                        }
+                    }
+                    if (hasVisualAttachments) Text(
+                        w.t("Photos and PDF pages are sent only to the enabled remote model after cloud consent. Local models can read attached text, but cannot inspect images.", "Фото и страницы PDF отправляются в облачную модель только при включённом провайдере и согласии. Локальная модель читает текстовые файлы, но не видит изображения.", "Fotografiile și paginile PDF sunt trimise modelului la distanță doar după activarea furnizorului și acord. Modelele locale pot citi textul, dar nu pot analiza imagini."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item {
             OutlinedTextField(value = prompt, onValueChange = { if (it.length <= 4000) prompt = it }, label = { Text(w.t("What are you studying?", "Что вы изучаете?", "Ce studiezi?")) }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, minLines = 3, supportingText = { Text("${prompt.length}/4000") })
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 LessonOutlinedButton(
-                    enabled = prompt.isNotBlank() && !state.busy && !imageSearchBusy,
+                    enabled = chatQuestion.isNotBlank() && !state.busy && !imageSearchBusy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         val query = prompt.trim()
@@ -298,15 +360,17 @@ import kotlinx.coroutines.withContext
                     }
                 ) { Text(w.t("Find images / portraits", "Найти изображения / портреты", "Caută imagini / portrete")) }
                 LessonTextButton(
-                    enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && !state.busy && prompt.isNotBlank(),
+                    enabled = canAsk && !state.busy && !imageSearchBusy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         val visualPrompt = w.t(
                             "Explain this visually. When a process is involved, include one short arrow-separated flow line (A -> B -> C). When comparing numeric values, include a compact Markdown table with a numeric column. Then explain the visual in plain language: ",
                             "Объясни это визуально. Для процесса добавь короткую цепочку этапов через стрелки (A -> B -> C). Для сравнения чисел добавь таблицу Markdown с числовым столбцом. Затем объясни схему простыми словами: ",
                             "Explică vizual. Pentru un proces, include o succesiune scurtă cu săgeți (A -> B -> C). Pentru valori numerice, include un tabel Markdown compact cu o coloană numerică. Apoi explică pe scurt: "
-                        ) + prompt
-                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
+                        ) + chatQuestion
+                        lastSentAttachmentNames = chatAttachments.map { it.name }
+                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments)
+                        chatAttachmentUris = emptyList()
                     }
                 ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
             }
@@ -330,7 +394,11 @@ import kotlinx.coroutines.withContext
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.retrying && state.retryAttempt == 0) w.t("This model cannot read images; continuing with textbook text.", "Эта модель не читает изображения; продолжаю по тексту учебника.", "Acest model nu poate citi imagini; continui folosind textul manualului.") else if (state.retrying) w.t("Connection issue · retry ${state.retryAttempt} in ${state.retryDelayMillis / 1000}s", "Проблема соединения · попытка ${state.retryAttempt} через ${state.retryDelayMillis / 1000} с", "Problemă de conexiune · încercarea ${state.retryAttempt} în ${state.retryDelayMillis / 1000}s") else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
-            } else LessonButton(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent) }, enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && prompt.isNotBlank()) { Text(if (state.remoteEnabled) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
+            } else LessonButton(onClick = {
+                lastSentAttachmentNames = chatAttachments.map { it.name }
+                vm.generate(chatQuestion, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments)
+                chatAttachmentUris = emptyList()
+            }, enabled = canAsk) { Text(if (state.remoteEnabled && remoteConsent) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
         state.problem?.let { problem -> item {
             Text(when (problem) {
@@ -341,6 +409,7 @@ import kotlinx.coroutines.withContext
                 AiProblem.MEMORY -> w.t("Not enough memory. Close other apps or import a smaller model.", "Недостаточно оперативной памяти. Закройте другие приложения или импортируйте меньшую модель.", "Memorie insuficientă. Închide alte aplicații sau importă un model mai mic.")
                 AiProblem.REMOTE_CONFIG -> w.t("Could not save provider settings. Check the HTTPS URL and API key.", "Не удалось сохранить настройки API. Проверьте HTTPS-адрес и ключ.", "Setările API nu au putut fi salvate. Verifică adresa HTTPS și cheia.")
                 AiProblem.REMOTE_CONSENT -> w.t("Enable the cloud-sharing consent above to continue this remote request.", "Чтобы продолжить облачный запрос, включите согласие выше.", "Activează acordul de trimitere în cloud de mai sus pentru a continua.")
+                AiProblem.ATTACHMENT -> w.t("This attachment could not be read, is too large, or needs an enabled remote vision model and cloud consent.", "Не удалось прочитать вложение, его размер превышен или для изображения нужны включённая облачная vision-модель и согласие.", "Atașamentul nu poate fi citit, este prea mare sau necesită un model vision la distanță și acordul pentru cloud.")
                 AiProblem.INFERENCE -> w.t("The model could not run. Check the model format, disable GPU, or try a smaller model.", "Не удалось запустить модель. Проверьте формат, выключите GPU или попробуйте меньшую модель.", "Modelul nu a putut rula. Verifică formatul, dezactivează GPU sau încearcă un model mai mic.")
             }, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             state.errorDetail?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -370,6 +439,7 @@ import kotlinx.coroutines.withContext
         }
         if (state.answer.isNotBlank()) item {
             Text(w.t("Model response", "Ответ модели", "Răspunsul modelului"), style = MaterialTheme.typography.titleMedium)
+            if (lastSentAttachmentNames.isNotEmpty()) Text(w.t("Attached: ", "Вложено: ", "Atașat: ") + lastSentAttachmentNames.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AiVisualizationParser.parse(state.answer)?.let { AiAnswerVisualization(it) }
             SelectionContainer { Text(state.answer) }
         }
@@ -380,3 +450,23 @@ import kotlinx.coroutines.withContext
 }
 
 private fun gib(bytes: Long) = String.format(Locale.getDefault(), "%.1f", bytes / 1073741824.0)
+
+private fun describeChatAttachment(context: android.content.Context, uri: Uri): AiChatAttachment {
+    var name = uri.lastPathSegment?.substringAfterLast('/')?.take(160).orEmpty().ifBlank { "attachment" }
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) name = cursor.getString(0)?.take(160).orEmpty().ifBlank { name }
+        }
+    }
+    val mime = context.contentResolver.getType(uri).orEmpty().ifBlank {
+        when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "pdf" -> "application/pdf"
+            "txt", "md", "csv", "json" -> "text/plain"
+            else -> "application/octet-stream"
+        }
+    }
+    return AiChatAttachment(uri.toString(), name, mime)
+}
