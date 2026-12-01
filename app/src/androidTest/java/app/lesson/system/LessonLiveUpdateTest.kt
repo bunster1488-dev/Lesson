@@ -19,6 +19,7 @@ class LessonLiveUpdateTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val notification = LessonLiveUpdate.buildNotification(context, "Mathematics", "Now · Biology next", 1_245, .42f, "Remaining")
         assertEquals(Notification.VISIBILITY_PUBLIC, notification.visibility)
+        assertEquals("Now · Biology next", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertNotEquals(0, notification.flags and Notification.FLAG_ONGOING_EVENT)
         assertEquals("Mathematics", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))

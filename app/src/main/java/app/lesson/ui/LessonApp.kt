@@ -155,11 +155,12 @@ import java.util.Locale
         val baseSchedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() })
         val effectiveSchedule = ScheduleChangeResolver.effective(baseSchedule, subjects, date, prefs.schoolClass, scheduleChanges)
         val schedule = effectiveSchedule.lessons
-        val displayedSubjects = subjects.associateBy { it.id }.toMutableMap().apply { effectiveSchedule.syntheticSubjects.forEach { put(it.id, it) } }.values
+        fun displayedSubject(item: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[item.id]
+            ?: subjects.firstOrNull { it.id == item.subjectId }
         val state = LessonTimetable.contextState(schedule, clock.value.hour * 60 + clock.value.minute)
         if (state is LessonContextState.Active) {
             val next = state.nextLesson
-            val nextName = next?.let { item -> displayedSubjects.firstOrNull { it.id == item.subjectId }?.name }
+            val nextName = next?.let { item -> displayedSubject(item)?.name }
             val breakMinutes = next?.let { item ->
                 (item.startMinute - (state.lesson.startMinute + state.lesson.durationMinutes)).coerceAtLeast(0)
             }
@@ -174,7 +175,7 @@ import java.util.Locale
             }
             app.lesson.system.LessonLiveUpdate.update(
                 context = context,
-                subject = displayedSubjects.firstOrNull { it.id == state.lesson.subjectId }?.name.orEmpty(),
+                subject = displayedSubject(state.lesson)?.name.orEmpty(),
                 summary = w.t(
                     "Next · ${nextName ?: "No next lesson"}\n$breakDescription",
                     "Далее · ${nextName ?: "уроков нет"}\n$breakDescription",
@@ -186,7 +187,7 @@ import java.util.Locale
             )
         } else if (state is LessonContextState.Upcoming) {
             val item = state.lesson
-            val subject = displayedSubjects.firstOrNull { it.id == item.subjectId }?.name.orEmpty()
+            val subject = displayedSubject(item)?.name.orEmpty()
             val until = (state.minutesUntilStart * 60 - clock.value.second).coerceAtLeast(0)
             val previous = schedule.lastOrNull { it.startMinute + it.durationMinutes <= item.startMinute }
             val breakTotal = previous?.let { item.startMinute - (it.startMinute + it.durationMinutes) }?.coerceAtLeast(0) ?: 0
@@ -320,7 +321,13 @@ import java.util.Locale
         }) }) { padding -> Box(Modifier.padding(padding)) {
             ScheduleChangesScreen(changes = scheduleChanges, schoolClass = prefs.schoolClass,
                 onClassChange = { vm.preferences(prefs.copy(schoolClass = it)) },
-                lessonsForSelectedDay = lessons.size, scannedText = scheduleOcrText,
+                lessonsForSelectedDay = { date ->
+                    val dayLessons = LessonTimetable.lessonsOn(
+                        lessons, date, date.toEpochDay() in closedLessonDays,
+                        temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() }
+                    )
+                    ScheduleChangeResolver.effective(dayLessons, subjects, date, prefs.schoolClass, scheduleChanges).lessons.size
+                }, scannedText = scheduleOcrText,
                 onScan = { scheduleScanOpen = true }, onSave = vm::saveScheduleChange,
                 onDelete = vm::deleteScheduleChange, onBack = { scheduleChangesOpen = false })
         } }
@@ -494,7 +501,13 @@ $recognized"""
                         quickLessonGestureEnabled = prefs.quickLessonGesture,
                         onStudyLesson = { lesson ->
                             aiLessonSubjectId = lesson.subjectId
-                            val subjectName = subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
+                            val daySchedule = LessonTimetable.lessonsOn(
+                                lessons, today, today.toEpochDay() in closedLessonDays,
+                                temporaryBellOverrides.firstOrNull { it.epochDay == today.toEpochDay() }
+                            )
+                            val subjectName = ScheduleChangeResolver.effective(daySchedule, subjects, today, prefs.schoolClass, scheduleChanges)
+                                .replacementSubjectsByLessonId[lesson.id]?.name
+                                ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
                             aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
                             aiLessonSessionKey = lesson.id.toString() + ":" + today.toString()
                             quickLessonPage = 0
@@ -529,7 +542,8 @@ $recognized"""
                             "lesscards" -> lessCardsOpen = true
                             "grades" -> tab = 2
                             "notes" -> tab = 3
-                            "exams" -> homework.firstOrNull { it.kind == "EXAM" && !it.completed }?.let { task ->
+                            "exams" -> homework.filter { it.kind == "EXAM" && !it.completed && it.dueEpochDay >= today.toEpochDay() }
+                                .minByOrNull { it.dueEpochDay }?.let { task ->
                                 aiLessonSubjectId = task.subjectId
                                 aiLessonContext = "EXAM_PREP:${subjects.firstOrNull { it.id == task.subjectId }?.name.orEmpty()} · ${task.text}"
                                 aiLessonSessionKey = "exam:${task.id}"
@@ -547,7 +561,9 @@ $recognized"""
                         onDelete = { remove(it) },
                         onOpen = { book, page ->
                             if (book.mimeType.equals("application/pdf", ignoreCase = true) ||
-                                book.title.endsWith(".pdf", ignoreCase = true)) {
+                                book.title.endsWith(".pdf", ignoreCase = true) ||
+                                book.mimeType.equals("text/plain", ignoreCase = true) ||
+                                book.title.endsWith(".txt", ignoreCase = true)) {
                                 readingPage = page
                                 readingBookId = book.id
                             } else {

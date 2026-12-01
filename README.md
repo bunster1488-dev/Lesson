@@ -21,7 +21,7 @@
 
 ## Установка
 
-**[Lesson 8.22 Preview](docs/releases/8.22.md)** · улучшены прокрутка выбора предмета при импорте учебника, чтение найденных страниц PDF облачной vision-моделью, повтор временных API-сбоев с остановкой/продолжением и Live Updates на lock screen. Сборка и целевые проверки пройдены; APK собраны, GitHub-публикация ожидает доступную авторизацию в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
+**[Lesson 8.23 Preview](docs/releases/8.23.md)** · исправлены замены в расписании, выбор контрольной, открытие TXT-книг; визуальные PDF-ответы и отменяемый повтор AI-запросов сохранены. Live Updates задаёт публичную видимость и ongoing countdown. APK собраны локально; GitHub-публикация ожидает авторизацию в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
 
 Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). В Releases приложен экспериментальный RPK 0.1.0; установка на целевую CN-прошивку и связь с телефоном не проверены.
 

@@ -5,7 +5,7 @@ import java.util.Locale
 
 data class EffectiveDaySchedule(
     val lessons: List<LessonEntity>,
-    val syntheticSubjects: List<SubjectEntity>,
+    val replacementSubjectsByLessonId: Map<Long, SubjectEntity>,
     val changedLessonIds: Set<Long>,
     val appliedChanges: List<ScheduleChangeEntity>
 )
@@ -20,15 +20,15 @@ object ScheduleChangeResolver {
     ): EffectiveDaySchedule {
         val day = lessons.sortedWith(compareBy<LessonEntity> { it.startMinute }.thenBy { it.id })
         val normalizedClass = className.trim().uppercase(Locale.ROOT)
-        if (normalizedClass.isBlank()) return EffectiveDaySchedule(day, emptyList(), emptySet(), emptyList())
+        if (normalizedClass.isBlank()) return EffectiveDaySchedule(day, emptyMap(), emptySet(), emptyList())
         val applicable = changes.filter {
             it.epochDay == date.toEpochDay() && it.className.trim().uppercase(Locale.ROOT) == normalizedClass
         }.sortedBy { it.lessonNumber }
-        if (applicable.isEmpty()) return EffectiveDaySchedule(day, emptyList(), emptySet(), emptyList())
+        if (applicable.isEmpty()) return EffectiveDaySchedule(day, emptyMap(), emptySet(), emptyList())
 
         val bySlot = applicable.associateBy { it.lessonNumber }
         val removed = mutableSetOf<Long>()
-        val syntheticSubjects = mutableListOf<SubjectEntity>()
+        val replacementsByLesson = mutableMapOf<Long, SubjectEntity>()
         val changedIds = mutableSetOf<Long>()
         val effective = mutableListOf<LessonEntity>()
         var goHomeFrom: Int? = null
@@ -46,14 +46,19 @@ object ScheduleChangeResolver {
             val change = bySlot[number]
             when (change?.kind) {
                 "HOME" -> {
-                    goHomeFrom = number
-                    removed += lesson.id
+                    // “Go home after lesson N” keeps N and removes later lessons.
+                    goHomeFrom = number + 1
+                    effective += lesson
                 }
                 "CANCELLED" -> { cancelledThrough = change.throughLessonNumber; removed += lesson.id }
                 "REPLACEMENT" -> {
                     val oldSubject = subjects.firstOrNull { it.id == lesson.subjectId }
                     val newName = change.replacementSubject.ifBlank { oldSubject?.name.orEmpty() }
-                    syntheticSubjects += SubjectEntity(lesson.subjectId, newName, oldSubject?.color ?: 0xFFE7E7E9.toInt())
+                    replacementsByLesson[lesson.id] = SubjectEntity(
+                        id = 0,
+                        name = newName,
+                        color = oldSubject?.color ?: 0xFFE7E7E9.toInt()
+                    )
                     effective += lesson.copy(room = change.room.ifBlank { lesson.room }, teacher = change.teacher.ifBlank { lesson.teacher })
                     changedIds += lesson.id
                 }
@@ -64,6 +69,6 @@ object ScheduleChangeResolver {
                 else -> effective += lesson
             }
         }
-        return EffectiveDaySchedule(effective, syntheticSubjects, changedIds, applicable)
+        return EffectiveDaySchedule(effective, replacementsByLesson, changedIds, applicable)
     }
 }

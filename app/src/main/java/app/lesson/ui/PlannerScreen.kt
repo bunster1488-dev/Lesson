@@ -120,12 +120,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val effectiveSchedule = remember(lessons, subjects, date, schoolClass, scheduleChanges, dayClosed, temporaryBellOverrides) {
         ScheduleChangeResolver.effective(baseDayLessons, subjects, date, schoolClass, scheduleChanges)
     }
-    val displaySubjects = remember(subjects, effectiveSchedule.syntheticSubjects) {
-        subjects.associateBy { it.id }.toMutableMap().apply { effectiveSchedule.syntheticSubjects.forEach { put(it.id, it) } }.values.toList()
-    }
-    val subjectMap=remember(displaySubjects){displaySubjects.associateBy{it.id}}
+    val subjectMap=remember(subjects){subjects.associateBy{it.id}}
+    fun subjectFor(lesson: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[lesson.id] ?: subjectMap[lesson.subjectId]
     val dayLessons = effectiveSchedule.lessons.filter { lesson ->
-        subjectMap[lesson.subjectId]?.name.orEmpty().contains(query, ignoreCase = true) ||
+        subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
     val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
@@ -157,8 +155,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     if (todayMode && lessonState is LessonContextState.Active) {
         ActiveLessonFocusScreen(
             state = lessonState,
-            subjectName = subjectMap[lessonState.lesson.subjectId]?.name.orEmpty(),
-            nextSubjectName = lessonState.nextLesson?.let { subjectMap[it.subjectId]?.name },
+            subjectName = subjectFor(lessonState.lesson)?.name.orEmpty(),
+            nextSubjectName = lessonState.nextLesson?.let { subjectFor(it)?.name },
             now = now,
             lessonNumber = dayLessons.indexOfFirst { it.id == lessonState.lesson.id } + 1,
             totalLessons = dayLessons.size,
@@ -223,7 +221,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons for this day. Add a recurring lesson or take a breath.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
             }
             items(dayLessons.take(scheduleLimit),key={"lesson-${it.id}"}) { lesson ->
-                val subject=subjectMap[lesson.subjectId]
+                val subject=subjectFor(lesson)
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -286,8 +284,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             if (!todayMode && lessonState is LessonContextState.Active) {
                 ActiveLessonCard(
                     state = lessonState,
-                    subjectName = subjectMap[lessonState.lesson.subjectId]?.name.orEmpty(),
-                    nextSubjectName = lessonState.nextLesson?.let { subjectMap[it.subjectId]?.name },
+                    subjectName = subjectFor(lessonState.lesson)?.name.orEmpty(),
+                    nextSubjectName = lessonState.nextLesson?.let { subjectFor(it)?.name },
                     now = now,
                     onStudy = { onStudyLesson(lessonState.lesson) },
                     gestureEnabled = todayMode && quickLessonGestureEnabled,
@@ -297,7 +295,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),style=MaterialTheme.typography.titleSmall.copy(fontSize=13.sp,lineHeight=16.sp),color=MaterialTheme.colorScheme.primary)}
-                    Spacer(Modifier.height(10.dp));Text(subjectMap[active.subjectId]?.name?:"",style=MaterialTheme.typography.headlineSmall.copy(fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold))
+                    Spacer(Modifier.height(10.dp));Text(subjectFor(active)?.name.orEmpty(),style=MaterialTheme.typography.headlineSmall.copy(fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold))
                     val timeRange = "${time(active.startMinute)} — ${time(active.startMinute + active.durationMinutes)}"
                     Text(
                         listOfNotNull(timeRange, active.room.takeIf { it.isNotBlank() }, active.teacher)
@@ -314,7 +312,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             val breakLesson = completedExamLesson
             if (!todayMode && breakTask != null && lessonState is LessonContextState.Upcoming) {
                 ExamBreakCard(
-                    subjectName = subjectMap[breakLesson.subjectId]?.name.orEmpty(),
+                    subjectName = subjectFor(breakLesson)?.name.orEmpty(),
                     nextStart = time(lessonState.lesson.startMinute),
                     onClick = { onContinueExamBreak(breakTask, breakLesson) }
                 )
@@ -394,7 +392,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         val startsNow = now.hour * 60 + now.minute >= active.startMinute
                         HomeWidgetTile(
                             if (startsNow) w.t("Current lesson", "Сейчас идёт", "Lecția curentă") else w.t("Next lesson", "Следующий урок", "Următoarea lecție"),
-                            "${subjectMap[active.subjectId]?.name.orEmpty()} · ${time(active.startMinute)}–${time(active.startMinute + active.durationMinutes)}" + (dayLessons.firstOrNull { it.startMinute > active.startMinute }?.let { " · ${w.t("Next", "Далее", "Urmează")}: ${subjectMap[it.subjectId]?.name.orEmpty()}" } ?: ""),
+                            "${subjectFor(active)?.name.orEmpty()} · ${time(active.startMinute)}–${time(active.startMinute + active.durationMinutes)}" + (dayLessons.firstOrNull { it.startMinute > active.startMinute }?.let { " · ${w.t("Next", "Далее", "Urmează")}: ${subjectFor(it)?.name.orEmpty()}" } ?: ""),
                             w.t("Study with AI", "Учиться с AI", "Studiază cu AI"),
                             sizeOf(id)
                         ) { onStudyLesson(active) }

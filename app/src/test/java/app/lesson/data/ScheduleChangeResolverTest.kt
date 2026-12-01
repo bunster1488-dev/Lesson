@@ -12,10 +12,10 @@ class ScheduleChangeResolverTest {
         LessonEntity(id = n.toLong(), subjectId = 1, dayOfWeek = 1, startMinute = 480 + (n - 1) * 55, durationMinutes = 45)
     }
 
-    @Test fun homeAfterLessonRemovesThatLessonAndEverythingAfterIt() {
+    @Test fun homeAfterLessonKeepsThatLessonAndRemovesEverythingAfterIt() {
         val change = ScheduleChangeEntity(epochDay = date.toEpochDay(), className = "7A", lessonNumber = 2, kind = "HOME")
         val result = ScheduleChangeResolver.effective(lessons, listOf(subject), date, "7A", listOf(change))
-        assertEquals(listOf(1L), result.lessons.map { it.id })
+        assertEquals(listOf(1L, 2L), result.lessons.map { it.id })
     }
 
     @Test fun cancellationRangeAndClassIsolationAreRespected() {
@@ -28,7 +28,16 @@ class ScheduleChangeResolverTest {
         val change = ScheduleChangeEntity(epochDay = date.toEpochDay(), className = "7A", lessonNumber = 1, kind = "REPLACEMENT", replacementSubject = "Physics")
         val result = ScheduleChangeResolver.effective(lessons, listOf(subject), date, "7A", listOf(change))
         assertEquals(1L, result.lessons.first().subjectId)
-        assertEquals("Physics", result.syntheticSubjects.single().name)
+        assertEquals("Physics", result.replacementSubjectsByLessonId[1L]?.name)
+        assertTrue(result.replacementSubjectsByLessonId[2L] == null)
+    }
+
+    @Test fun replacementOnlyChangesTheSelectedOccurrenceWhenSubjectRepeats() {
+        val repeated = lessons + LessonEntity(id = 4, subjectId = 1, dayOfWeek = 1, startMinute = 700)
+        val change = ScheduleChangeEntity(epochDay = date.toEpochDay(), className = "7A", lessonNumber = 2, kind = "REPLACEMENT", replacementSubject = "Physics")
+        val result = ScheduleChangeResolver.effective(repeated, listOf(subject), date, "7A", listOf(change))
+        assertEquals(setOf(2L), result.replacementSubjectsByLessonId.keys)
+        assertEquals("Math", subject.name)
     }
 
     @Test fun parserRecognizesNextDayCancellationRangeAndGoHome() {
@@ -38,5 +47,10 @@ class ScheduleChangeResolverTest {
         assertEquals("7А", parsed.first().className)
         assertEquals(3, parsed.first().throughLessonNumber)
         assertTrue(parsed.any { it.kind == "HOME" && it.lessonNumber == 6 })
+    }
+
+    @Test fun parserUsesSelectedDaysLessonCountForGoHome() {
+        val parsed = ScheduleChangeParser.parse("После последнего урока домой", "7А", date, lessonCount = 2)
+        assertEquals(2, parsed.single().lessonNumber)
     }
 }

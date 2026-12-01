@@ -48,6 +48,16 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - A separate app (`com.tilcayo.fat.dev`) surfaced during AVD recovery and was not confused with Lesson; audit screenshots were recaptured after explicitly launching `app.lesson`.
 - Still open: populated grades/RAG, API 36 visual pass, physical Redmi/OEM behavior, live provider inference, and actual OCR/substitution results. The audit is not a claim that all application functionality has been completed.
 
+## Full-screen pass · API 36 · 8.23
+
+- Reviewed screenshots at 1080×2400 for Today with populated timetable/tasks, Planner with upcoming lesson and exam-break continuation, Progress with a recorded grade, menu sheet, Library, LessCards empty state, AI Engine and Settings. Also reviewed Progress at 1920×1080 (240 dpi): its content remains centered in a bounded column, while the dock spans the bottom safely.
+- The black/graphite hierarchy reads clearly, outlined actions are distinct from filled primary actions, and Unbounded/Google Sans Flex remain consistent. Existing entry points and features are present. No glass or font substitutions were introduced.
+- Corrected the stale design-system document, which still specified Manrope/Inter while the app uses Unbounded and Google Sans Flex.
+- Runtime issue fixed during this pass: schedule cutoff had removed lesson N; substitution names had leaked across repeated occurrences; the last-lesson shortcut counted all timetable entries instead of the selected day's lessons; an overdue exam could be launched from the home exam tile; TXT imports escaped to another app.
+- Live Update runtime on API 36 creates notification ID 4107 with `ONGOING_EVENT`, `vis=PUBLIC`, countdown and progress. Android leaves channel lock-screen visibility at `VISIBILITY_NO_OVERRIDE`, so the system's privacy preference is authoritative; Lesson preserves existing channel settings. This AVD has no enabled keyguard; lock-screen rendering must still be checked on hardware with the user's notification and privacy settings enabled.
+- API 36 notification-shade screenshot confirms the small Lesson shield glyph is intact and the timer appears once, with the upcoming-lesson/break summary beneath it. Evidence: `docs/screenshots/8.23-notification-shade-api36.png` and `docs/screenshots/8.23-active-lesson-api36.png`.
+- Remaining visual gaps: screenshots at 200% font size across the full screen set, populated LessCards review, a locally indexed book with actual remote visual inference, and lock-screen confirmation on Redmi Note 10 Pro / Project Infinity X.
+
 - APK 8.19 arm64 SHA-256: `ddbd50359c9bf1bb4fc5cf91f6829a8651f459c7be1a42ab95b8a6688cbe9c93`; x86_64 SHA-256: `0d8a199a34ddbb27a146bf25c54949615e5119df662d26b02e9d56c7bbdd2a32`. Arm64 package installed and `app.lesson/.MainActivity` launched on API 35 without a fatal exception.
 
 

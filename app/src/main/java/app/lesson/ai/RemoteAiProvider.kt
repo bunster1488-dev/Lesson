@@ -68,14 +68,18 @@ internal class RemoteAiProvider(
                         onRetry(0, 0)
                         continue
                     }
-                    if (!failure.retryable) throw failure
+                    // The user explicitly keeps this request alive until a model responds.
+                    // Retrying uses capped backoff, and the visible Stop control can cancel it.
                     attempt++
                     val delay = RetryPolicy.delayMillis(attempt, request.getHeaderField("Retry-After"))
                     onRetry(attempt, delay)
                     cancellableDelay(delay)
                     continue
                 }
-                val choices = JSONObject(body).optJSONArray("choices") ?: throw RemoteAiResponseException("AI API вернул пустой ответ.")
+                val response = runCatching { JSONObject(body) }.getOrElse {
+                    throw RemoteAiResponseException("AI API вернул некорректный ответ.")
+                }
+                val choices = response.optJSONArray("choices") ?: throw RemoteAiResponseException("AI API вернул пустой ответ.")
                 val responseContent = choices.optJSONObject(0)?.optJSONObject("message")?.opt("content")
                 val answer = when (responseContent) {
                     is String -> responseContent
@@ -92,8 +96,12 @@ internal class RemoteAiProvider(
                 throw cancel
             } catch (error: RemoteAiHttpException) {
                 throw error
-            } catch (error: RemoteAiResponseException) {
-                throw error
+            } catch (_: RemoteAiResponseException) {
+                if (cancelled.get()) throw CancellationException()
+                attempt++
+                val delay = RetryPolicy.delayMillis(attempt, null)
+                onRetry(attempt, delay)
+                cancellableDelay(delay)
             } catch (error: IOException) {
                 if (cancelled.get()) throw CancellationException()
                 attempt++

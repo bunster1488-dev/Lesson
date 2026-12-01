@@ -58,8 +58,8 @@ object LessonLiveUpdate {
         val builder = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_lesson)
             .setContentTitle(subject)
-            .setContentText("$countdown · $remainingLabel")
-            .setSubText(details.take(42))
+            .setContentText(if (Build.VERSION.SDK_INT >= 36) details else "$countdown · $remainingLabel")
+            .apply { if (Build.VERSION.SDK_INT < 36) setSubText(details.take(42)) }
             .setWhen(System.currentTimeMillis() + seconds * 1_000L)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)

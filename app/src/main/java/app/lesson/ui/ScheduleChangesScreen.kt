@@ -22,7 +22,7 @@ fun ScheduleChangesScreen(
     changes: List<ScheduleChangeEntity>,
     schoolClass: String,
     onClassChange: (String) -> Unit,
-    lessonsForSelectedDay: Int,
+    lessonsForSelectedDay: (LocalDate) -> Int,
     scannedText: String = "",
     onScan: () -> Unit,
     onSave: (ScheduleChangeEntity) -> Unit,
@@ -44,9 +44,10 @@ fun ScheduleChangesScreen(
     var editingId by rememberSaveable { mutableLongStateOf(0L) }
     var formError by remember { mutableStateOf(false) }
     val selectedDate = LocalDate.ofEpochDay(dateEpoch)
-    val suggestions = remember(scannedText, selectedClass, dateEpoch, lessonsForSelectedDay) {
+    val lessonCount = remember(selectedDate, lessonsForSelectedDay) { lessonsForSelectedDay(selectedDate).coerceIn(0, 30) }
+    val suggestions = remember(scannedText, selectedClass, dateEpoch, lessonCount) {
         if (scannedText.isBlank()) emptyList() else runCatching {
-            ScheduleChangeParser.parse(scannedText, selectedClass, selectedDate, lessonsForSelectedDay)
+            ScheduleChangeParser.parse(scannedText, selectedClass, selectedDate, lessonCount)
         }.getOrDefault(emptyList())
     }
     val visible = changes.filter { it.epochDay == dateEpoch && it.className.equals(selectedClass.trim(), true) }
@@ -102,7 +103,7 @@ fun ScheduleChangesScreen(
             OutlinedTextField(lessonNumber, { lessonNumber = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("From lesson #", "Урок №", "Lecția nr.")) }, singleLine = true)
             if (kind == "CANCELLED") OutlinedTextField(throughLesson, { throughLesson = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("Through #", "По урок №", "Până la nr.")) }, singleLine = true)
         }
-        if (kind == "HOME") LessonTextButton(onClick = { if (lessonsForSelectedDay > 0) lessonNumber = lessonsForSelectedDay.toString() }) { Text(w.t("Set to last scheduled lesson", "Выбрать последний урок по расписанию", "Alege ultima lecție din orar")) }
+        if (kind == "HOME") LessonTextButton(onClick = { if (lessonCount > 0) lessonNumber = lessonCount.toString() }) { Text(w.t("Set to last scheduled lesson", "Выбрать последний урок по расписанию", "Alege ultima lecție din orar")) }
         if (kind == "REPLACEMENT") OutlinedTextField(subject, { subject = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(w.t("Replacement subject", "Новый предмет", "Disciplina înlocuitoare")) }, singleLine = true)
         if (kind == "REPLACEMENT" || kind == "ROOM_CHANGE") {
             OutlinedTextField(room, { room = it.take(100) }, Modifier.fillMaxWidth(), label = { Text(w.t("Room (optional)", "Кабинет (необязательно)", "Sala (opțional)")) }, singleLine = true)
