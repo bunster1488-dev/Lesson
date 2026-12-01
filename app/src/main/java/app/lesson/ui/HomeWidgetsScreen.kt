@@ -1,10 +1,6 @@
 package app.lesson.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -41,6 +37,7 @@ fun HomeWidgetsScreen(
 ) {
     val w = LocalWords.current
     val labels = mapOf(
+        "clock" to w.t("Current time", "Текущее время", "Ora curentă"),
         "lesson" to w.t("Next lesson", "Следующий урок", "Următoarea lecție"),
         "schedule" to w.t("Today's timetable", "Расписание на сегодня", "Orarul de azi"),
         "assignments" to w.t("Homework", "Домашние задания", "Teme"),
@@ -58,13 +55,6 @@ fun HomeWidgetsScreen(
     var showControls by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
-    val wobble by rememberInfiniteTransition(label = "home-widget-edit-wobble").animateFloat(
-        initialValue = -0.35f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(210), RepeatMode.Reverse),
-        label = "home-widget-wobble"
-    )
-
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("home-widget-canvas"),
@@ -78,10 +68,30 @@ fun HomeWidgetsScreen(
             }
         }
 
+        item(key = "widget-add-toggle") {
+            OutlinedButton(onClick = { showControls = !showControls }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                Icon(if (showControls) Icons.Outlined.Close else Icons.Outlined.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (showControls) w.t("Close widget list", "Закрыть список виджетов", "Închide lista") else w.t("Add a widget", "Добавить виджет", "Adaugă un widget"))
+            }
+        }
+
+        if (showControls) {
+            items(HomeWidgetIds.all.filterNot { it in order }, key = { "available-$it" }) { id ->
+                OutlinedButton(
+                    onClick = { order = order + id; onChange(order) },
+                    modifier = Modifier.fillMaxWidth().testTag("home-widget-add-$id")
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(labels[id].orEmpty(), Modifier.weight(1f))
+                }
+            }
+        }
+
         items(order, key = { it }) { id ->
             val size = HomeWidgetSize.sanitize(sizes[id] ?: HomeWidgetSize.STANDARD)
             val isDragging = draggedId == id
-            val tilt = if (isDragging) 0f else wobble
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
@@ -89,14 +99,14 @@ fun HomeWidgetsScreen(
                 modifier = Modifier.fillMaxWidth()
                     .animateItem(
                         fadeInSpec = tween(130),
-                        placementSpec = spring(dampingRatio = 0.74f, stiffness = 360f),
+                        placementSpec = tween(240, easing = FastOutSlowInEasing),
                         fadeOutSpec = tween(100)
                     )
                     .graphicsLayer {
                         translationY = if (isDragging) dragOffset else 0f
                         scaleX = if (isDragging) 1.035f else 1f
                         scaleY = if (isDragging) 1.035f else 1f
-                        rotationZ = tilt
+                        rotationZ = 0f
                         shadowElevation = if (isDragging) 20.dp.toPx() else 0f
                     }
                     .pointerInput(id) {
@@ -163,25 +173,6 @@ fun HomeWidgetsScreen(
             }
         }
 
-        item(key = "widget-add-toggle") {
-            OutlinedButton(onClick = { showControls = !showControls }, modifier = Modifier.fillMaxWidth()) {
-                Icon(if (showControls) Icons.Outlined.Remove else Icons.Outlined.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (showControls) w.t("Done adding widgets", "Готово", "Gata") else w.t("Add a widget", "Добавить виджет", "Adaugă un widget"))
-            }
-        }
-        if (showControls) {
-            items(HomeWidgetIds.all.filterNot { it in order }, key = { "available-$it" }) { id ->
-                OutlinedButton(
-                    onClick = { order = order + id; onChange(order) },
-                    modifier = Modifier.fillMaxWidth().testTag("home-widget-add-$id")
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(labels[id].orEmpty(), Modifier.weight(1f))
-                }
-            }
-        }
         item(key = "widget-bottom-space") { Spacer(Modifier.height(28.dp)) }
     }
 }
@@ -195,6 +186,7 @@ private fun WidgetPreview(id: String, size: Int) {
         else -> 2
     }
     val previews = when (id) {
+        "clock" -> listOf("08:30", "Понедельник", "Следующий урок · Химия")
         "lesson" -> listOf("09:15   Биология", "00:18:42 до конца", "Далее · Математика")
         "schedule" -> listOf("09:15  Биология", "10:05  Математика", "11:00  История")
         "assignments" -> listOf("• Прочитать § 12", "• Задачи 4–7", "• Подготовка к теме")

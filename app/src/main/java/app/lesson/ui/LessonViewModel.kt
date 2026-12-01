@@ -8,6 +8,7 @@ import app.lesson.data.*
 import app.lesson.system.LessonWidget
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 
 class UndoAction(val id:Long,val restore:suspend()->Unit)
@@ -17,6 +18,11 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     val repository = LessonRepository(database,application.noBackupFilesDir)
     val errors=MutableSharedFlow<Unit>(extraBufferCapacity=4)
     private val prefs = PreferencesStore(application)
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { if (StarterTimetable.seedIfEmpty(database)) LessonWidget.refresh(application) }
+        }
+    }
     private fun <T> safe(flow:Flow<T>)=flow.catch{error->if(error is CancellationException)throw error;errors.tryEmit(Unit)}
     val preferences = safe(prefs.flow).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Preferences())
     val subjects = safe(dao.observeSubjects()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

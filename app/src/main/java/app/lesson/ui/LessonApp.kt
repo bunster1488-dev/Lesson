@@ -137,6 +137,18 @@ import java.util.Locale
     val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
     val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
+    var onboardingOpen by rememberSaveable { mutableStateOf(false) }
+    var onboardingName by rememberSaveable { mutableStateOf(prefs.studentName) }
+    var onboardingClass by rememberSaveable { mutableStateOf(prefs.schoolClass) }
+    LaunchedEffect(prefs.profileSetupComplete, notificationPromptActive) {
+        if (!prefs.profileSetupComplete) {
+            while (notificationPromptActive) delay(250)
+            delay(300)
+            onboardingName = prefs.studentName
+            onboardingClass = prefs.schoolClass
+            onboardingOpen = true
+        }
+    }
     LaunchedEffect(Unit) {
         delay(1200)
         // Keep our setup hint out from underneath Android's notification permission sheet.
@@ -539,7 +551,7 @@ $recognized"""
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onSyncWatch={WearScheduleSync.sync(context){ result ->
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onReplayGuide={onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true},onSyncWatch={WearScheduleSync.sync(context){ result ->
                     val message = when(result) {
                         WatchSyncResult.SENT -> w.t("Schedule sent to the watch.", "Расписание отправлено на часы.", "Orarul a fost trimis pe ceas.")
                         WatchSyncResult.MI_FITNESS_MISSING -> w.t("Mi Fitness is required for the XMS phone-to-watch link. Install it, pair the band there, then retry.", "Для связи XMS нужен Mi Fitness. Установите приложение, сопрягите браслет в нём и повторите синхронизацию.", "Mi Fitness este necesar pentru conexiunea XMS telefon-ceas. Instalează aplicația, asociază brățara și reîncearcă.")
@@ -709,6 +721,7 @@ $recognized"""
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
             LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true },
             LessonMenuOption(w.t("Scan school diary", "Сканировать дневник", "Scanează agenda"), Icons.Outlined.DocumentScanner) { diaryScanOpen = true },
+            LessonMenuOption(w.t("App guide", "Обучение", "Ghidul aplicației"), Icons.Outlined.MenuBook) { onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true },
             LessonMenuOption(w.t("Substitutions", "Замены уроков", "Înlocuiri de orar"), Icons.Outlined.Schedule) { scheduleChangesOpen = true },
             LessonMenuOption(w.t("Arrange home widgets", "Настроить виджеты главной", "Configurează widgeturile"), Icons.Outlined.Widgets) { homeWidgetsOpen = true },
             LessonMenuOption(w.settings, Icons.Outlined.Tune) { settings = true },
@@ -773,6 +786,25 @@ $recognized"""
     if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={LessonTextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
     pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={LessonTextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={LessonTextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
     pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){vm.repository.importJson(json)};pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null}){Text(w.cancel)}}) }
+    if (onboardingOpen) androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        LessonOnboardingScreen(
+            initialName = onboardingName,
+            initialClass = onboardingClass,
+            onComplete = { name, schoolClass ->
+                onboardingName = name
+                onboardingClass = schoolClass
+                vm.preferences(prefs.copy(studentName = name, schoolClass = schoolClass, profileSetupComplete = true))
+            },
+            onClose = { onboardingOpen = false }
+        )
+    }
 }
 
 @Composable fun SectionTitle(title:String,action:String?=null,onAction:()->Unit={}) {

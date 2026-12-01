@@ -5,7 +5,7 @@
       <text class="day">{{ dateLabel }}</text>
     </div>
 
-    <div class="clock-row" style="opacity: {{ clockOpacity }}">
+    <div class="clock-row" style="opacity: {{ clockOpacity }}; transform: translateY({{ clockShiftY }}px)">
       <text class="clock-part">{{ clockHours }}</text>
       <text class="clock-separator">:</text>
       <text class="clock-part">{{ clockMinutes }}</text>
@@ -17,13 +17,13 @@
     <div if="{{ phase === 'active' }}" class="lesson">
       <text class="eyebrow">СЕЙЧАС · УРОК {{ lesson.number }}</text>
       <text class="subject">{{ lesson.subject }}</text>
-      <text class="countdown">{{ remainingLabel }}</text>
+      <text class="countdown" style="opacity: {{ countdownOpacity }}; transform: translateY({{ countdownShiftY }}px)">{{ remainingLabel }}</text>
       <text class="next">ДАЛЕЕ · {{ nextLabel }}</text>
     </div>
     <div if="{{ phase === 'break' || phase === 'upcoming' }}" class="lesson">
       <text class="eyebrow">{{ phaseLabel }}</text>
       <text class="subject">{{ nextLabel }}</text>
-      <text class="countdown">{{ remainingLabel }}</text>
+      <text class="countdown" style="opacity: {{ countdownOpacity }}; transform: translateY({{ countdownShiftY }}px)">{{ remainingLabel }}</text>
       <text class="next">{{ detailLabel }}</text>
     </div>
     <div if="{{ phase === 'empty' || phase === 'finished' }}" class="empty">
@@ -41,7 +41,7 @@
 <script>
 import storage from '@system.storage'
 import interconnect from '@system.interconnect'
-import { getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
+import { DEFAULT_WEEKLY_SCHEDULE, getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
 
 const CACHE_KEY = 'lesson.wear.schedule.v1'
 const DIAGNOSIS_KEY = 'lesson.wear.diagnosis.v1'
@@ -67,10 +67,13 @@ export default {
     clockMinutes: '--',
     clockSeconds: '--',
     clockOpacity: 1,
+    clockShiftY: 0,
+    countdownOpacity: 1,
+    countdownShiftY: 0,
     clockOffsetMs: 0,
     lastClockSecond: -1,
     dateLabel: '',
-    schedule: [],
+    schedule: DEFAULT_WEEKLY_SCHEDULE,
     phase: 'empty',
     lesson: null,
     progress: 0,
@@ -105,16 +108,17 @@ export default {
             this.clockOffsetMs = Number.isFinite(saved.clockOffsetMs) ? saved.clockOffsetMs : 0
           }
           else this.schedule = validateSchedule(saved)
+          if (!this.schedule.length) this.schedule = DEFAULT_WEEKLY_SCHEDULE
           this.connectionLabel = this.hasSchedule()
             ? 'Расписание сохранено на часах · работает без телефона'
             : this.connectionLabel
         } catch (_) {
-          this.schedule = []
+          this.schedule = DEFAULT_WEEKLY_SCHEDULE
         }
         this.tick()
         if (!this.hasSchedule()) this.scheduleSyncRetry()
       },
-      fail: () => { this.schedule = [] }
+      fail: () => { this.schedule = DEFAULT_WEEKLY_SCHEDULE }
     })
     this.connect = interconnect.instance()
     this.connect.onmessage = event => this.onPhoneMessage(event)
@@ -236,13 +240,31 @@ export default {
     if (second === this.lastClockSecond) return
     this.lastClockSecond = second
     this.now = now
-    this.clockOpacity = 0.72
+    this.clockOpacity = 0.58
+    this.clockShiftY = 3
+    this.countdownOpacity = 0.62
+    this.countdownShiftY = 3
     this.clockHours = String(now.getHours()).padStart(2, '0')
     this.clockMinutes = String(now.getMinutes()).padStart(2, '0')
     this.clockSeconds = String(now.getSeconds()).padStart(2, '0')
-    setTimeout(() => { if (this.visible) this.clockOpacity = 1 }, 110)
+    setTimeout(() => {
+      if (!this.visible) return
+      this.clockOpacity = 1
+      this.clockShiftY = 0
+      this.countdownOpacity = 1
+      this.countdownShiftY = 0
+    }, 28)
     this.dateLabel = this.weekday(now.getDay()) + ' · ' + String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0')
-    const state = getScheduleState(this.schedule, now)
+    const todayKey = String(now.getFullYear()).padStart(4, '0') + '-' +
+      String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0')
+    const isDated = Array.isArray(this.schedule) && this.schedule.some(item => item && typeof item.date === 'string')
+    const datedToday = isDated ? this.schedule.find(item => item.date === todayKey) : null
+    // Use a received date-specific schedule when it covers today; otherwise the
+    // dictated weekly timetable remains usable after cache expiry or offline launch.
+    const scheduleForToday = isDated
+      ? (datedToday ? [datedToday] : DEFAULT_WEEKLY_SCHEDULE)
+      : (this.schedule.length ? this.schedule : DEFAULT_WEEKLY_SCHEDULE)
+    const state = getScheduleState(scheduleForToday, now)
     this.phase = state.phase
     this.lesson = state.lesson
     this.progress = state.progress
@@ -264,8 +286,8 @@ export default {
       this.emptyTitle = 'УРОКИ ЗАВЕРШЕНЫ'
       this.footerLabel = 'РАСПИСАНИЕ СОХРАНЕНО ОФЛАЙН'
     } else {
-      this.emptyTitle = 'НЕТ РАСПИСАНИЯ'
-      this.footerLabel = 'ПОДКЛЮЧИТЕ LESSON'
+      this.emptyTitle = 'СЕГОДНЯ УРОКОВ НЕТ'
+      this.footerLabel = 'РАСПИСАНИЕ СОХРАНЕНО НА ЧАСАХ'
     }
   },
   onPhoneMessage(event) {
@@ -414,7 +436,7 @@ export default {
 .topline { width: 100%; flex-direction: row; justify-content: space-between; align-items: center; }
 .brand { color: #a3a3aa; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; }
 .day { color: #b6b6bd; font-size: 10px; }
-.clock-row { width: 100%; height: 36px; flex-direction: row; justify-content: center; align-items: center; flex-wrap: nowrap; margin-top: 2px; transition: opacity 110ms ease; }
+.clock-row { width: 100%; height: 36px; flex-direction: row; justify-content: center; align-items: center; flex-wrap: nowrap; margin-top: 2px; transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 160ms cubic-bezier(.22,1,.36,1); }
 .clock-part { width: 42px; flex-shrink: 0; color: #f7f7f9; font-size: 32px; font-weight: 600; text-align: center; white-space: nowrap; }
 .clock-separator { width: 8px; flex-shrink: 0; color: #f7f7f9; font-size: 28px; font-weight: 500; text-align: center; white-space: nowrap; }
 .rule { width: 100%; height: 4px; background-color: #29292e; border-radius: 4px; margin-top: 8px; }
@@ -422,7 +444,7 @@ export default {
 .lesson { margin-top: 10px; }
 .eyebrow { color: #c1c1c7; font-size: 9px; letter-spacing: 0.8px; }
 .subject { color: #f5f5f7; font-size: 18px; font-weight: 600; margin-top: 3px; }
-.countdown { color: #d3ff65; font-size: 18px; font-weight: 700; margin-top: 3px; transition: opacity 110ms ease; }
+.countdown { color: #d3ff65; font-size: 18px; font-weight: 700; margin-top: 3px; transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 160ms cubic-bezier(.22,1,.36,1); }
 .next { color: #c1c1c7; font-size: 9px; margin-top: 7px; }
 .empty { margin-top: 10px; background-color: #222327; border-radius: 14px; padding: 10px; }
 .empty-title { color: #d3ff65; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }

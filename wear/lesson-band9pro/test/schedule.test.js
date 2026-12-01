@@ -1,6 +1,20 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { getScheduleState, validateSchedule } = require('../src/common/schedule')
+const { DEFAULT_WEEKLY_SCHEDULE, getScheduleState, validateSchedule } = require('../src/common/schedule')
+
+test('contains the complete dictated five-day timetable and resolves it offline', () => {
+  assert.equal(DEFAULT_WEEKLY_SCHEDULE.length, 35)
+  for (let weekday = 1; weekday <= 5; weekday += 1) {
+    assert.equal(DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === weekday).length, 7)
+  }
+  const monday = getScheduleState(DEFAULT_WEEKLY_SCHEDULE, new Date(2026, 10, 30, 8, 45, 0))
+  assert.equal(monday.lesson.subject, 'Химия')
+  assert.equal(monday.lesson.number, 1)
+  assert.equal(monday.remainingMinutes, 30)
+  const friday = getScheduleState(DEFAULT_WEEKLY_SCHEDULE, new Date(2026, 11, 4, 14, 20, 0))
+  assert.equal(friday.lesson.subject, 'Румынский')
+  assert.equal(friday.lesson.number, 7)
+})
 
 test('selects active lesson, next lesson and exact progress', () => {
   const now = new Date(2026, 10, 30, 9, 15, 0)

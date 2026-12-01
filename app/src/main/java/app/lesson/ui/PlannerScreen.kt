@@ -421,6 +421,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             fun sizeOf(id: String) = HomeWidgetSize.sanitize(homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)
             order.forEach { id ->
                 when (id) {
+                    "clock" -> item { HomeClockTile(now, sizeOf(id)) }
                     "lesson" -> if (active != null && lessonState !is LessonContextState.Active) item {
                         val startsNow = now.hour * 60 + now.minute >= active.startMinute
                         HomeWidgetTile(
@@ -514,6 +515,28 @@ private fun HomeWidgetTile(title: String, summary: String, action: String, size:
 }
 
 @Composable
+private fun HomeClockTile(now: LocalDateTime, size: Int) {
+    val w = LocalWords.current
+    val scheme = MaterialTheme.colorScheme
+    val clockText = now.format(DateTimeFormatter.ofPattern("HH:mm", w.locale))
+    val dateText = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", w.locale)).replaceFirstChar { it.titlecase(w.locale) }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = if (scheme.background == Color.Black) Color(0xFF202326) else scheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = if (size == HomeWidgetSize.COMPACT) 12.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(clockText, style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"), fontSize = if (size == HomeWidgetSize.EXPANDED) 44.sp else 36.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
+                if (size != HomeWidgetSize.COMPACT) Text(dateText, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            Icon(Icons.Outlined.Schedule, contentDescription = w.t("Current time", "Текущее время", "Ora curentă"), tint = scheme.primary, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+@Composable
 private fun ActiveLessonFocusScreen(
     state: LessonContextState.Active,
     subjectName: String,
@@ -550,7 +573,7 @@ private fun ActiveLessonFocusScreen(
         Modifier.fillMaxSize()
             .background(Color.Black)
             .testTag("active-lesson-focus")
-            .tripleDownSwipeGesture(
+            .tripleUpSwipeGesture(
                 enabled = gestureEnabled,
                 onProgress = { swipeCount = it },
                 onComplete = onQuickAccess
@@ -656,7 +679,7 @@ private fun ActiveLessonCard(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.primaryContainer
     ) {
-        Column(Modifier.tripleDownSwipeGesture(
+        Column(Modifier.tripleUpSwipeGesture(
             enabled = gestureEnabled,
             onProgress = { swipeCount = it },
             onComplete = onQuickAccess

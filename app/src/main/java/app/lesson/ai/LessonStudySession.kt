@@ -17,14 +17,14 @@ internal data class LessonStudySession(
     val pendingAttachments: List<AiChatAttachment> = emptyList()
 )
 
-/** Small explicit reducer: only three valid, separately completed downward swipes open quick access. */
-internal class TripleDownSwipeCounter(private val sequenceTimeoutMs: Long = 4_000L) {
+/** Counts only three separate valid upward swipes inside a short sequence window. */
+internal class TripleUpSwipeCounter(private val sequenceTimeoutMs: Long = 3_000L) {
     var count: Int = 0
         private set
     private var lastSwipeAt = Long.MIN_VALUE
 
-    fun record(downwardSwipe: Boolean, atMillis: Long): Boolean {
-        if (!downwardSwipe || atMillis < lastSwipeAt) {
+    fun record(validSwipeUp: Boolean, atMillis: Long): Boolean {
+        if (!validSwipeUp || atMillis < lastSwipeAt) {
             reset()
             return false
         }

@@ -36,6 +36,7 @@ import java.time.LocalDate
     hasTimetableData: Boolean = true,
     onOpenHomeWidgets: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
+    onReplayGuide: () -> Unit = {},
     onSyncWatch: () -> Unit = {}
 ) {
     val w=LocalWords.current
@@ -45,6 +46,26 @@ import java.time.LocalDate
     var shortBreakMinutes by rememberSaveable { mutableStateOf("5") }
     var chooseShortStart by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
+        SectionTitle(w.t("Your profile", "Профиль", "Profilul tău"))
+        OutlinedTextField(
+            value = p.studentName,
+            onValueChange = { onChange(p.copy(studentName = it.take(60))) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(w.t("Name", "Имя", "Nume")) },
+            singleLine = true
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = p.schoolClass,
+            onValueChange = { onChange(p.copy(schoolClass = it.take(30))) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(w.t("Class", "Класс", "Clasa")) },
+            supportingText = { Text(w.t("Used to filter class-specific timetable changes", "Для отбора замен своего класса", "Folosit pentru filtrarea schimbărilor clasei tale")) },
+            singleLine = true
+        )
+        LessonOutlinedButton(onClick = onReplayGuide, modifier = Modifier.fillMaxWidth()) {
+            Text(w.t("Show the guided tour", "Показать обучение", "Arată ghidul introductiv"))
+        }
         SectionTitle(w.t("Lesson on your watch", "Подключение часов", "Conectarea ceasului"))
         Text(
             w.t(
@@ -95,7 +116,7 @@ import java.time.LocalDate
         ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={Switch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(
             headlineContent={Text(w.t("Quick access during an active lesson","Быстрый доступ во время урока","Acces rapid în timpul lecției"))},
-            supportingContent={Text(w.t("Three downward swipes during an active lesson open quick access.", "Три свайпа вниз во время урока открывают быстрый доступ.", "Trei glisări în jos în timpul lecției deschid accesul rapid."))},
+            supportingContent={Text(w.t("Three upward swipes within 3 seconds during an active lesson open quick access.", "Три свайпа вверх за 3 секунды во время урока открывают быстрый доступ.", "Trei glisări în sus în 3 secunde, în timpul lecției, deschid accesul rapid."))},
             trailingContent={Switch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )

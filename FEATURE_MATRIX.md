@@ -237,3 +237,10 @@
 - Watch timeout copy now names the missing XMS response. README setup no longer tells this user to keep Notify connected while troubleshooting a Mi Fitness session.
 - Xiaomi's Vela FAQ routes third-party interconnect access through business-group onboarding; the unofficial rooted-device workaround is documented as optional, external MiWearBridge (LSPosed), not embedded or installed by Lesson.
 - **Verification:** Android debug APK 8.35 and Vela development RPK 0.2.6 build successfully. APK signer fingerprint matches the local RPK debug certificate. No phone/watch was inspected and end-to-end sync remains unverified; this change improves diagnosis but cannot grant Xiaomi's third-party XMS authorization.
+
+## 8.36 onboarding, timetable and home layout
+
+- First launch now opens a five-step, full-screen illustrated product tour for timetable, Home, substitutions, textbooks/AI and widgets. The progress and page transitions animate; name/class are collected on the final step and the tour can be replayed from Settings or the menu.
+- Empty schedules receive the user's dictated 35-period weekday timetable without overwriting existing lesson rows. The watch carries the same weekly schedule offline. The tour's Monday visual now shows all seven lesson slots.
+- The lesson shortcut is three upward swipes within three seconds; the detector is attached to the app content root during an active lesson. The Home widget editor includes a clock tile and uses drag placement with a short lift/settle animation.
+- **Verification:** Android unit tests, Android test-source compilation and debug APK assembly passed with JDK 17. First-run emulator screenshot confirmed the full-screen tour and initial permission ordering. The emulator disconnected before verifying the rebuilt footer placement and the remaining tabs; the full visual audit is incomplete. No physical watch or remote Vision provider is available for end-to-end acceptance.
