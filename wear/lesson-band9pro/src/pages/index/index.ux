@@ -8,14 +8,20 @@
     <text class="clock">{{ clock }}</text>
     <div class="rule"><div class="rule-fill" style="width: {{ progress }}%"></div></div>
 
-    <div if="{{ hasLesson }}" class="lesson">
+    <div if="{{ phase === 'active' }}" class="lesson">
       <text class="eyebrow">СЕЙЧАС · УРОК {{ lesson.number }}</text>
       <text class="subject">{{ lesson.subject }}</text>
-      <text class="remaining">{{ remainingLabel }}</text>
+      <text class="countdown">{{ remainingLabel }}</text>
       <text class="next">ДАЛЕЕ · {{ nextLabel }}</text>
     </div>
-    <div else class="empty">
-      <text class="empty-title">РАСПИСАНИЕ</text>
+    <div if="{{ phase === 'break' || phase === 'upcoming' }}" class="lesson">
+      <text class="eyebrow">{{ phaseLabel }}</text>
+      <text class="subject">{{ nextLabel }}</text>
+      <text class="countdown">{{ remainingLabel }}</text>
+      <text class="next">{{ detailLabel }}</text>
+    </div>
+    <div if="{{ phase === 'empty' || phase === 'finished' }}" class="empty">
+      <text class="empty-title">{{ emptyTitle }}</text>
       <text class="empty-copy">{{ connectionLabel }}</text>
     </div>
 
@@ -26,35 +32,53 @@
 <script>
 import storage from '@system.storage'
 import interconnect from '@system.interconnect'
-import { getScheduleState, validateSchedule } from '../../common/schedule'
+import { getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
 
-const DEMO_KEY = 'lesson.wear.schedule.v1'
+const CACHE_KEY = 'lesson.wear.schedule.v1'
+
+function asPacket(data) {
+  if (typeof data === 'string') return JSON.parse(data)
+  if (data && typeof data === 'object') return data
+  return null
+}
+
+function countdown(seconds) {
+  const value = Math.max(0, Math.floor(seconds || 0))
+  const hours = String(Math.floor(value / 3600)).padStart(2, '0')
+  const minutes = String(Math.floor((value % 3600) / 60)).padStart(2, '0')
+  const remainder = String(value % 60).padStart(2, '0')
+  return hours + ':' + minutes + ':' + remainder
+}
 
 export default {
   private: {
     now: new Date(),
     clock: '--:--',
     dateLabel: '',
-    lesson: null,
     schedule: [],
-    nextLesson: null,
-    hasLesson: false,
-    remainingLabel: '',
-    nextLabel: '',
-    footerLabel: 'LESSON · BAND',
-    connectionLabel: 'Нет соединения с Lesson на телефоне',
+    phase: 'empty',
+    lesson: null,
     progress: 0,
-    timer: null
+    remainingLabel: '00:00:00',
+    phaseLabel: 'РАСПИСАНИЕ',
+    nextLabel: '',
+    detailLabel: '',
+    emptyTitle: 'РАСПИСАНИЕ',
+    footerLabel: 'ПОДКЛЮЧИТЕ LESSON',
+    connectionLabel: 'Откройте Lesson на телефоне и синхронизируйте расписание',
+    connect: null,
+    timer: null,
+    lastSync: 0
   },
   onInit() {
-    this.tick()
-    this.timer = setInterval(() => this.tick(), 1000)
     storage.get({
-      key: DEMO_KEY,
+      key: CACHE_KEY,
       success: value => {
         try {
-          const saved = JSON.parse(value)
-          this.schedule = validateSchedule(saved)
+          const saved = asPacket(value)
+          if (saved && saved.version === 1 && Array.isArray(saved.days)) this.schedule = validateDatedSchedule(saved.days)
+          else this.schedule = validateSchedule(saved)
+          this.connectionLabel = this.schedule.length ? 'Расписание сохранено на часах' : this.connectionLabel
         } catch (_) {
           this.schedule = []
         }
@@ -64,59 +88,78 @@ export default {
     })
     this.connect = interconnect.instance()
     this.connect.onmessage = event => this.onPhoneMessage(event)
-    this.connect.onopen = () => {
-      this.connectionLabel = 'Телефон подключён · синхронизация…'
-      this.connect.send({ data: { type: 'lesson.schedule.request', version: 1 } })
-    }
-    this.connect.onclose = () => { this.connectionLabel = 'Телефон не подключён' }
-    this.connect.onerror = () => { this.connectionLabel = 'Связь с телефоном недоступна' }
+    this.connect.onopen = () => this.requestSchedule()
+    this.connect.onclose = () => { this.connectionLabel = 'Телефон отключён · сохранённое расписание доступно' }
+    this.connect.onerror = () => { this.connectionLabel = 'Связь недоступна · показано последнее расписание' }
     this.connect.getReadyState({
-      success: result => {
-        if (result.status === 1) {
-          this.connectionLabel = 'Телефон подключён · синхронизация…'
-          this.connect.send({ data: { type: 'lesson.schedule.request', version: 1 } })
-        }
-      },
-      fail: () => { this.connectionLabel = 'Связь с телефоном недоступна' }
+      success: result => { if (result.status === 1) this.requestSchedule() },
+      fail: () => { this.connectionLabel = 'Связь недоступна · показано последнее расписание' }
     })
+    this.tick()
+    this.timer = setInterval(() => this.tick(), 1000)
   },
   onDestroy() {
     if (this.timer) clearInterval(this.timer)
   },
+  requestSchedule() {
+    if (!this.connect) return
+    this.connectionLabel = 'Телефон подключён · загружаю расписание'
+    this.connect.send({
+      data: { type: 'lesson.request', version: 1 },
+      fail: () => { this.connectionLabel = 'Не удалось запросить расписание' }
+    })
+  },
   tick() {
     const now = new Date()
-    const hh = String(now.getHours()).padStart(2, '0')
-    const mm = String(now.getMinutes()).padStart(2, '0')
-    this.clock = hh + ':' + mm
+    this.now = now
+    this.clock = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0')
     this.dateLabel = this.weekday(now.getDay()) + ' · ' + String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0')
     const state = getScheduleState(this.schedule, now)
-    this.hasLesson = state.lesson !== null
+    this.phase = state.phase
     this.lesson = state.lesson
-    this.nextLesson = state.next
-    if (this.lesson) {
-      this.remainingLabel = state.remainingMinutes + ' МИН'
-      this.nextLabel = state.next ? state.next.subject : 'ДЕНЬ ЗАВЕРШЁН'
-      this.progress = state.progress
-      this.footerLabel = 'УРОК ' + this.lesson.number + ' ИЗ ' + state.lessonCount
+    this.progress = state.progress
+    this.remainingLabel = countdown(state.remainingSeconds)
+    this.nextLabel = state.next ? state.next.subject : ''
+    if (state.phase === 'active') {
+      this.phaseLabel = 'СЕЙЧАС · УРОК ' + state.lesson.number
+      this.detailLabel = state.next ? 'СЛЕДУЮЩИЙ · ' + state.next.subject : 'ПОСЛЕДНИЙ УРОК'
+      this.footerLabel = 'УРОК ' + state.lesson.number + ' ИЗ ' + state.lessonCount
+    } else if (state.phase === 'break') {
+      this.phaseLabel = 'ПЕРЕМЕНА · СЛЕДУЮЩИЙ УРОК'
+      this.detailLabel = state.next ? 'УРОК ' + state.next.number + ' · НАЧАЛО ПО РАСПИСАНИЮ' : ''
+      this.footerLabel = 'УРОКОВ СЕГОДНЯ · ' + state.lessonCount
+    } else if (state.phase === 'upcoming') {
+      this.phaseLabel = 'ДО НАЧАЛА УРОКА'
+      this.detailLabel = 'УРОК ' + state.next.number + ' · ' + this.time(state.next.start)
+      this.footerLabel = 'УРОКОВ СЕГОДНЯ · ' + state.lessonCount
+    } else if (state.phase === 'finished') {
+      this.emptyTitle = 'УРОКИ ЗАВЕРШЕНЫ'
+      this.footerLabel = 'РАСПИСАНИЕ СОХРАНЕНО ОФЛАЙН'
     } else {
-      this.remainingLabel = ''
-      this.nextLabel = ''
-      this.progress = 0
-      this.footerLabel = state.lessonCount ? (state.next ? 'СЛЕДУЮЩИЙ · ' + state.next.subject : 'УРОКОВ БОЛЬШЕ НЕТ') : 'LESSON · BAND'
+      this.emptyTitle = 'НЕТ РАСПИСАНИЯ'
+      this.footerLabel = 'ПОДКЛЮЧИТЕ LESSON'
     }
   },
   onPhoneMessage(event) {
     try {
-      const packet = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
-      if (!packet || packet.type !== 'lesson.schedule.snapshot' || packet.version !== 1 || !Array.isArray(packet.schedule)) return
-      const valid = validateSchedule(packet.schedule)
-      this.schedule = valid
-      this.connectionLabel = 'Расписание получено'
-      storage.set({ key: DEMO_KEY, value: JSON.stringify(valid) })
+      const packet = asPacket(event && event.data)
+      if (!packet || packet.type !== 'lesson.schedule' || packet.version !== 1 || !Array.isArray(packet.days)) return
+      const days = validateDatedSchedule(packet.days)
+      if (!days.length) {
+        this.connectionLabel = 'Телефон не передал уроки на ближайшие дни'
+        return
+      }
+      this.schedule = days
+      this.lastSync = Date.now()
+      this.connectionLabel = 'Синхронизировано · расписание хранится на часах'
+      storage.set({ key: CACHE_KEY, value: JSON.stringify({ version: 1, days: days, timezone: packet.timezone || '' }) })
       this.tick()
     } catch (_) {
-      this.connectionLabel = 'Не удалось прочитать расписание'
+      this.connectionLabel = 'Не удалось прочитать расписание с телефона'
     }
+  },
+  time(minute) {
+    return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
   },
   weekday(day) {
     return ['ВС', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ'][day]
@@ -125,20 +168,20 @@ export default {
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; background-color: #000000; padding: 16px 14px 12px; flex-direction: column; justify-content: center; }
+.screen { width: 100%; height: 100%; background-color: #000000; padding: 14px 14px 10px; flex-direction: column; justify-content: center; }
 .topline { width: 100%; flex-direction: row; justify-content: space-between; align-items: center; }
 .brand { color: #a3a3aa; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; }
-.day { color: #85858d; font-size: 10px; }
-.clock { color: #f7f7f9; font-size: 48px; font-weight: 600; margin-top: 5px; }
-.rule { width: 100%; height: 3px; background-color: #29292e; border-radius: 3px; margin-top: 8px; }
-.rule-fill { height: 3px; background-color: #d3ff65; border-radius: 3px; }
-.lesson { margin-top: 17px; }
-.eyebrow { color: #9a9aa2; font-size: 9px; letter-spacing: 0.8px; }
-.subject { color: #f5f5f7; font-size: 22px; font-weight: 600; margin-top: 4px; }
-.remaining { color: #d3ff65; font-size: 15px; font-weight: 600; margin-top: 3px; }
-.next { color: #a5a5ad; font-size: 10px; margin-top: 12px; }
-.empty { margin-top: 17px; background-color: #19191c; border-radius: 14px; padding: 12px; }
+.day { color: #b6b6bd; font-size: 10px; }
+.clock { color: #f7f7f9; font-size: 40px; font-weight: 600; margin-top: 4px; transition: opacity 180ms ease; }
+.rule { width: 100%; height: 4px; background-color: #29292e; border-radius: 4px; margin-top: 8px; }
+.rule-fill { height: 4px; background-color: #d3ff65; border-radius: 4px; transition: width 500ms ease; }
+.lesson { margin-top: 14px; }
+.eyebrow { color: #c1c1c7; font-size: 9px; letter-spacing: 0.8px; }
+.subject { color: #f5f5f7; font-size: 20px; font-weight: 600; margin-top: 4px; }
+.countdown { color: #d3ff65; font-size: 20px; font-weight: 700; margin-top: 5px; transition: opacity 180ms ease; }
+.next { color: #c1c1c7; font-size: 10px; margin-top: 10px; }
+.empty { margin-top: 15px; background-color: #222327; border-radius: 14px; padding: 12px; }
 .empty-title { color: #d3ff65; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }
-.empty-copy { color: #c0c0c7; font-size: 11px; line-height: 15px; margin-top: 5px; }
-.footer { color: #77777f; font-size: 9px; margin-top: 15px; }
+.empty-copy { color: #dedee2; font-size: 10px; line-height: 14px; margin-top: 5px; }
+.footer { color: #a1a1a8; font-size: 9px; margin-top: 13px; }
 </style>

@@ -35,7 +35,8 @@ import java.time.LocalDate
     onDeleteTemporaryBellOverride: (Long) -> Unit = {},
     hasTimetableData: Boolean = true,
     onOpenHomeWidgets: () -> Unit = {},
-    onOpenAiProvider: () -> Unit = {}
+    onOpenAiProvider: () -> Unit = {},
+    onSyncWatch: () -> Unit = {}
 ) {
     val w=LocalWords.current
     var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -113,6 +114,15 @@ import java.time.LocalDate
         )
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
         LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
+        SectionTitle(w.t("Lesson on your watch", "Lesson на часах", "Lesson pe ceas"))
+        LessonOutlinedButton(onClick=onSyncWatch, modifier=Modifier.fillMaxWidth()) {
+            Text(w.t("Connect and sync Xiaomi watch", "Подключить и синхронизировать часы Xiaomi", "Conectează și sincronizează ceasul Xiaomi"))
+        }
+        Text(
+            w.t("The watch keeps the latest 14 days offline and refreshes the timetable when Lesson is opened or your schedule changes.", "Часы хранят 14 дней расписания офлайн. Оно синхронизируется при открытии Lesson и изменении расписания.", "Ceasul păstrează 14 zile offline și actualizează orarul când deschizi Lesson sau îl modifici."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
         ListItem(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
             supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},

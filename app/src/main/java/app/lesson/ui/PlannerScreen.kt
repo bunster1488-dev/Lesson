@@ -572,7 +572,7 @@ private fun ActiveLessonFocusScreen(
         Spacer(Modifier.height(12.dp))
         Text(
             words.t("LESSON $lessonNumber", "УРОК $lessonNumber", "LECȚIA $lessonNumber"),
-            color = Color(0xFF88888F),
+            color = Color(0xFFB8B8BF),
             style = MaterialTheme.typography.labelLarge
         )
         Spacer(Modifier.height(30.dp))
@@ -605,7 +605,7 @@ private fun ActiveLessonFocusScreen(
         Spacer(Modifier.height(36.dp))
         Text(
             words.t("NEXT LESSON", "СЛЕДУЮЩИЙ УРОК", "LECȚIA URMĂTOARE"),
-            color = Color(0xFF77777E),
+            color = Color(0xFFB8B8BF),
             style = MaterialTheme.typography.labelSmall
         )
         Spacer(Modifier.height(7.dp))
@@ -632,7 +632,7 @@ private fun ActiveLessonFocusScreen(
         Spacer(Modifier.height(5.dp))
         Text(
             words.t("$totalLessons lessons · ${state.laterLessons + 1} left", "Уроков сегодня: $totalLessons · осталось: ${state.laterLessons + 1}", "$totalLessons lecții · mai sunt ${state.laterLessons + 1}"),
-            color = Color(0xFF77777E), style = MaterialTheme.typography.labelSmall
+            color = Color(0xFFB8B8BF), style = MaterialTheme.typography.labelSmall
         )
     }
     }

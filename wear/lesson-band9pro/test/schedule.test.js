@@ -36,3 +36,29 @@ test('excludes invalid rows and handles between-lesson and after-school states',
   assert.equal(after.lesson, null)
   assert.equal(after.next, null)
 })
+
+test('reads the Android companion dated payload and calculates a second-accurate class countdown', () => {
+  const now = new Date(2026, 10, 30, 9, 15, 30)
+  const state = getScheduleState([
+    { date: '2026-11-30', lessons: [
+      { number: 1, subject: 'Биология', start: 8 * 60 + 30, end: 9 * 60 + 30 },
+      { number: 2, subject: 'Математика', start: 9 * 60 + 40, end: 10 * 60 + 25 }
+    ] }
+  ], now)
+  assert.equal(state.phase, 'active')
+  assert.equal(state.lesson.subject, 'Биология')
+  assert.equal(state.remainingSeconds, 14 * 60 + 30)
+  assert.equal(state.next.subject, 'Математика')
+})
+
+test('shows a progressing break until the next lesson on the same date', () => {
+  const state = getScheduleState([
+    { date: '2026-11-30', lessons: [
+      { number: 1, subject: 'Биология', start: 8 * 60 + 30, end: 9 * 60 + 30 },
+      { number: 2, subject: 'Математика', start: 9 * 60 + 40, end: 10 * 60 + 25 }
+    ] }
+  ], new Date(2026, 10, 30, 9, 35, 0))
+  assert.equal(state.phase, 'break')
+  assert.equal(state.remainingSeconds, 5 * 60)
+  assert.equal(state.progress, 50)
+})

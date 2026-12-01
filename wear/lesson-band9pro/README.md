@@ -1,10 +1,8 @@
 # Lesson Wear · Xiaomi Smart Band 9 Pro
 
-Initial Xiaomi Vela JS/RPK project for the CN Smart Band 9 Pro target. The build currently provides a compact AMOLED clock/schedule screen, local schedule persistence, a versioned schedule request/snapshot channel, and a tested schedule-state calculator.
+Compact Vela quick app for the CN Smart Band 9 Pro. The phone sends a dated timetable through Xiaomi interconnect; the band keeps the latest schedule locally and shows current/next lesson, break time, and a second-accurate countdown while offline.
 
-## Build and check
-
-Requires Node.js 18+.
+## Build and checks
 
 ```sh
 npm ci
@@ -12,13 +10,13 @@ npm test
 npm run build
 ```
 
-The AIoT-toolkit build writes a debug `.rpk` under `dist/`. A successful archive build does **not** confirm installation or runtime compatibility on the target band.
+The build creates a development `.rpk` under `dist/`. A successful build verifies packaging and JavaScript compilation, not installation or runtime on a physical band.
 
-## Current boundary
+## Pairing and sync
 
-- Android `app.lesson` companion sender and paired signing certificate are not integrated. Xiaomi's interconnect documentation requires matching package identity and matching signatures between the Android app and RPK.
-- Xiaomi's official API matrix marks `system.request` unsupported on Xiaomi Band 9/9 Pro. Network API use is therefore not a viable sync fallback on this target.
-- The local build uses the toolkit's development certificate. Do not publish it as a production package.
-- No physical band or Vela emulator was available in this session; installation, CN firmware behavior, and screen rendering remain unverified.
+1. Install the Vela package on a compatible CN-firmware Band 9 Pro using Xiaomi's supported tooling.
+2. Pair the band in Mi Fitness and allow device communication when prompted.
+3. In Lesson, open **Settings → Lesson on your watch → Connect and sync Xiaomi watch**.
+4. Later timetable edits sync automatically after the first successful link; the watch retains its last schedule offline.
 
-See [Wear feasibility and protocol notes](../../docs/Wear/README.md).
+Android and RPK package identities/signatures must be compatible for interconnect. The checked-in RPK is signed with the toolkit development certificate, and no physical band was available here, so end-to-end pairing remains unverified. Do not treat this preview as a production-signed watch app.

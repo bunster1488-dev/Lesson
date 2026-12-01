@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
@@ -32,8 +33,9 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
         else if (dark) Color(0xFF171719) else Color.White
     val accentContainer = if (preferences.accent == 0) systemScheme?.primaryContainer ?: lerp(Color(0xFF141416),accent,.10f)
         else lerp(if(dark) Color(0xFF141416) else Color.White,accent,if(dark) .18f else .08f)
-    val onAccentContainer = if (preferences.accent == 0) systemScheme?.onPrimaryContainer ?: accent
-        else accent
+    // Dynamic palette pairs can be too dim on some OEM palettes. Derive foreground from the
+    // actual container luminance so no selected control renders dark text on a dark fill.
+    val onAccentContainer = if (accentContainer.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
     val scheme = if(dark) darkColorScheme(
         primary=accent,onPrimary=accentOnPrimary,
         primaryContainer=accentContainer,onPrimaryContainer=onAccentContainer,

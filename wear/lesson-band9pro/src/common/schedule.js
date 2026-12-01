@@ -1,32 +1,70 @@
-function validateSchedule(items) {
-  if (!Array.isArray(items)) return []
-  return items.filter(item => item &&
-    Number.isInteger(item.day) && item.day >= 0 && item.day <= 6 &&
-    Number.isInteger(item.start) && item.start >= 0 && item.start < 1440 &&
-    Number.isInteger(item.end) && item.end > item.start && item.end <= 1440 &&
-    typeof item.subject === 'string' && item.subject.trim().length > 0
-  ).map((item, index) => ({
-    day: item.day,
+function cleanLesson(item, fallbackNumber) {
+  if (!item || !Number.isInteger(item.start) || item.start < 0 || item.start >= 1440 ||
+      !Number.isInteger(item.end) || item.end <= item.start || item.end > 1440 ||
+      typeof item.subject !== 'string' || !item.subject.trim()) return null
+  return {
     start: item.start,
     end: item.end,
-    subject: item.subject.trim().slice(0, 40),
-    number: Number.isInteger(item.number) && item.number > 0 ? item.number : index + 1
-  })).sort((a, b) => a.day - b.day || a.start - b.start)
-}
-
-function getScheduleState(schedule, now) {
-  const minute = now.getHours() * 60 + now.getMinutes()
-  const lessons = validateSchedule(schedule).filter(item => item.day === now.getDay())
-  const activeIndex = lessons.findIndex(item => minute >= item.start && minute < item.end)
-  const next = lessons.find(item => item.start > minute) || null
-  const lesson = activeIndex >= 0 ? lessons[activeIndex] : null
-  return {
-    lesson,
-    next,
-    lessonCount: lessons.length,
-    remainingMinutes: lesson ? lesson.end - minute : 0,
-    progress: lesson ? Math.max(0, Math.min(100, Math.floor(((minute - lesson.start) / (lesson.end - lesson.start)) * 100))) : 0
+    subject: item.subject.trim().slice(0, 48),
+    number: Number.isInteger(item.number) && item.number > 0 ? item.number : fallbackNumber
   }
 }
 
-module.exports = { validateSchedule, getScheduleState }
+function validateSchedule(items) {
+  if (!Array.isArray(items)) return []
+  return items.filter(item => item && Number.isInteger(item.day) && item.day >= 0 && item.day <= 6)
+    .map((item, index) => {
+      const lesson = cleanLesson(item, index + 1)
+      return lesson ? { ...lesson, day: item.day } : null
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.day - b.day || a.start - b.start)
+}
+
+function validateDatedSchedule(days) {
+  if (!Array.isArray(days)) return []
+  return days.filter(day => day && typeof day.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day.date) && Array.isArray(day.lessons))
+    .map(day => ({
+      date: day.date,
+      lessons: day.lessons.map((lesson, index) => cleanLesson(lesson, index + 1)).filter(Boolean).sort((a, b) => a.start - b.start)
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+}
+
+function dateKey(now) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function getScheduleState(schedule, now) {
+  const secondsOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
+  const dated = Array.isArray(schedule) && schedule.some(item => item && typeof item.date === 'string')
+  const lessons = dated
+    ? (validateDatedSchedule(schedule).find(item => item.date === dateKey(now))?.lessons || [])
+    : validateSchedule(schedule).filter(item => item.day === now.getDay())
+  const active = lessons.find(item => secondsOfDay >= item.start * 60 && secondsOfDay < item.end * 60) || null
+  const next = active
+    ? lessons.find(item => item.start >= active.end) || null
+    : lessons.find(item => item.start * 60 > secondsOfDay) || null
+  const previous = active ? null : [...lessons].reverse().find(item => item.end * 60 <= secondsOfDay) || null
+  const isBreak = !active && !!previous && !!next
+  const isUpcoming = !active && !isBreak && !!next
+  const remainingSeconds = active
+    ? Math.max(0, active.end * 60 - secondsOfDay)
+    : next ? Math.max(0, next.start * 60 - secondsOfDay) : 0
+  const progress = active
+    ? Math.max(0, Math.min(100, Math.floor(((secondsOfDay - active.start * 60) / ((active.end - active.start) * 60)) * 100)))
+    : isBreak ? Math.max(0, Math.min(100, Math.floor(((secondsOfDay - previous.end * 60) / ((next.start - previous.end) * 60)) * 100)))
+      : 0
+  return {
+    phase: active ? 'active' : isBreak ? 'break' : isUpcoming ? 'upcoming' : lessons.length ? 'finished' : 'empty',
+    lesson: active,
+    next,
+    previous,
+    lessonCount: lessons.length,
+    remainingSeconds,
+    remainingMinutes: Math.ceil(remainingSeconds / 60),
+    progress
+  }
+}
+
+module.exports = { validateSchedule, validateDatedSchedule, getScheduleState }

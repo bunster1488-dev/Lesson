@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
@@ -60,6 +61,8 @@ import app.lesson.diary.DiaryImportPlan
 import app.lesson.data.*
 import app.lesson.system.LessonWidget
 import app.lesson.system.LessonSilence
+import app.lesson.system.WearScheduleSync
+import app.lesson.system.WatchSyncResult
 import app.lesson.lesscards.LessCardsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -165,7 +168,10 @@ import java.util.Locale
     LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays, clock.value.toLocalDate()) {
         app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet() + prefs.awayDays, temporaryBellOverrides.associateBy { it.epochDay }, scheduleChanges = scheduleChanges, schoolClass = prefs.schoolClass)
     }
-    LaunchedEffect(clock.value.toLocalDate(), clock.value.hour, clock.value.minute, clock.value.second, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
+    LaunchedEffect(lessons, subjects, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
+        WearScheduleSync.syncIfEnabled(context)
+    }
+    LaunchedEffect(resumeSequence, clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
         val date = clock.value.toLocalDate()
         if (date.toEpochDay() in prefs.awayDays) {
             app.lesson.system.LessonLiveUpdate.end(context)
@@ -208,17 +214,22 @@ import java.util.Locale
             val item = state.lesson
             val subject = displayedSubject(item)?.name.orEmpty()
             val until = (item.startMinute * 60 - (clock.value.hour * 3600 + clock.value.minute * 60 + clock.value.second)).coerceAtLeast(0)
-            val previous = schedule.lastOrNull { it.startMinute + it.durationMinutes <= item.startMinute }
+            val nowMinute = clock.value.hour * 60 + clock.value.minute
+            val previous = schedule.lastOrNull { it.startMinute + it.durationMinutes <= nowMinute }
             val breakTotal = previous?.let { item.startMinute - (it.startMinute + it.durationMinutes) }?.coerceAtLeast(0) ?: 0
             val breakElapsed = if (breakTotal > 0) (breakTotal * 60 - until).coerceIn(0, breakTotal * 60) else 0
-            app.lesson.system.LessonLiveUpdate.update(
-                context = context,
-                subject = subject,
-                summary = w.t("Starts · ${time(item.startMinute)}\nBreak before class", "Начало · ${time(item.startMinute)}\nСейчас перемена", "Începe · ${time(item.startMinute)}\nPauză"),
-                secondsRemaining = until,
-                progress = if (breakTotal > 0) breakElapsed.toFloat() / (breakTotal * 60) else 0f,
-                remainingLabel = if (breakTotal > 0) w.t("Break", "Перемена", "Pauză") else w.t("Starts in", "До начала", "Începe în")
-            )
+            // Avoid ambient all-day notifications. Show the next class only when imminent;
+            // once the school day is underway, keep its actual break countdown visible.
+            if (previous != null || until <= 15 * 60) {
+                app.lesson.system.LessonLiveUpdate.update(
+                    context = context,
+                    subject = subject,
+                    summary = w.t("Starts · ${time(item.startMinute)}\nBreak before class", "Начало · ${time(item.startMinute)}\nСейчас перемена", "Începe · ${time(item.startMinute)}\nPauză"),
+                    secondsRemaining = until,
+                    progress = if (breakTotal > 0) breakElapsed.toFloat() / (breakTotal * 60) else 0f,
+                    remainingLabel = if (breakTotal > 0) w.t("Break", "Перемена", "Pauză") else w.t("Starts in", "До начала", "Începe în")
+                )
+            } else app.lesson.system.LessonLiveUpdate.end(context)
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
     LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, clock.value.hour, clock.value.minute) {
@@ -485,9 +496,13 @@ $recognized"""
         bottomBar={if(!settings && !activeLessonFocus) Box(Modifier.fillMaxWidth()) {
             // Fade the navigation gesture area into the app surface; avoid the opaque black strip
             // some launchers/OEM bars paint under the floating controls.
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(112.dp).background(
-                Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)))
-            ))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(112.dp)
+                .blur(20.dp)
+                .background(Brush.verticalGradient(listOf(
+                    Color.Transparent,
+                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
+                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
+                ))))
             LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)
         }}
     ) { padding->
@@ -502,6 +517,9 @@ $recognized"""
                 Column(Modifier.weight(1f)) {
                     Text(if(settings)"Lesson" else today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",w.locale)).replaceFirstChar{it.titlecase(w.locale)},fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if(settings)w.settings else listOf(w.today,w.planner,w.progress,w.library)[tab],style = MaterialTheme.typography.headlineMedium, fontSize=30.sp,letterSpacing=(-1).sp)
+                }
+                if(!settings && tab==0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
+                    Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
                 }
                 if(!settings) LessonIconButton(onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
                 if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
@@ -523,7 +541,16 @@ $recognized"""
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null})
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onSyncWatch={WearScheduleSync.sync(context){ result ->
+                    val message = when(result) {
+                        WatchSyncResult.SENT -> w.t("Schedule sent to the watch.", "Расписание отправлено на часы.", "Orarul a fost trimis pe ceas.")
+                        WatchSyncResult.NO_CONNECTED_DEVICE -> w.t("Pair the watch with Mi Fitness and try again.", "Сначала подключите часы в Mi Fitness, затем повторите.", "Conectează ceasul în Mi Fitness și încearcă din nou.")
+                        WatchSyncResult.WATCH_APP_MISSING -> w.t("Install Lesson on the connected Xiaomi watch.", "Установите Lesson на подключённые часы Xiaomi.", "Instalează Lesson pe ceasul Xiaomi conectat.")
+                        WatchSyncResult.PERMISSION_REQUIRED -> w.t("Allow device communication on the watch, then sync again.", "Разрешите связь с телефоном на часах и повторите синхронизацию.", "Permite comunicarea cu telefonul pe ceas și sincronizează din nou.")
+                        WatchSyncResult.FAILED -> w.t("Could not sync with the watch.", "Не удалось синхронизировать расписание.", "Nu s-a putut sincroniza orarul.")
+                    }
+                    scope.launch { snackbar.showSnackbar(message) }
+                }})
             } else {
                 AnimatedContent(
                     targetState = tab,

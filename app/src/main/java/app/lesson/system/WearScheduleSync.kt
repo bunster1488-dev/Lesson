@@ -16,8 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -30,32 +30,72 @@ import kotlin.coroutines.resumeWithException
 object WearScheduleSync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val listeners = ConcurrentHashMap<String, OnMessageReceivedListener>()
+    private const val STATE_PREFS = "lesson-wear-link"
+    private const val KEY_ENABLED = "sync-enabled"
 
-    fun sync(context: Context) {
+    /** User's explicit first connection; after permission, timetable edits sync automatically. */
+    fun sync(context: Context, onResult: (WatchSyncResult) -> Unit = {}) {
         val app = context.applicationContext
+        app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, true).apply()
+        syncConnectedNodes(app, requestPermission = true, onResult = onResult)
+    }
+
+    fun syncIfEnabled(context: Context) {
+        val app = context.applicationContext
+        if (app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)) {
+            syncConnectedNodes(app, requestPermission = false)
+        }
+    }
+
+    private fun syncConnectedNodes(
+        app: Context,
+        requestPermission: Boolean,
+        onResult: ((WatchSyncResult) -> Unit)? = null
+    ) {
         scope.launch {
+            var sent = 0
+            var missingApp = false
+            var missingPermission = false
             try {
-                val bytes = withContext(Dispatchers.IO) { buildSchedulePayload(app).toByteArray(Charsets.UTF_8) }
-                if (bytes.size > MAX_MESSAGE_BYTES) return@launch
+                val bytes = buildSchedulePayload(app).toByteArray(Charsets.UTF_8)
+                if (bytes.size > MAX_MESSAGE_BYTES) {
+                    onResult?.let { withContext(Dispatchers.Main) { it(WatchSyncResult.FAILED) } }
+                    return@launch
+                }
                 val nodeApi = Wearable.getNodeApi(app)
                 val messageApi = Wearable.getMessageApi(app)
                 val nodes = nodeApi.connectedNodes.await()
                 nodes.forEach { node ->
                     installListener(app, node)
-                    if (!nodeApi.isWearAppInstalled(node.id).await()) return@forEach
+                    if (!nodeApi.isWearAppInstalled(node.id).await()) {
+                        missingApp = true
+                        return@forEach
+                    }
                     val auth = Wearable.getAuthApi(app)
                     val allowed = runCatching { auth.checkPermission(node.id, Permission.DEVICE_MANAGER).await() }.getOrDefault(false)
-                    val granted = allowed || runCatching {
+                    val granted = allowed || requestPermission && runCatching {
                         auth.requestPermission(node.id, Permission.DEVICE_MANAGER).await()
                             .any { it.name == Permission.DEVICE_MANAGER.name }
                     }.getOrDefault(false)
-                    if (granted) messageApi.sendMessage(node.id, bytes).await()
+                    if (granted) {
+                        messageApi.sendMessage(node.id, bytes).await()
+                        sent += 1
+                    } else missingPermission = true
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // The Vela link is opportunistic; the watch keeps its last good schedule offline.
+                onResult?.let { withContext(Dispatchers.Main) { it(WatchSyncResult.FAILED) } }
+                return@launch
             }
+            val result = when {
+                sent > 0 -> WatchSyncResult.SENT
+                missingApp -> WatchSyncResult.WATCH_APP_MISSING
+                missingPermission -> WatchSyncResult.PERMISSION_REQUIRED
+                else -> WatchSyncResult.NO_CONNECTED_DEVICE
+            }
+            onResult?.let { withContext(Dispatchers.Main) { it(result) } }
         }
     }
 
@@ -63,7 +103,9 @@ object WearScheduleSync {
         if (listeners.containsKey(node.id)) return
         val listener = OnMessageReceivedListener { nodeId, bytes ->
             val request = runCatching { JSONObject(String(bytes, Charsets.UTF_8)).optString("type") }.getOrNull()
-            if (request == "lesson.request") syncNode(context, nodeId)
+            if (request == "lesson.request" && context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)) {
+                syncNode(context, nodeId)
+            }
         }
         if (listeners.putIfAbsent(node.id, listener) == null) {
             Wearable.getMessageApi(context).addListener(node.id, listener)
@@ -73,6 +115,7 @@ object WearScheduleSync {
     private fun syncNode(context: Context, nodeId: String) {
         scope.launch {
             runCatching {
+                if (!Wearable.getAuthApi(context).checkPermission(nodeId, Permission.DEVICE_MANAGER).await()) return@runCatching
                 val payload = buildSchedulePayload(context).toByteArray(Charsets.UTF_8)
                 if (payload.size <= MAX_MESSAGE_BYTES) Wearable.getMessageApi(context).sendMessage(nodeId, payload).await()
             }
@@ -124,3 +167,5 @@ object WearScheduleSync {
 
     private const val MAX_MESSAGE_BYTES = 48 * 1024
 }
+
+enum class WatchSyncResult { SENT, NO_CONNECTED_DEVICE, WATCH_APP_MISSING, PERMISSION_REQUIRED, FAILED }

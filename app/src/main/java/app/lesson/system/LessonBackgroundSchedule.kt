@@ -134,7 +134,8 @@ object LessonBackgroundSchedule {
                 val item = state.lesson
                 val subject = displaySubject(item)?.name.orEmpty()
                 val until = (item.startMinute * 60 - (now.hour * 3600 + now.minute * 60 + now.second)).coerceAtLeast(0)
-                val previous = day.lastOrNull { it.startMinute + it.durationMinutes <= item.startMinute }
+                val nowMinute = now.hour * 60 + now.minute
+                val previous = day.lastOrNull { it.startMinute + it.durationMinutes <= nowMinute }
                 val breakTotal = previous?.let { item.startMinute - (it.startMinute + it.durationMinutes) }?.coerceAtLeast(0) ?: 0
                 val breakElapsed = if (breakTotal > 0) (breakTotal * 60 - until).coerceIn(0, breakTotal * 60) else 0
                 val summary = words.t(
@@ -142,7 +143,9 @@ object LessonBackgroundSchedule {
                     "Начало · ${time(item.startMinute)}\nСейчас перемена",
                     "Începe · ${time(item.startMinute)}\nPauză"
                 )
-                LessonLiveUpdate.update(app, subject, summary, until, if (breakTotal > 0) breakElapsed.toFloat() / (breakTotal * 60) else 0f, if (breakTotal > 0) words.t("Break", "Перемена", "Pauză") else words.t("Starts in", "До начала", "Începe în"))
+                if (previous != null || until <= 15 * 60) {
+                    LessonLiveUpdate.update(app, subject, summary, until, if (breakTotal > 0) breakElapsed.toFloat() / (breakTotal * 60) else 0f, if (breakTotal > 0) words.t("Break", "Перемена", "Pauză") else words.t("Starts in", "До начала", "Începe în"))
+                } else LessonLiveUpdate.end(app)
             }
             LessonContextState.Empty, LessonContextState.Finished -> LessonLiveUpdate.end(app)
         }

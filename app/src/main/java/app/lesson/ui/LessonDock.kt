@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -133,13 +134,15 @@ fun LessonDock(
         }
     }
     val scheme = MaterialTheme.colorScheme
-    val panel = scheme.surface
+    // Lift the dock off the AMOLED canvas with translucent graphite instead of pure black.
+    val panel = if (scheme.background == Color.Black) Color(0xE62D2E32) else scheme.surface.copy(alpha = 0.94f)
     val ink = scheme.onSurface
     val secondaryInk = scheme.onSurfaceVariant
     val edge = scheme.outlineVariant
     val neutralLens = if (scheme.background == Color.Black) Color(0xFF35363A) else Color(0xFFE2E4E0)
     // A restrained tint follows Android's wallpaper palette while the dock stays charcoal.
     val lensFill = androidx.compose.ui.graphics.lerp(neutralLens, scheme.primary, 0.22f)
+    val lensInk = if (lensFill.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
     val pillShape = RoundedCornerShape(38.dp)
 
     // Menu position is intentionally physical LEFT; tab order still follows the system RTL order.
@@ -297,10 +300,10 @@ fun LessonDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) scheme.onPrimaryContainer else secondaryInk) {
+                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) lensInk else secondaryInk) {
                                     LessonNavIcon(index, animatedSelection, reducedMotion, Modifier.size(23.dp))
                                 }
-                                Text(label, color = if (active) scheme.onPrimaryContainer else secondaryInk, fontSize = 10.sp,
+                Text(label, color = if (active) lensInk else secondaryInk, fontSize = 10.sp,
                                     lineHeight = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clearAndSetSemantics { })
