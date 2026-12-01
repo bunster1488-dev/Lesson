@@ -86,6 +86,7 @@ dependencies {
     implementation("org.opencv:opencv:4.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
+    implementation(files("libs/xms-wearable-lib_1.4_release.aar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.room:room-testing:2.7.1")

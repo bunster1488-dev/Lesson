@@ -4,6 +4,7 @@ package app.lesson.ui
 import android.content.Intent
 import android.net.Uri
 import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -466,6 +467,13 @@ $recognized"""
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         currentDay.toEpochDay() !in prefs.awayDays
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
+    Box(
+        Modifier.fillMaxSize().tripleDownSwipeGesture(
+            enabled = activeLessonFocus && prefs.quickLessonGesture,
+            onProgress = {},
+            onComplete = { activeLessonNow?.let(::openQuickLesson) }
+        )
+    ) {
     Scaffold(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(
         colorStops = arrayOf(
             0f to MaterialTheme.colorScheme.surfaceContainer,
@@ -473,12 +481,15 @@ $recognized"""
             0.94f to MaterialTheme.colorScheme.background,
             1f to MaterialTheme.colorScheme.surfaceContainer
         )
-    )).tripleDownSwipeGesture(
-        enabled = activeLessonFocus && prefs.quickLessonGesture,
-        onProgress = {},
-        onComplete = { activeLessonNow?.let(::openQuickLesson) }
-    ), containerColor=Color.Transparent,snackbarHost={LessonSnackbarHost(snackbar)},
-        bottomBar={if(!settings && !activeLessonFocus) LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)}
+    )), containerColor=Color.Transparent,snackbarHost={LessonSnackbarHost(snackbar)},
+        bottomBar={if(!settings && !activeLessonFocus) Box(Modifier.fillMaxWidth()) {
+            // Fade the navigation gesture area into the app surface; avoid the opaque black strip
+            // some launchers/OEM bars paint under the floating controls.
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(112.dp).background(
+                Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)))
+            ))
+            LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)
+        }}
     ) { padding->
         Column(
             Modifier.fillMaxSize().padding(padding)
@@ -534,7 +545,9 @@ $recognized"""
                         onAdd = { add(it) }, onEdit = { form = it }, onDelete = { remove(it) },
                         onToggle = { toggle(it) }, clock = clock, closedLessonDays = closedLessonDays,
                         onSetLessonDayClosed = vm::setLessonDayClosed,
-                        quickLessonGestureEnabled = prefs.quickLessonGesture,
+                        // The enclosing full-screen Box owns this gesture so side gutters on
+                        // wide screens and all nested lesson content use the same hit area.
+                        quickLessonGestureEnabled = false,
                         onStudyLesson = ::openQuickLesson,
                         onPrepareExam = { task ->
                             aiLessonSubjectId = task.subjectId
@@ -644,8 +657,26 @@ $recognized"""
             }
         }
     }
+    }
     if (mainMenu) LessonMenu(
         options = listOf(
+            LessonMenuOption(
+                w.t(if (today.toEpochDay() in prefs.awayDays) "I'm recovered" else "Pause lessons · I'm sick", if (today.toEpochDay() in prefs.awayDays) "Я выздоровел" else "Я болею сегодня", if (today.toEpochDay() in prefs.awayDays) "M-am însănătoșit" else "Pauză · sunt bolnav"),
+                if (today.toEpochDay() in prefs.awayDays) Icons.Outlined.CheckCircle else Icons.Outlined.EventBusy
+            ) {
+                val day = today.toEpochDay()
+                vm.preferences(prefs.copy(awayDays = if (day in prefs.awayDays) prefs.awayDays - day else prefs.awayDays + day))
+                mainMenu = false
+            },
+            LessonMenuOption(w.t("Add timetable to home screen", "Добавить расписание на главный экран", "Adaugă orarul pe ecranul principal"), Icons.Outlined.Widgets) {
+                val manager = AppWidgetManager.getInstance(context)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
+                    manager.requestPinAppWidget(android.content.ComponentName(context, LessonWidget::class.java), null, null)
+                } else {
+                    settings = true
+                }
+                mainMenu = false
+            },
             LessonMenuOption(w.library, Icons.Outlined.AutoStories) { tab = 3 },
             LessonMenuOption("LessCards", Icons.Outlined.Style) { lessCardsOpen = true },
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },

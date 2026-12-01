@@ -167,8 +167,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             lessonNumber = dayLessons.indexOfFirst { it.id == lessonState.lesson.id } + 1,
             totalLessons = dayLessons.size,
             gestureEnabled = quickLessonGestureEnabled,
-            onQuickAccess = { onQuickAccess(lessonState.lesson) },
-            onToggleAway = { onToggleAway(today.toEpochDay()) }
+            onQuickAccess = { onQuickAccess(lessonState.lesson) }
         )
         return
     }
@@ -262,8 +261,6 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         LessonButton(onClick = { onToggleAway(today.toEpochDay()) }) { Text(w.t("I'm recovered", "Я выздоровел", "M-am însănătoșit")) }
                     }
                 }
-            } else {
-                LessonTextButton(onClick = { onToggleAway(today.toEpochDay()) }) { Text(w.t("I'm sick today · pause lessons", "Я болею · выключить уроки на сегодня", "Sunt bolnav · oprește lecțiile azi")) }
             }
         }
         item {
@@ -525,8 +522,7 @@ private fun ActiveLessonFocusScreen(
     lessonNumber: Int,
     totalLessons: Int,
     gestureEnabled: Boolean,
-    onQuickAccess: () -> Unit,
-    onToggleAway: () -> Unit
+    onQuickAccess: () -> Unit
 ) {
     val words = LocalWords.current
     var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
@@ -638,9 +634,6 @@ private fun ActiveLessonFocusScreen(
             words.t("$totalLessons lessons · ${state.laterLessons + 1} left", "Уроков сегодня: $totalLessons · осталось: ${state.laterLessons + 1}", "$totalLessons lecții · mai sunt ${state.laterLessons + 1}"),
             color = Color(0xFF77777E), style = MaterialTheme.typography.labelSmall
         )
-        LessonTextButton(onClick = onToggleAway, modifier = Modifier.fillMaxWidth()) {
-            Text(words.t("I'm sick today", "Я болею · выключить уроки сегодня", "Sunt bolnav azi"))
-        }
     }
     }
 }

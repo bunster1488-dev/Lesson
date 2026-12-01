@@ -97,6 +97,20 @@ import java.time.LocalDate
             Text(w.t("Allow Do Not Disturb access so Lesson can silence interruptions during class.", "Разрешите доступ «Не беспокоить», чтобы приглушать уведомления во время урока.", "Permite accesul Nu deranja pentru a reduce notificările în timpul orei."), style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             LessonOutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
         }
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val isSickToday = todayEpoch in p.awayDays
+        ListItem(
+            headlineContent = { Text(w.t("Pause lessons today", "Я болею сегодня", "Pauză de la lecții azi")) },
+            supportingContent = { Text(w.t("Pause lesson focus, Live Updates and lesson quieting until you recover.", "Приостановить режим урока, Live Updates и тихий режим до выздоровления.", "Oprește modul lecție, Live Updates și silențierea până te însănătoșești.")) },
+            trailingContent = {
+                Switch(
+                    checked = isSickToday,
+                    onCheckedChange = { enabled -> onChange(p.copy(awayDays = if (enabled) p.awayDays + todayEpoch else p.awayDays - todayEpoch)) },
+                    modifier = Modifier.semantics { contentDescription = w.t("Pause lessons today", "Я болею сегодня", "Pauză de la lecții azi") }
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
         LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
         ListItem(

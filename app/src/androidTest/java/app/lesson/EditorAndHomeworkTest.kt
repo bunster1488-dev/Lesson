@@ -1,11 +1,13 @@
 package app.lesson
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
@@ -416,6 +418,38 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("Quick access open").assertIsDisplayed()
     }
 
+    @Test fun screenLevelTripleSwipeWorksAcrossTopMiddleAndBottomOverInteractiveChildren() {
+        var opened by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    Box(Modifier.fillMaxSize().tripleDownSwipeGesture(true, {}, { opened = true }).testTag("gesture-root")) {
+                        Column(Modifier.fillMaxSize()) {
+                            repeat(3) { index ->
+                                Box(
+                                    Modifier.weight(1f).fillMaxWidth().clickable {}.testTag("gesture-zone-$index"),
+                                    contentAlignment = androidx.compose.ui.Alignment.Center
+                                ) { androidx.compose.material3.Text("Zone $index") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("gesture-root").performTouchInput {
+            swipe(Offset(width * .07f, height * .06f), Offset(width * .07f, height * .31f), durationMillis = 380)
+        }
+        assertFalse(opened)
+        compose.onNodeWithTag("gesture-root").performTouchInput {
+            swipe(Offset(width * .93f, height * .34f), Offset(width * .93f, height * .59f), durationMillis = 380)
+        }
+        assertFalse(opened)
+        compose.onNodeWithTag("gesture-root").performTouchInput {
+            swipe(Offset(width * .5f, height * .62f), Offset(width * .5f, height * .9f), durationMillis = 380)
+        }
+        compose.runOnIdle { assertTrue(opened) }
+    }
+
     @Test fun quickLessonGestureDoesNothingWhenDisabledOrNoLessonIsActive() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
@@ -519,6 +553,7 @@ class EditorAndHomeworkTest {
             }
         }
         compose.onNodeWithTag("active-lesson-focus").assertIsDisplayed()
+        compose.onNodeWithText("I'm sick today").assertDoesNotExist()
         compose.onNodeWithText("MATHEMATICS").assertIsDisplayed()
         compose.onNodeWithText("LESSON 1").assertIsDisplayed()
         compose.onNodeWithText("Biology").assertIsDisplayed()
