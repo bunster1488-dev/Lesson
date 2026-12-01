@@ -10,6 +10,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 data class RemoteAiConfig(val endpoint: String, val model: String, val apiKey: String)
+data class RemoteAiPublicConfig(val endpoint: String, val model: String)
 
 /** BYOK settings. The API secret is encrypted with a non-exportable Android Keystore key. */
 object RemoteAiConfigStore {
@@ -25,6 +26,15 @@ object RemoteAiConfigStore {
         val model = prefs.getString("model", null) ?: return null
         val encoded = prefs.getString("secret", null) ?: return null
         return RemoteAiConfig(endpoint, model, decrypt(encoded))
+    }
+
+    /** Returns editable provider identity without decrypting or exposing the stored secret. */
+    fun loadPublic(context: Context): RemoteAiPublicConfig? {
+        val prefs = preferences(context)
+        val endpoint = prefs.getString("endpoint", null) ?: return null
+        val model = prefs.getString("model", null) ?: return null
+        if (prefs.getString("secret", null).isNullOrBlank()) return null
+        return RemoteAiPublicConfig(endpoint, model)
     }
 
     fun save(context: Context, endpointInput: String, modelInput: String, apiKeyInput: String) {

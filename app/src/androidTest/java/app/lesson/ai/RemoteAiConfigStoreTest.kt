@@ -19,6 +19,8 @@ class RemoteAiConfigStoreTest {
             assertNotNull(saved)
             assertFalse(saved!!.contains("dummy-secret-123"))
             assertEquals("dummy-secret-123", RemoteAiConfigStore.load(context)?.apiKey)
+            assertEquals(RemoteAiPublicConfig("https://example.org/v1", "model"), RemoteAiConfigStore.loadPublic(context))
+            assertFalse(RemoteAiConfigStore.loadPublic(context).toString().contains("dummy-secret-123"))
             assertTrue(runCatching { RemoteAiConfigStore.setEnabled(context, true) }.isSuccess)
             assertTrue(RemoteAiConfigStore.isEnabled(context))
             RemoteAiConfigStore.save(context, "https://api.llmfaucet.dev/v1", "auto", "free")

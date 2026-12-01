@@ -65,8 +65,9 @@ import kotlinx.coroutines.withContext
     var autoPrompt by rememberSaveable { mutableStateOf("") }
     var autoAnalysisPending by rememberSaveable { mutableStateOf(false) }
     var autoSubmitted by rememberSaveable { mutableStateOf(false) }
-    var remoteEndpoint by rememberSaveable { mutableStateOf("") }
-    var remoteModel by rememberSaveable { mutableStateOf("") }
+    val savedRemoteConfig = remember { RemoteAiConfigStore.loadPublic(context) }
+    var remoteEndpoint by rememberSaveable { mutableStateOf(savedRemoteConfig?.endpoint.orEmpty()) }
+    var remoteModel by rememberSaveable { mutableStateOf(savedRemoteConfig?.model.orEmpty()) }
     var remoteKey by rememberSaveable { mutableStateOf("") }
     var providerSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var remoteConsent by rememberSaveable { mutableStateOf(false) }
@@ -82,12 +83,6 @@ import kotlinx.coroutines.withContext
         (state.remoteEnabled && remoteConsent)
     val chatQuestion = prompt.trim().ifBlank { if (chatAttachments.isNotEmpty()) w.t("Please analyze the attached file.", "Проанализируй прикреплённый файл.", "Analizează fișierul atașat.") else "" }
     val canAsk = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && canSendAttachments && chatQuestion.isNotBlank()
-    LaunchedEffect(Unit) {
-        RemoteAiConfigStore.load(context)?.let { saved ->
-            remoteEndpoint = saved.endpoint
-            remoteModel = saved.model
-        }
-    }
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
             prompt = initialPrompt
@@ -180,7 +175,8 @@ import kotlinx.coroutines.withContext
                                 Text(w.t("Use anonymous community gateway · experimental", "Анонимный шлюз · экспериментально", "Gateway anonim · experimental"))
                             }
                             Text(w.t("The community gateway has no uptime guarantee or shared fallback contract. OpenRouter and Groq may require your own key; limits and free tiers can change.", "У экспериментального шлюза нет гарантии доступности. OpenRouter и Groq могут требовать собственный ключ; тарифы и лимиты меняются.", "Gateway-ul comunitar nu garantează disponibilitatea. OpenRouter și Groq pot cere cheia proprie; limitele se pot schimba."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val canEditRemote = !state.busy || state.importing
+                    // Provider settings remain editable during local model download/import.
+                    val canEditRemote = true
                     OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
                     if (remoteEndpoint.contains("openrouter.ai", ignoreCase = true)) {
@@ -205,7 +201,7 @@ import kotlinx.coroutines.withContext
                         if (state.remoteConfigured) LessonTextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
                     }
                     if (state.remoteConfigured) {
-                        Text(w.t("Provider settings are saved on this phone; the API key is encrypted and hidden. Enter a new key above only when replacing it.", "Настройки провайдера сохранены на этом телефоне; API-ключ зашифрован и скрыт. Введите новый ключ выше только для замены.", "Setările furnizorului sunt salvate pe acest telefon; cheia API este criptată și ascunsă. Introdu o cheie nouă doar pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(w.t("✓ Provider and API key saved securely on this phone. The key is hidden; enter a new one above to replace it.", "✓ Провайдер и API-ключ сохранены на этом телефоне. Ключ скрыт; введите новый выше, чтобы заменить его.", "✓ Furnizorul și cheia API sunt salvate securizat pe acest telefon. Cheia este ascunsă; introdu una nouă pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Checkbox(state.remoteEnabled, { vm.setRemoteEnabled(it) }, enabled = !state.busy)
                             Text(w.t("Use this provider", "Использовать этот API", "Folosește acest API"))
