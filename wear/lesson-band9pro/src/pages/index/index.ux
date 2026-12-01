@@ -44,6 +44,7 @@ import interconnect from '@system.interconnect'
 import { getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
 
 const CACHE_KEY = 'lesson.wear.schedule.v1'
+const DIAGNOSIS_KEY = 'lesson.wear.diagnosis.v1'
 
 function asPacket(data) {
   if (typeof data === 'string') return JSON.parse(data)
@@ -84,6 +85,10 @@ export default {
     connect: null,
     timer: null,
     syncTimer: null,
+    diagnosisTimer: null,
+    diagnosisToken: 0,
+    diagnosisDeadline: 0,
+    diagnosisPending: false,
     visible: false,
     connected: false,
     lastRequestAt: 0,
@@ -128,10 +133,12 @@ export default {
     }
     this.startClock()
     this.checkConnection()
+    this.restoreDiagnosisTimeout()
   },
   onShow() {
     this.visible = true
     this.startClock()
+    this.restoreDiagnosisTimeout()
     this.checkConnection()
     if (!this.hasSchedule()) this.scheduleSyncRetry()
   },
@@ -144,6 +151,8 @@ export default {
     this.visible = false
     this.stopClock()
     this.stopSyncRetry()
+    this.diagnosisToken += 1
+    this.stopDiagnosisTimeout()
   },
   startClock() {
     this.stopClock()
@@ -299,16 +308,33 @@ export default {
     }
   },
   diagnoseAndSync() {
+    this.stopDiagnosisTimeout()
+    const token = ++this.diagnosisToken
     this.syncButtonLabel = 'ПРОВЕРЯЮ…'
     this.connectionLabel = 'Проверяю связь с приложением Lesson на телефоне'
+    let completed = false
+    const timeoutMs = 10000
+    this.diagnosisPending = true
+    this.diagnosisDeadline = Date.now() + timeoutMs
+    storage.set({ key: DIAGNOSIS_KEY, value: JSON.stringify({ pending: true, deadline: this.diagnosisDeadline }) })
+    this.diagnosisTimer = setTimeout(() => {
+      if (completed || token !== this.diagnosisToken) return
+      completed = true
+      this.finishDiagnosisTimeout()
+    }, timeoutMs)
     if (!this.connect || typeof this.connect.diagnosis !== 'function') {
-      this.checkConnection()
-      this.requestSchedule()
       return
+    }
+    const finish = callback => (result, code) => {
+      if (completed || token !== this.diagnosisToken) return
+      completed = true
+      this.stopDiagnosisTimeout()
+      this.clearDiagnosisPending()
+      callback(result, code)
     }
     this.connect.diagnosis({
       timeout: 8000,
-      success: result => {
+      success: finish(result => {
         const status = Number(result && result.status)
         if (status === 0) {
           this.connected = true
@@ -325,13 +351,54 @@ export default {
               ? 'Телефон не ответил · откройте Lesson рядом с часами и повторите проверку'
               : 'Нет связи с Lesson · проверьте Bluetooth и откройте приложение на телефоне'
         }
-      },
-      fail: (message, code) => {
+      }),
+      fail: finish((message, code) => {
         this.connected = false
         this.syncButtonLabel = 'ПОВТОРИТЬ ПРОВЕРКУ'
         this.connectionLabel = 'Проверка связи не прошла (' + (code || 'ошибка') + ') · откройте Lesson на телефоне'
+      })
+    })
+  },
+  stopDiagnosisTimeout() {
+    if (this.diagnosisTimer) clearTimeout(this.diagnosisTimer)
+    this.diagnosisTimer = null
+  },
+  restoreDiagnosisTimeout() {
+    storage.get({
+      key: DIAGNOSIS_KEY,
+      success: value => {
+        let saved
+        try { saved = asPacket(value) } catch (_) { return }
+        if (!saved || saved.pending !== true) return
+        const deadline = Number(saved.deadline)
+        if (!Number.isFinite(deadline) || deadline <= 0) return
+        this.diagnosisPending = true
+        this.diagnosisDeadline = deadline
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) {
+          this.finishDiagnosisTimeout()
+          return
+        }
+        if (!this.diagnosisTimer) {
+          const token = this.diagnosisToken
+          this.diagnosisTimer = setTimeout(() => {
+            if (token === this.diagnosisToken) this.finishDiagnosisTimeout()
+          }, remaining)
+        }
       }
     })
+  },
+  finishDiagnosisTimeout() {
+    this.stopDiagnosisTimeout()
+    this.clearDiagnosisPending()
+    this.connected = false
+    this.syncButtonLabel = 'ПОВТОРИТЬ ПРОВЕРКУ'
+    this.connectionLabel = 'Проверка не ответила за 10 секунд · откройте Lesson на телефоне и повторите'
+  },
+  clearDiagnosisPending() {
+    this.diagnosisPending = false
+    this.diagnosisDeadline = 0
+    storage.set({ key: DIAGNOSIS_KEY, value: JSON.stringify({ pending: false, deadline: 0 }) })
   },
   time(minute) {
     return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')

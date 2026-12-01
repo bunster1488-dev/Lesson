@@ -48,9 +48,9 @@ import java.time.LocalDate
         SectionTitle(w.t("Lesson on your watch", "Подключение часов", "Conectarea ceasului"))
         Text(
             w.t(
-                "Connect through Notify for Xiaomi. Android’s Nearby devices permission alone does not pair the watch. Keep Notify connected, install the Lesson RPK there, and do not let Mi Fitness connect to Band 9 Pro at the same time.",
-                "Подключение идёт через Notify for Xiaomi. Одного разрешения «Устройства поблизости» у Lesson недостаточно: оно не выполняет сопряжение. Браслет должен быть подключён в Notify, а RPK Lesson установлен через Notify. Не подключайте Band 9 Pro одновременно через Mi Fitness.",
-                "Conexiunea se face prin Notify for Xiaomi. Permisiunea Dispozitive din apropiere nu împerechează singură ceasul. Lasă Notify conectat, instalează RPK-ul Lesson din Notify și nu conecta Band 9 Pro prin Mi Fitness în același timp."
+                "Pair the band in Mi Fitness; Lesson uses Xiaomi XMS for phone-to-watch data. Installing the Lesson RPK is a separate step. Keep Mi Fitness connected, open Lesson on both devices, then tap Sync and approve the interconnect prompt.",
+                "Сопрягите браслет в Mi Fitness: Lesson передаёт данные через Xiaomi XMS. Установка RPK Lesson — отдельный шаг. Оставьте Mi Fitness подключённым, откройте Lesson на телефоне и браслете, нажмите «Синхронизировать» и разрешите запрос interconnect.",
+                "Asociază brățara în Mi Fitness; Lesson folosește Xiaomi XMS pentru transferul telefon-ceas. Instalarea RPK-ului Lesson este un pas separat. Lasă Mi Fitness conectat, deschide Lesson pe ambele dispozitive, apasă Sincronizează și aprobă solicitarea interconnect."
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall

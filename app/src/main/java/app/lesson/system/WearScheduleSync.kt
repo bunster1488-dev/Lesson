@@ -52,7 +52,7 @@ object WearScheduleSync {
             if (automaticSyncJob?.isActive == true) return
             automaticSyncJob = scope.launch {
                 try {
-                    // Notify may expose the connected band a few seconds after Lesson resumes.
+                    // Mi Fitness may expose the connected band a few seconds after Lesson resumes.
                     // Retry briefly with backoff, then stop to avoid background battery drain.
                     var waitMillis = 5_000L
                     repeat(6) { attempt ->
@@ -102,6 +102,10 @@ object WearScheduleSync {
             val nodeApi = Wearable.getNodeApi(app)
             val messageApi = Wearable.getMessageApi(app)
             val nodes = nodeApi.connectedNodes.await()
+            if (nodes.isEmpty()) {
+                return if (hasMiFitness(app)) WatchSyncResult.NO_CONNECTED_DEVICE
+                else WatchSyncResult.MI_FITNESS_MISSING
+            }
             nodes.forEach { node ->
                 installListener(app, node)
                 if (!nodeApi.isWearAppInstalled(node.id).await()) {
@@ -126,13 +130,20 @@ object WearScheduleSync {
             throw cancelled
         } catch (_: Exception) {
             // The watch retains its last good schedule while the phone retries on resume.
-            return WatchSyncResult.FAILED
+            return if (hasMiFitness(app)) WatchSyncResult.FAILED else WatchSyncResult.MI_FITNESS_MISSING
         }
         return when {
             sent > 0 -> WatchSyncResult.SENT
             missingApp -> WatchSyncResult.WATCH_APP_MISSING
             missingPermission -> WatchSyncResult.PERMISSION_REQUIRED
             else -> WatchSyncResult.NO_CONNECTED_DEVICE
+        }
+    }
+
+    private fun hasMiFitness(context: Context): Boolean {
+        @Suppress("DEPRECATION")
+        return listOf("com.xiaomi.wearable", "com.mi.health").any { packageName ->
+            runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
         }
     }
 
@@ -206,4 +217,4 @@ object WearScheduleSync {
     private const val MAX_MESSAGE_BYTES = 48 * 1024
 }
 
-enum class WatchSyncResult { SENT, NO_CONNECTED_DEVICE, WATCH_APP_MISSING, PERMISSION_REQUIRED, FAILED }
+enum class WatchSyncResult { SENT, MI_FITNESS_MISSING, NO_CONNECTED_DEVICE, WATCH_APP_MISSING, PERMISSION_REQUIRED, FAILED }

@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Notify for Xiaomi's interconnect service is invisible to targetSdk 30+ apps unless queried. -->
+    <!-- Xiaomi Mi Fitness / Xiaomi Wear host the XMS companion service. -->
     <queries>
-        <package android:name="com.mc.xiaomi1" />
-        <package android:name="com.mc.xiaomi1.huawei" />
+        <package android:name="com.xiaomi.wearable" />
         <package android:name="com.mi.health" />
         <intent>
             <action android:name="com.xiaomi.wearable.XMS_WEARABLE_SERVICE" />
