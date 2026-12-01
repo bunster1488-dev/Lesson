@@ -490,7 +490,7 @@ $recognized"""
             0.94f to MaterialTheme.colorScheme.background,
             1f to MaterialTheme.colorScheme.surfaceContainer
         )
-    )), containerColor=Color.Transparent,snackbarHost={LessonSnackbarHost(snackbar)},
+    )), containerColor=Color.Transparent, contentColor=MaterialTheme.colorScheme.onBackground, snackbarHost={LessonSnackbarHost(snackbar)},
         bottomBar={if(!settings && !activeLessonFocus) Box(Modifier.fillMaxWidth()) {
             // Fade the navigation gesture area into the app surface; avoid the opaque black strip
             // some launchers/OEM bars paint under the floating controls.
@@ -542,10 +542,10 @@ $recognized"""
                 },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onSyncWatch={WearScheduleSync.sync(context){ result ->
                     val message = when(result) {
                         WatchSyncResult.SENT -> w.t("Schedule sent to the watch.", "Расписание отправлено на часы.", "Orarul a fost trimis pe ceas.")
-                        WatchSyncResult.NO_CONNECTED_DEVICE -> w.t("Open Notify for Xiaomi and make sure the band is connected there, then retry.", "Откройте Notify for Xiaomi и убедитесь, что браслет подключён там, затем повторите.", "Deschide Notify for Xiaomi și verifică dacă brățara este conectată acolo, apoi încearcă din nou.")
+                        WatchSyncResult.NO_CONNECTED_DEVICE -> w.t("No Notify watch link found. Check that Notify says Connected; Mi Fitness may be taking the band’s Bluetooth link.", "Связь с часами не найдена. Проверьте, что Notify показывает «Подключено»; Mi Fitness может перехватывать Bluetooth браслета.", "Legătura Notify nu a fost găsită. Verifică dacă Notify arată Conectat; Mi Fitness poate prelua conexiunea Bluetooth.")
                         WatchSyncResult.WATCH_APP_MISSING -> w.t("In Notify for Xiaomi, install the Lesson RPK from Third-party apps on the connected band, open it once, then sync again.", "В Notify for Xiaomi установите RPK Lesson через «Сторонние приложения» на подключённый браслет, один раз откройте Lesson на нём и повторите синхронизацию.", "În Notify for Xiaomi, instalează RPK-ul Lesson din Aplicații terțe pe brățara conectată, deschide-l o dată și sincronizează din nou.")
-                        WatchSyncResult.PERMISSION_REQUIRED -> w.t("Open Lesson on the band, tap Check connection, approve the phone prompt, then tap Sync here.", "Откройте Lesson на браслете, нажмите «Проверить связь», разрешите запрос на телефоне, затем нажмите «Синхронизировать» здесь.", "Deschide Lesson pe brățară, apasă Verifică conexiunea, acceptă solicitarea pe telefon, apoi apasă Sincronizează aici.")
-                        WatchSyncResult.FAILED -> w.t("Sync failed. Open Notify for Xiaomi, check the band connection, and retry from this screen.", "Синхронизация не удалась. Откройте Notify for Xiaomi, проверьте соединение браслета и повторите с этого экрана.", "Sincronizarea a eșuat. Deschide Notify for Xiaomi, verifică legătura brățării și încearcă din nou aici.")
+                        WatchSyncResult.PERMISSION_REQUIRED -> w.t("Nearby permission is not the watch link permission. Open Lesson on the band and approve the separate interconnect prompt on your phone.", "Разрешение «Устройства поблизости» само по себе не даёт связь с часами. Откройте Lesson на браслете и разрешите отдельный запрос interconnect на телефоне.", "Permisiunea Dispozitive din apropiere nu este permisiunea linkului ceasului. Deschide Lesson pe brățară și acceptă solicitarea interconnect pe telefon.")
+                        WatchSyncResult.FAILED -> w.t("Notify did not complete interconnect. Keep Notify connected, stop Mi Fitness from connecting, open Lesson on both devices, then retry.", "Notify не завершил interconnect. Оставьте Notify подключённым, не давайте Mi Fitness подключаться к браслету, откройте Lesson на обоих устройствах и повторите.", "Notify nu a finalizat interconnect. Lasă Notify conectat, oprește conexiunea Mi Fitness, deschide Lesson pe ambele dispozitive și reîncearcă.")
                     }
                     scope.launch { snackbar.showSnackbar(message) }
                 }})

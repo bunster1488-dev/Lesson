@@ -45,6 +45,20 @@ import java.time.LocalDate
     var shortBreakMinutes by rememberSaveable { mutableStateOf("5") }
     var chooseShortStart by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
+        SectionTitle(w.t("Lesson on your watch", "Подключение часов", "Conectarea ceasului"))
+        Text(
+            w.t(
+                "Connect through Notify for Xiaomi. Android’s Nearby devices permission alone does not pair the watch. Keep Notify connected, install the Lesson RPK there, and do not let Mi Fitness connect to Band 9 Pro at the same time.",
+                "Подключение идёт через Notify for Xiaomi. Одного разрешения «Устройства поблизости» у Lesson недостаточно: оно не выполняет сопряжение. Браслет должен быть подключён в Notify, а RPK Lesson установлен через Notify. Не подключайте Band 9 Pro одновременно через Mi Fitness.",
+                "Conexiunea se face prin Notify for Xiaomi. Permisiunea Dispozitive din apropiere nu împerechează singură ceasul. Lasă Notify conectat, instalează RPK-ul Lesson din Notify și nu conecta Band 9 Pro prin Mi Fitness în același timp."
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+        LessonOutlinedButton(onClick = onSyncWatch, modifier = Modifier.fillMaxWidth()) {
+            Text(w.t("Connect / retry watch sync", "Подключить / повторить синхронизацию часов", "Conectează / reîncearcă sincronizarea ceasului"))
+        }
+        Spacer(Modifier.height(16.dp))
         SectionTitle(w.t("Appearance","Оформление","Aspect"))
         Text(w.t("Theme","Тема","Temă"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -114,19 +128,6 @@ import java.time.LocalDate
         )
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
         LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
-        SectionTitle(w.t("Lesson on your watch", "Lesson на часах", "Lesson pe ceas"))
-        LessonOutlinedButton(onClick=onSyncWatch, modifier=Modifier.fillMaxWidth()) {
-            Text(w.t("Sync watch through Notify for Xiaomi", "Синхронизировать через Notify for Xiaomi", "Sincronizează prin Notify for Xiaomi"))
-        }
-        Text(
-            w.t(
-                "Connect in 3 steps: 1) Keep Notify for Xiaomi connected and install Lesson on your band there. 2) Open Lesson on your phone and band, and approve the one-time phone prompt. 3) Lesson syncs automatically on launch, resume, and timetable changes. For Band 9 Pro, do not let Mi Fitness connect to the band at the same time; it can take Notify’s Bluetooth link.",
-                "Подключение в 3 шага: 1) Оставьте браслет подключённым в Notify for Xiaomi и установите Lesson на браслет через Notify. 2) Откройте Lesson на телефоне и часах, разрешите разовый запрос на телефоне. 3) Дальше расписание синхронизируется автоматически. Для Band 9 Pro не подключайте браслет одновременно через Mi Fitness: оно может перехватывать Bluetooth-связь Notify.",
-                "Conectare în 3 pași: 1) Lasă brățara conectată în Notify for Xiaomi și instalează Lesson pe ea din Notify. 2) Deschide Lesson pe telefon și ceas și acceptă solicitarea unică pe telefon. 3) Apoi sincronizarea se face automat. Pentru Band 9 Pro, nu lăsa Mi Fitness să se conecteze în același timp; poate prelua conexiunea Bluetooth a Notify."
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
         ListItem(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
             supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},

@@ -212,3 +212,10 @@
 - **Clock layout:** hours, minutes, and seconds render in fixed-width cells inside a non-wrapping row, preventing digit-width changes from shifting or wrapping the time.
 - **Pairing guidance:** Settings and the watch README now explain that Notify should own the Band 9 Pro Bluetooth connection; concurrent Mi Fitness connections can take it over. No code can bypass a Bluetooth connection held by another companion app.
 - **Verification:** Vela tests pass 4/4 and RPK build passes; Android tests pass 98/98, instrumentation sources compile, and APK assembly passes. No physical band is available for final visual/pairing acceptance.
+
+## 8.32 contrast and connection entry
+
+- **Text contrast:** the main app Scaffold has an explicit foreground color on its transparent surface. This prevents unspecified inherited text colors from resolving to black over the dark schedule background.
+- **Findability:** the watch connection section and retry button are moved to the top of Settings, with a clear note that Nearby permission alone does not pair the watch.
+- **Troubleshooting:** connection result messages now distinguish Notify link absence, the separate interconnect permission, and a failed handshake; they explain that Mi Fitness can take over Band 9 Pro Bluetooth.
+- **Verification:** Android unit tests pass 98/98, instrumentation source compilation passes, APK assembles, and RPK 0.2.3 is included. No phone is attached over ADB and no band runtime is available; pairing still needs device confirmation.
