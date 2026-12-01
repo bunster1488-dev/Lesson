@@ -4,8 +4,8 @@
 
 | Screen | Works | Needs attention |
 |---|---|---|
-| Today | First-run setup card is clear; scanner, settings and dock are easy to find. Unbounded title and Google Sans Flex body read consistently. | Empty timetable leaves a large black field until lessons exist; currently acceptable but should be revisited with populated data and schedule-live state. |
-| Planner | Month, Today, previous/next, week strip, search and closed-day action are distinct. Empty state points to adding a subject. At 130% system font, the first-subject action now fills the card and wraps safely. | Recheck narrow widths, long localized labels and populated replacement/lesson cards. |
+| Today | First-run setup card is clear; scanner, settings and dock are easy to find. Unbounded title and Google Sans Flex body read consistently. | First-run empty state is clear. With a populated timetable, the rest-of-day card remains distinct from the schedule and assignments. |
+| Planner | Month, Today, previous/next, week strip, search and closed-day action are distinct. Empty state points to adding a subject. At 130% system font, the first-subject action now fills the card and wraps safely. | Populated subject/time row was inspected; narrow widths, long localized labels and substitution states remain open. |
 | Progress | Date filter and grade editing are available. Empty state now explains prerequisites and routes to subject setup before allowing grades. API 35 UI test confirms the path; wide 1920×1080 and 130% system font render without clipping. | Populated chart/history still need a screenshot pass. 200% font scale was checked: Planner scrolls and the first-subject action stays reachable without clipping; the left menu and Settings remain scrollable with labels and controls visible. |
 | Menu | Separate left menu, readable icon rows and stable full-height sheet; all destinations remain available. | High row size means the list scrolls on small devices; verify final row reachability at increased font scale. |
 | Settings | Appearance, accent, motion/haptics, quick access and quiet mode are grouped in a readable single column. | Explanatory copy is long on phone; consider shorter summaries with expandable details only if usability testing confirms the need. |
@@ -16,6 +16,7 @@
 | Diary scan | Cloud OCR consent, API key, local option and image actions are clearly separated. | End-to-end scan quality and result review remain outside visual verification. |
 | Substitutions | Class/date context and typed replacement fields are visible; scan action is prominent. | Populated and cancelled-lesson states need a functional screenshot pass. |
 | Home widget editor | Visibility, order handle and three size choices are visible on graphite cards. | Verify actual reorder persistence and wide layout. |
+| Active lesson | Dedicated black focus view hides the dock/header. Source and existing Compose UI test specify subject, large countdown, progress, next lesson, break and remaining-count. | Fresh runtime screenshot was not obtained in this pass because AVD instrumentation crashed before tests started. |
 
 ## Cross-app checks
 
@@ -45,6 +46,13 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - Increased system font to 130% on the API 35 emulator and sampled Planner. The empty-state action previously extended beyond its card; it now uses the available width and allows its label to wrap. Rechecked the screenshot: the full label and outline remain inside the card. At 200% font, Planner remains scrollable and the action is reachable; menu and Settings labels remain legible as their pages scroll. Restored the emulator font scale to 100%.
 - `ProgressEmptyStateTest`: 1/1 passed on API 35. `:app:assembleDebug` and `:app:assembleDebugAndroidTest`: successful using the bundled JDK 17. The host Java 25.0.1 is incompatible with this Kotlin toolchain; this is an environment selection issue.
 - A separate app (`com.tilcayo.fat.dev`) surfaced during AVD recovery and was not confused with Lesson; audit screenshots were recaptured after explicitly launching `app.lesson`.
-- Still open: populated planner/grades/RAG, 200% text scale, API 36, physical Redmi/OEM, live provider inference, and populated substitution/diary results. The audit is not a claim that all application functionality has been completed.
+- Still open: populated grades/RAG, API 36 visual pass, physical Redmi/OEM behavior, live provider inference, and actual OCR/substitution results. The audit is not a claim that all application functionality has been completed.
 
 - APK 8.19 arm64 SHA-256: `ddbd50359c9bf1bb4fc5cf91f6829a8651f459c7be1a42ab95b8a6688cbe9c93`; x86_64 SHA-256: `0d8a199a34ddbb27a146bf25c54949615e5119df662d26b02e9d56c7bbdd2a32`. Arm64 package installed and `app.lesson/.MainActivity` launched on API 35 without a fatal exception.
+
+
+## Active-lesson gesture confirmation
+
+- The gesture modifier is attached to the full active-lesson surface, listens at the initial pointer pass without consuming normal child input, and accepts three separate downward swipes. The Compose test `examQuickAccessAppearsOnlyAfterThreeDownSwipes` uses three different screen regions; the wide-screen test covers a larger viewport.
+- The quick-access page contains the visible primary action `Сейчас контрольная`; the AI assistant is opened only after that action. The ordinary AI destination remains separate.
+- `TripleDownSwipeCounterTest` passed 3/3 locally. A targeted UI rerun on this host ended before test discovery (`0 tests`, instrumentation process crashed on both attached AVDs), so this turn does not claim a fresh device-level pass. Prior API 36 UI results remain recorded in `FEATURE_MATRIX.md`.

@@ -139,3 +139,5 @@
 - **Partially verified:** API 35 screenshots cover Today, Planner, Progress, menu, Settings, LessCards, AI, Calculator, Library, diary scan, substitutions, subject editor and widget editor. Wider Progress layout is inspected.
 - **Not yet verified:** populated timetable/grades/RAG states, API 36 visual pass, Redmi/OEM hardware, live remote AI inference and populated OCR outcomes. Planner, menu and Settings were checked at 200% font scale; scrolling keeps actions and controls reachable.
 - **Regression check:** `ProgressEmptyStateTest` 1/1 passed; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded on JDK 17.
+
+- **Contextual exam gesture:** attached to the full active-lesson screen; three down-swipes from separate screen regions open quick access, where `Сейчас контрольная` is visible. The ordinary AI chat remains an independent route. `TripleDownSwipeCounterTest` passed 3/3; the current API 35 instrumentation attempt crashed before test discovery, so fresh device verification remains open.
