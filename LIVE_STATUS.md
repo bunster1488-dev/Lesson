@@ -25,3 +25,10 @@
 - Photomath-style formula OCR, symbolic steps and graphing: 30–60 h.
 - Visual/accessibility pass, API 36/OEM device acceptance, regression and release: 16–28 h.
 - Estimated remaining work to a complete Android release: **100–190 focused engineering hours**; the range includes uncertain OCR, math-engine and OEM work, but excludes Lesson Wear.
+
+## 8.35 watch-link diagnosis · 2026-12-01
+
+- Lesson now distinguishes “Mi Fitness installed, but no XMS node exposed” from “Mi Fitness missing”; watch timeout names the XMS channel instead of asking for blind retries.
+- README pairing instructions corrected to match a Mi Fitness-owned connection and document Xiaomi's third-party interconnect authorization requirement plus optional rooted MiWearBridge workaround.
+- Built APK 8.35 arm64 and Wear RPK 0.2.6. APK signature matches the local RPK debug certificate. Production RPK signing is unavailable because no production certificate is configured; development RPK build succeeds.
+- No phone or watch inspected, per user's instruction. Actual connection still requires XMS authorization/bridge and cannot be confirmed from source changes alone.

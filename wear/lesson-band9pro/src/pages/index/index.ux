@@ -393,7 +393,7 @@ export default {
     this.clearDiagnosisPending()
     this.connected = false
     this.syncButtonLabel = 'ПОВТОРИТЬ ПРОВЕРКУ'
-    this.connectionLabel = 'Проверка не ответила за 10 секунд · откройте Lesson на телефоне и повторите'
+    this.connectionLabel = 'Нет ответа XMS за 10 секунд. Если Mi Fitness видит браслет, но Lesson — нет, проверьте доступ стороннего interconnect: одного сопряжения в Mi Fitness может быть недостаточно.'
   },
   clearDiagnosisPending() {
     this.diagnosisPending = false

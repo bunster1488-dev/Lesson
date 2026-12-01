@@ -14,11 +14,13 @@ The build creates a development `.rpk` under `dist/`. A successful build verifie
 
 ## Pairing and sync
 
-1. In Notify for Xiaomi, keep the band connected, then open **Device → Third party app** and install the matching Lesson RPK.
-2. Open Lesson on the band and tap **Check connection**. The band runs Vela interconnect diagnostics and shows whether the phone app is missing, timing out, or reachable.
-3. Open Lesson on the phone and band, and accept the one-time phone permission prompt. Lesson now retries automatically when opened/resumed and after timetable changes; Settings sync is an optional manual retry.
-4. The band can also run **Check connection**/**Sync now**. The clock renders each pair of digits in fixed-width cells, so seconds never resize or wrap the row; it uses a request/response time estimate and refreshes at second boundaries. The last dated timetable and phone-time offset are cached for offline use.
+1. Install the matching Lesson RPK with a Vela-capable app manager. Keep only one companion app connected to the band; for the user's setup, that is Mi Fitness.
+2. Open Lesson on the band and tap **Check connection**. The band reports whether the XMS channel responds or times out.
+3. Open Lesson on the phone, approve its interconnect permission if shown, then use **Settings → Sync watch**. Lesson retries after app resume and timetable changes once an XMS node is available.
+4. The band can also run **Check connection**/**Sync now**. Its clock refreshes each second and the last dated timetable is cached for offline use.
 
-For Smart Band 9 Pro, do not let Mi Fitness and Notify connect to the band at the same time. Notify lists Mi Fitness as requiring uninstall for this model; its help page says the official app can reclaim the exclusive Bluetooth connection in the background. Keep Notify as the connected companion while using Lesson.
+### Important: Mi Fitness pairing is not enough by itself
 
-Android and RPK package identities/signatures must match for interconnect. This preview RPK is signed with the same local Android debug key as its APK. No physical band was available here, so end-to-end pairing remains unverified. This debug signing key is local to the build machine; don't use the RPK with APKs built under another signing key.
+The Android app uses Xiaomi's XMS `system.interconnect` channel. Xiaomi's [Vela interconnect guide](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html) requires matching companion/RPK package and signing identity; its [troubleshooting guide](https://iot.mi.com/vela/quickapp/en/guide/other/faq.html) routes third-party Vela connectivity through Xiaomi's business-group onboarding. Therefore Mi Fitness can show the band as connected while Lesson still has no XMS node. The phone now reports this separately instead of saying only “can't connect.” Official access requires Xiaomi authorization. On a rooted phone, [MiWearBridge](https://github.com/batareya16/MiWearBridge) is an unofficial LSPosed workaround that hooks Mi Fitness; it is external, optional, and not bundled in Lesson.
+
+Android and RPK package identities/signatures must match for interconnect. The development RPK must be installed alongside the APK built with the same local debug key. No physical band was available here, so end-to-end pairing remains unverified.

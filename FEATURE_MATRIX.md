@@ -230,3 +230,10 @@
 
 - Explicit phone-side sync now follows the working interconnect sequence: permission → launch the Vela entry page → await `addListener` → send schedule. Background timetable sync does not force-open the band app.
 - `:app:assembleDebug` passes with JDK 21; APK and RPK certificate fingerprints match. Real-device confirmation remains pending; the phone screen was not accessed.
+
+## 8.35 XMS authorization diagnosis
+
+- When Mi Fitness is installed but XMS returns no connected node, Settings now reports that condition explicitly. Mi Fitness pairing alone may not authorize third-party `system.interconnect`; this is not fixable by retrying the same sync request.
+- Watch timeout copy now names the missing XMS response. README setup no longer tells this user to keep Notify connected while troubleshooting a Mi Fitness session.
+- Xiaomi's Vela FAQ routes third-party interconnect access through business-group onboarding; the unofficial rooted-device workaround is documented as optional, external MiWearBridge (LSPosed), not embedded or installed by Lesson.
+- **Verification:** Android debug APK 8.35 and Vela development RPK 0.2.6 build successfully. APK signer fingerprint matches the local RPK debug certificate. No phone/watch was inspected and end-to-end sync remains unverified; this change improves diagnosis but cannot grant Xiaomi's third-party XMS authorization.

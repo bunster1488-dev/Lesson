@@ -112,7 +112,10 @@ object WearScheduleSync {
             val messageApi = Wearable.getMessageApi(app)
             val nodes = nodeApi.connectedNodes.await()
             if (nodes.isEmpty()) {
-                return if (hasMiFitness(app)) WatchSyncResult.NO_CONNECTED_DEVICE
+                // Mi Fitness being installed (or showing the band as paired) does not mean
+                // it has exposed an XMS interconnect node to this third-party app. Keep this
+                // distinct from “Mi Fitness missing” so we don't send the user in circles.
+                return if (hasMiFitness(app)) WatchSyncResult.XMS_NODE_UNAVAILABLE
                 else WatchSyncResult.MI_FITNESS_MISSING
             }
             nodes.forEach { node ->
@@ -236,4 +239,4 @@ object WearScheduleSync {
     private const val MAX_MESSAGE_BYTES = 48 * 1024
 }
 
-enum class WatchSyncResult { SENT, MI_FITNESS_MISSING, NO_CONNECTED_DEVICE, WATCH_APP_MISSING, PERMISSION_REQUIRED, FAILED }
+enum class WatchSyncResult { SENT, MI_FITNESS_MISSING, XMS_NODE_UNAVAILABLE, NO_CONNECTED_DEVICE, WATCH_APP_MISSING, PERMISSION_REQUIRED, FAILED }
