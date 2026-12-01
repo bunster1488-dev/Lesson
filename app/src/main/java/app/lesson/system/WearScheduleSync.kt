@@ -36,12 +36,19 @@ object WearScheduleSync {
     private const val STATE_PREFS = "lesson-wear-link"
     private const val KEY_ENABLED = "sync-enabled"
     private const val KEY_PERMISSION_REQUESTED = "device-permission-requested"
+    private const val WEAR_APP_ENTRY = "/pages/index"
 
     /** User's explicit first connection; after permission, timetable edits sync automatically. */
     fun sync(context: Context, onResult: (WatchSyncResult) -> Unit = {}) {
         val app = context.applicationContext
         app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, true).apply()
-        syncConnectedNodes(app, requestPermission = true, forcePermissionPrompt = true, onResult = onResult)
+        syncConnectedNodes(
+            app,
+            requestPermission = true,
+            forcePermissionPrompt = true,
+            launchWearApp = true,
+            onResult = onResult
+        )
     }
 
     fun syncIfEnabled(context: Context) {
@@ -80,10 +87,11 @@ object WearScheduleSync {
         app: Context,
         requestPermission: Boolean,
         forcePermissionPrompt: Boolean = false,
+        launchWearApp: Boolean = false,
         onResult: ((WatchSyncResult) -> Unit)? = null
     ) {
         scope.launch {
-            val result = syncConnectedNodesOnce(app, requestPermission, forcePermissionPrompt)
+            val result = syncConnectedNodesOnce(app, requestPermission, forcePermissionPrompt, launchWearApp)
             onResult?.let { withContext(Dispatchers.Main) { it(result) } }
         }
     }
@@ -91,7 +99,8 @@ object WearScheduleSync {
     private suspend fun syncConnectedNodesOnce(
         app: Context,
         requestPermission: Boolean,
-        forcePermissionPrompt: Boolean = false
+        forcePermissionPrompt: Boolean = false,
+        launchWearApp: Boolean = false
     ): WatchSyncResult {
         var sent = 0
         var missingApp = false
@@ -107,7 +116,6 @@ object WearScheduleSync {
                 else WatchSyncResult.MI_FITNESS_MISSING
             }
             nodes.forEach { node ->
-                installListener(app, node)
                 if (!nodeApi.isWearAppInstalled(node.id).await()) {
                     missingApp = true
                     return@forEach
@@ -122,6 +130,12 @@ object WearScheduleSync {
                         .any { it.name == Permission.DEVICE_MANAGER.name }
                 }.getOrDefault(false)
                 if (granted) {
+                    // Match the proven interconnect flow: on an explicit sync, open the
+                    // Vela page, await listener registration, and only then send data.
+                    if (launchWearApp) {
+                        runCatching { nodeApi.launchWearApp(node.id, WEAR_APP_ENTRY).await() }
+                    }
+                    installListener(app, node)
                     messageApi.sendMessage(node.id, bytes).await()
                     sent += 1
                 } else missingPermission = true
@@ -147,7 +161,7 @@ object WearScheduleSync {
         }
     }
 
-    private fun installListener(context: Context, node: Node) {
+    private suspend fun installListener(context: Context, node: Node) {
         if (listeners.containsKey(node.id)) return
         val listener = OnMessageReceivedListener { nodeId, bytes ->
             val request = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
@@ -156,7 +170,12 @@ object WearScheduleSync {
             }
         }
         if (listeners.putIfAbsent(node.id, listener) == null) {
-            Wearable.getMessageApi(context).addListener(node.id, listener)
+            try {
+                Wearable.getMessageApi(context).addListener(node.id, listener).await()
+            } catch (error: Exception) {
+                listeners.remove(node.id, listener)
+                throw error
+            }
         }
     }
 

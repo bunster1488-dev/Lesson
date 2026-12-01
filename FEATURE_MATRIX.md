@@ -225,3 +225,8 @@
 
 - Setup and sync-result messages now route users through Mi Fitness, distinguish “Mi Fitness missing” from “no connected band,” and clarify that RPK sideloading is separate from the XMS data channel. The app manifest explicitly queries the Mi Fitness package names.
 - `:app:compileDebugKotlin` and `:app:assembleDebug` pass with JDK 21. No device check was performed, per the user's instruction not to inspect the phone. MiWearBridge remains an optional unofficial LSPosed workaround; it is not embedded in Lesson.
+
+## 8.34 XMS launch ordering
+
+- Explicit phone-side sync now follows the working interconnect sequence: permission → launch the Vela entry page → await `addListener` → send schedule. Background timetable sync does not force-open the band app.
+- `:app:assembleDebug` passes with JDK 21; APK and RPK certificate fingerprints match. Real-device confirmation remains pending; the phone screen was not accessed.
