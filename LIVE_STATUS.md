@@ -1,8 +1,10 @@
 # LIVE STATUS · Lesson · 1 Dec 2026
 
-- Local Candidate 8.25 (versionCode 26): saved AI provider now restores its endpoint/model while keeping the secret hidden; success is explicit, and provider fields stay editable during local model transfers. LessCards uses FSRS-6 with published defaults and 90% desired retention; Room v11 stores stability, difficulty, last-review day and lapse count. Backup v8 round-trips FSRS fields and old backups remain supported.
-- Verification: 95/95 JVM tests pass; debug APKs and Android-test APK compile. Added a regression assertion that saved public provider details contain no key. Added a v10→11 migration test, but no emulator/device is attached to run it.
-- Local APKs: `outputs/Lesson-8.25-arm64-debug.apk` SHA-256 `94dabcb14bf6a859ab37a709cc6a8b72f1736019e7c90b7efd49e86eee6f2cdf`; `outputs/Lesson-8.25-x86_64-debug.apk` SHA-256 `b3d97caad2f8e8da59d27ea0887309868389d1f16cb8cc95873d0df72943013a`. Not published while the broader requested app work and Android device acceptance remain open.
+- **Candidate 8.26 (versionCode 27):** UI/functional audit fixes are grouped: theme-aware system-bar icons, non-clipping accessible accent grid, shorter Settings summaries, and a launcher widget that honors class-specific replacements/cancellations/early dismissal and refreshes after timetable edits. App fonts and structure are preserved; no glass added.
+- **Verification:** 95/95 JVM tests pass; debug APK and Android-test APK assemble. No emulator/phone is connected, so this build has no fresh runtime screenshot or device UI acceptance.
+- **APKs:** arm64 `outputs/Lesson-8.26-arm64-debug.apk` SHA-256 `0f9d15955a3eb2f6dbca2431452d31f085edd1f93cd979b267b1312a8e583289`; x86_64 `outputs/Lesson-8.26-x86_64-debug.apk` SHA-256 `9dbd8b241d464828ec42414968170da32b3e5cc02ef5d22e9533f6af78878b38`. Both ZIP integrity checks pass; binaries remain in ignored `outputs/` for Release upload.
+- **Open acceptance:** current-device screenshots at phone and wide widths/large font; real Android 16/Redmi lock-screen and Live Update behavior. Other partial/absent features remain listed per the 82-part matrix.
+- **Remaining Android effort:** previously estimated 100–190 focused engineering hours to full product completion (excluding Wear); the audit fixes do not imply all matrix features are complete.
 
 - Candidate 8.24 Preview, versionCode 25: debug APKs published at GitHub prerelease v8.24; code is committed through `cddc8dc`.
 - Verification: 93/93 JVM tests; main and Android-test sources compile and APKs assemble. API 36 UI run lost its emulator after 40/50 tests; fresh device rerun remains.

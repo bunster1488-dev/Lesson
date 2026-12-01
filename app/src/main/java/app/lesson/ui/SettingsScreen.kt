@@ -50,17 +50,29 @@ import java.time.LocalDate
             listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->FilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
         }
         Text(w.t("Accent colour","Цвет акцента","Culoare de accent"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=16.dp,bottom=8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            SubjectColors.forEachIndexed { i, swatch ->
-                val color = if (i == 0) MaterialTheme.colorScheme.primary else swatch
-                val label = if (i == 0) w.t("System accent", "Цвет системы", "Culoarea sistemului") else w.t("Accent colour", "Цвет акцента", "Culoare de accent") + " ${i + 1}"
-                Box(
-                    Modifier.size(48.dp).selectable(p.accent == i, onClick = { onChange(p.copy(accent = i)) }, role = Role.RadioButton)
-                        .padding(6.dp).background(color, CircleShape)
-                        .semantics { contentDescription = label },
-                    contentAlignment = androidx.compose.ui.Alignment.Center,
-                ) {
-                    if (p.accent == i) Icon(Icons.Outlined.Check, null, tint = if (i == 0) MaterialTheme.colorScheme.onPrimary else Color.Black)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            SubjectColors.withIndex().toList().chunked(4).forEach { swatches ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterHorizontally)) {
+                    swatches.forEach { (i, swatch) ->
+                        val color = if (i == 0) MaterialTheme.colorScheme.primary else swatch
+                        val label = when (i) {
+                            0 -> w.t("System colour", "Цвет системы", "Culoarea sistemului")
+                            1 -> w.t("Green", "Зелёный", "Verde")
+                            2 -> w.t("Blue", "Голубой", "Albastru")
+                            3 -> w.t("Orange", "Оранжевый", "Portocaliu")
+                            4 -> w.t("Purple", "Фиолетовый", "Violet")
+                            5 -> w.t("Pink", "Розовый", "Roz")
+                            else -> w.t("Teal", "Бирюзовый", "Turcoaz")
+                        }
+                        Box(
+                            Modifier.size(48.dp).selectable(p.accent == i, onClick = { onChange(p.copy(accent = i)) }, role = Role.RadioButton)
+                                .padding(6.dp).background(color, CircleShape)
+                                .semantics { contentDescription = label },
+                            contentAlignment = androidx.compose.ui.Alignment.Center,
+                        ) {
+                            if (p.accent == i) Icon(Icons.Outlined.Check, null, tint = if (i == 0) MaterialTheme.colorScheme.onPrimary else Color.Black)
+                        }
+                    }
                 }
             }
         }
@@ -68,13 +80,13 @@ import java.time.LocalDate
         ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={Switch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(
             headlineContent={Text(w.t("Quick access during an active lesson","Быстрый доступ во время урока","Acces rapid în timpul lecției"))},
-            supportingContent={Text(w.t("Three downward swipes anywhere on the active lesson screen open the clearly labelled quick access screen. Disabled outside an active lesson.", "Три свайпа вниз в любом месте экрана активного урока открывают экран быстрого доступа с явной кнопкой. Вне урока жест не работает.", "Trei glisări în jos oriunde pe ecranul lecției active deschid ecranul de acces rapid, clar etichetat. Gestul nu funcționează în afara lecției."))},
+            supportingContent={Text(w.t("Three downward swipes during an active lesson open quick access.", "Три свайпа вниз во время урока открывают быстрый доступ.", "Trei glisări în jos în timpul lecției deschid accesul rapid."))},
             trailingContent={Switch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         ListItem(
             headlineContent={Text(w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor"))},
-            supportingContent={Text(w.t("Mutes ring and notification sounds and blocks interruptions while class is in session. Alarms stay available; previous sound settings are restored after class.", "Во время урока отключает звонки и уведомления, оставляя будильники. После урока прежние уровни звука и режим DND восстанавливаются.", "În timpul lecției oprește sunetele apelurilor și notificărilor, păstrând alarmele. După lecție restabilește setările anterioare."))},
+            supportingContent={Text(w.t("Silences calls and notifications during class; alarms remain available.", "Во время урока приглушает звонки и уведомления; будильники остаются доступны.", "Reduce la tăcere apelurile și notificările în timpul orei; alarmele rămân active."))},
             trailingContent={Switch(p.silenceDuringLessons,{enabled ->
                 onChange(p.copy(silenceDuringLessons=enabled))
                 if (enabled && !dndAccessGranted) onRequestDndAccess()
@@ -82,7 +94,7 @@ import java.time.LocalDate
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         if (p.silenceDuringLessons && !dndAccessGranted) {
-            Text(w.t("Android requires special Do Not Disturb access to suppress notifications. Lesson will not change sound settings until you grant it.", "Android требует специальное разрешение «Не беспокоить». Lesson не будет менять звук, пока вы его не разрешите.", "Android solicită acces special la Nu deranja. Lesson nu modifică sunetul până nu acorzi accesul."), style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(w.t("Allow Do Not Disturb access so Lesson can silence interruptions during class.", "Разрешите доступ «Не беспокоить», чтобы приглушать уведомления во время урока.", "Permite accesul Nu deranja pentru a reduce notificările în timpul orei."), style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             LessonOutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
         }
         SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))

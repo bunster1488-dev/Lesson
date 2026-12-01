@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -71,6 +73,17 @@ import java.util.Locale
 @Composable fun LessonApp(vm:LessonViewModel=viewModel()) {
     val preferences by vm.preferences.collectAsStateWithLifecycle()
     val words = Words(if(preferences.language=="system") Locale.getDefault().language else preferences.language)
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val darkSystemBars = preferences.theme == "amoled" || preferences.theme == "system" && systemDark
+    val activity = LocalContext.current as? ComponentActivity
+    SideEffect {
+        activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !darkSystemBars
+                isAppearanceLightNavigationBars = !darkSystemBars
+            }
+        }
+    }
     CompositionLocalProvider(LocalWords provides words) {
         LessonTheme(preferences) { AppContent(vm,preferences) }
     }
@@ -659,6 +672,7 @@ $recognized"""
         val request=if(savedRequest.editing&&savedRequest.entity==null)savedRequest.copy(entity=when(savedRequest.type){"subject"->subjects.firstOrNull{it.id==savedRequest.recordId};"lesson"->lessons.firstOrNull{it.id==savedRequest.recordId};"homework"->homework.firstOrNull{it.id==savedRequest.recordId};"grade"->grades.firstOrNull{it.id==savedRequest.recordId};"note"->notes.firstOrNull{it.id==savedRequest.recordId};else->null})else savedRequest
         if(!request.editing||request.entity!=null) editorStates.SaveableStateProvider(editorKey(request)) { EditSheet(request,subjects,selectedDate,onDismiss={finishForm()},onSave={entity->
         when(entity) {is SubjectEntity->vm.dao.upsertSubject(entity);is LessonEntity->vm.dao.upsertLesson(entity);is HomeworkEntity->vm.dao.upsertHomework(entity);is GradeEntity->vm.dao.upsertGrade(entity);is NoteEntity->vm.dao.upsertNote(entity)}
+        if (entity is SubjectEntity || entity is LessonEntity) LessonWidget.refresh(context)
     },onAddSubject={parentForm=request;form=EditRequest("subject")},onDeleteSubject={pendingSubjectDelete=it},timePresets=savedLessonTimes) } }
     pendingDiaryPlan?.let { plan ->
         AlertDialog(

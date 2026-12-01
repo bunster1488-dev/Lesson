@@ -146,11 +146,14 @@ object LessonBackgroundSchedule {
             }
             LessonContextState.Empty, LessonContextState.Finished -> LessonLiveUpdate.end(app)
         }
+        val lessonSignature = day.joinToString("|") { item ->
+            "${item.id}:${item.subjectId}:${displaySubject(item)?.name.orEmpty()}:${item.startMinute}:${item.durationMinutes}:${item.room}:${item.teacher.orEmpty()}"
+        }
         val widgetStateKey = when (state) {
             is LessonContextState.Active -> "${today.toEpochDay()}:active:${state.lesson.id}"
             is LessonContextState.Upcoming -> "${today.toEpochDay()}:upcoming:${state.lesson.id}"
             LessonContextState.Empty, LessonContextState.Finished -> "${today.toEpochDay()}:empty"
-        }
+        } + ":${settings.schoolClass}:$lessonSignature"
         val widgetPrefs = app.getSharedPreferences("lesson-widget-state", Context.MODE_PRIVATE)
         if (widgetPrefs.getString("state", null) != widgetStateKey) {
             widgetPrefs.edit().putString("state", widgetStateKey).apply()

@@ -87,6 +87,15 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - Temporary network/429/5xx failures retry with a bounded exponential delay; Stop cancels in-flight work or delay, Continue retries the stored question. Permanent credential/model errors report provider detail rather than retrying forever.
 - Live Update uses public visibility, ongoing state, countdown and progress; API 36 eligibility test passes. Lock-screen display still depends on Android Live Updates permission, per-device lock-screen notification settings and OEM policy.
 
+## UI and functional follow-up · 8.26 source review
+
+- Reviewed the current source and the latest available API 36 screenshots. The screenshots are from 8.23, so they are reference evidence, not a fresh visual sign-off for this build. No emulator or physical device is attached in this workspace.
+- Fixed Settings accent selection: seven swatches now wrap into centered rows at narrow widths instead of clipping the last color; each has a localized color name for accessibility. Quick-access, silence, and DND explanations were shortened without removing the controls or behavior.
+- Fixed system status/navigation icon contrast to follow Lesson’s selected AMOLED/system theme rather than only the OS night mode. Unbounded headings and Google Sans Flex body text are unchanged.
+- Fixed the launcher widget to use the same effective schedule resolver as the app, including school class, subject/room replacements, cancellations, and “go home after lesson N.” Subject/lesson edits and class changes now enqueue refreshes; background refresh keys include the effective timetable signature.
+- 95/95 JVM tests pass. `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeed. Android-test APK compiles, but UI instrumentation was not run because no AVD/device is attached.
+- Visual acceptance remains open for fresh screenshots at phone/wide widths and 200% font, plus lock-screen/notification behavior on the user’s Redmi Note 10 Pro / Project Infinity X. No glass effect was added.
+
 ## Android 16 follow-up audit · 8.24
 
 - Calculator: expression field and full keypad remain readable; graphite action surfaces and consistent rounded outlines are retained.

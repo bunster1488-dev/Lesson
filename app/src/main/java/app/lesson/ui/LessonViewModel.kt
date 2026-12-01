@@ -61,7 +61,11 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     }
 
     val undo=MutableStateFlow<UndoAction?>(null)
-    fun preferences(p:Preferences) = viewModelScope.launch {try{prefs.save(p)}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
+    fun preferences(p:Preferences) = viewModelScope.launch {try{
+        val previous = prefs.flow.first()
+        prefs.save(p)
+        if (previous.schoolClass != p.schoolClass || previous.awayDays != p.awayDays) LessonWidget.refresh(getApplication())
+    }catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
     fun setTemporaryBellOverrideRange(startEpochDay: Long, dayCount: Int, lessonMinutes: Int, breakMinutes: Int) = viewModelScope.launch {
         try {
             require(dayCount in listOf(1, 7, 14))
@@ -96,8 +100,9 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
                     is LessonEntity->dao.upsertLesson(entity);is HomeworkEntity->dao.upsertHomework(entity);is GradeEntity->dao.upsertGrade(entity);is NoteEntity->dao.upsertNote(entity);is BookEntity->dao.upsertBook(entity)
                 }
             }
+            if (entity is SubjectEntity || entity is LessonEntity) LessonWidget.refresh(getApplication())
         }catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}
     }
     fun dismissUndo(action:UndoAction){if(undo.value?.id==action.id)undo.value=null}
-    fun restore(action:UndoAction)=viewModelScope.launch {try{action.restore();dismissUndo(action)}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
+    fun restore(action:UndoAction)=viewModelScope.launch {try{action.restore();dismissUndo(action);LessonWidget.refresh(getApplication())}catch(e:Exception){if(e is CancellationException)throw e;errors.emit(Unit)}}
 }

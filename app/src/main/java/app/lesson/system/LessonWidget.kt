@@ -13,6 +13,7 @@ import app.lesson.MainActivity
 import app.lesson.R
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonTimetable
+import app.lesson.data.ScheduleChangeResolver
 import app.lesson.ui.PreferencesStore
 import app.lesson.ui.Words
 import kotlinx.coroutines.flow.first
@@ -48,7 +49,11 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             val prefs=PreferencesStore(applicationContext).flow.first()
             val dayClosed = dao.isLessonDayClosed(today.toEpochDay()) || today.toEpochDay() in prefs.awayDays
             val temporaryOverride = dao.allTemporaryBellOverrides().firstOrNull { it.epochDay == today.toEpochDay() }
-            val todayLessons = LessonTimetable.lessonsOn(dao.allLessons(), today, dayClosed, temporaryOverride)
+            val baseLessons = LessonTimetable.lessonsOn(dao.allLessons(), today, dayClosed, temporaryOverride)
+            val effective = ScheduleChangeResolver.effective(
+                baseLessons, subjects.values.toList(), today, prefs.schoolClass, dao.allScheduleChanges()
+            )
+            val todayLessons = effective.lessons
             val lessonState = LessonTimetable.contextState(todayLessons, minute)
             val next = when (lessonState) {
                 is app.lesson.data.LessonContextState.Active -> lessonState.lesson
@@ -63,7 +68,7 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             val lessonLabel = when {
                 today.toEpochDay() in prefs.awayDays -> w.t("Away today", "Сегодня вас нет в школе", "Azi nu ești la școală")
                 dayClosed -> w.noClasses
-                else -> next?.let { subjects[it.subjectId]?.name }
+                else -> next?.let { effective.replacementSubjectsByLessonId[it.id]?.name ?: subjects[it.subjectId]?.name }
                 ?: w.t("No more lessons today", "Уроков на сегодня больше нет", "Nicio lecție rămasă astăzi")
             }
             views.setTextViewText(R.id.widget_lesson, lessonLabel)
