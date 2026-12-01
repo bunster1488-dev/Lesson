@@ -56,3 +56,8 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - The gesture modifier is attached to the full active-lesson surface, listens at the initial pointer pass without consuming normal child input, and accepts three separate downward swipes. The Compose test `examQuickAccessAppearsOnlyAfterThreeDownSwipes` uses three different screen regions; the wide-screen test covers a larger viewport.
 - The quick-access page contains the visible primary action `Сейчас контрольная`; the AI assistant is opened only after that action. The ordinary AI destination remains separate.
 - `TripleDownSwipeCounterTest` passed 3/3 locally. A targeted UI rerun on this host ended before test discovery (`0 tests`, instrumentation process crashed on both attached AVDs), so this turn does not claim a fresh device-level pass. Prior API 36 UI results remain recorded in `FEATURE_MATRIX.md`.
+
+## Dock press/release detail · 8.20
+
+- Marked dock capsule retains a 6 dp inset and a continuous edge. Added a short accent-colored rim pulse on tab release to match tactile feedback used by other Lesson controls; no backdrop blur, glass, or persistent glow. Reduced-motion setting suppresses the pulse.
+- `:app:compileDebugKotlin` and all 85 JVM tests pass. Device screenshot/interaction verification remains open because no AVD/device is currently attached.

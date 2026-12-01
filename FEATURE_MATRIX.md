@@ -141,3 +141,8 @@
 - **Regression check:** `ProgressEmptyStateTest` 1/1 passed; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded on JDK 17.
 
 - **Contextual exam gesture:** attached to the full active-lesson screen; three down-swipes from separate screen regions open quick access, where `Сейчас контрольная` is visible. The ordinary AI chat remains an independent route. `TripleDownSwipeCounterTest` passed 3/3; the current API 35 instrumentation attempt crashed before test discovery, so fresh device verification remains open.
+
+## Dock interaction update · 8.20
+
+- **Implemented:** short wallpaper-accent rim pulse on tab release, fades in 260 ms; disabled by Reduce motion. Existing 6 dp inset and continuous capsule outline retained.
+- **Verified:** Kotlin compile and all 85 JVM tests pass. No attached AVD/device, so visual/device interaction verification is pending; no claim of fresh UI acceptance.

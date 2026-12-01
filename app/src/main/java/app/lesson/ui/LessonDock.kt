@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,6 +12,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -86,7 +88,24 @@ fun LessonDock(
     var pillWidth by remember { mutableIntStateOf(1) }
     val sources = remember { List(3) { MutableInteractionSource() } }
     val menuSource = remember { MutableInteractionSource() }
+    val releasePulse = remember { Animatable(0f) }
     val pressed = sources.map { it.collectIsPressedAsState().value }.any { it } || dragging
+    LaunchedEffect(sources, reducedMotion) {
+        if (reducedMotion) {
+            releasePulse.snapTo(0f)
+        } else {
+            sources.forEach { source ->
+                launch {
+                    source.interactions.collect { interaction ->
+                        if (interaction is PressInteraction.Release) {
+                            releasePulse.snapTo(1f)
+                            releasePulse.animateTo(0f, tween(durationMillis = 260))
+                        }
+                    }
+                }
+            }
+        }
+    }
     val pressure = animateFloatAsState(
         if (pressed && !reducedMotion) 1f else 0f,
         if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 620f),
@@ -249,6 +268,14 @@ fun LessonDock(
                     lensPath.close()
                     val fill = androidx.compose.ui.graphics.lerp(lensFill, ink, 0.12f + 0.08f * press)
                     drawPath(lensPath, fill, alpha = alpha)
+                    // Brief accent pulse on release: a crisp local rim, with no blur/backdrop.
+                    val pulse = releasePulse.value.coerceIn(0f, 1f) * alpha
+                    if (pulse > 0.001f) {
+                        drawPath(lensPath, scheme.primary.copy(alpha = 0.13f * pulse),
+                            style = Stroke(5.dp.toPx()))
+                        drawPath(lensPath, scheme.primary.copy(alpha = 0.52f * pulse),
+                            style = Stroke(1.5.dp.toPx()))
+                    }
                     drawPath(lensPath, edge.copy(alpha = 0.94f), alpha = alpha, style = Stroke(1.25.dp.toPx()))
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {

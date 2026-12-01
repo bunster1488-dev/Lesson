@@ -21,7 +21,7 @@
 
 ## Установка
 
-**[Скачать Android 8.19 Preview](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.19)** · Debug APK для тестирования на arm64 и x86_64. Исправлено переполнение действия добавления предмета в Planner при крупном системном шрифте. SHA-256 и результаты проверок — в [заметках релиза](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.19). Все версии доступны в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
+**[Скачать Android 8.20 Preview](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.20)** · Debug APK для тестирования на arm64 и x86_64. Добавлен краткий импульс системного акцента на вкладке dock после отпускания. Сборка и 85 JVM-тестов прошли; свежая UI-проверка на устройстве ожидает доступный эмулятор. SHA-256 и результаты проверок — в [заметках релиза](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.20). Все версии доступны в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
 
 Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). В Releases приложен экспериментальный RPK 0.1.0; установка на целевую CN-прошивку и связь с телефоном не проверены.
 
