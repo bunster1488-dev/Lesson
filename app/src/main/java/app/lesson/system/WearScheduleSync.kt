@@ -110,9 +110,9 @@ object WearScheduleSync {
     private fun installListener(context: Context, node: Node) {
         if (listeners.containsKey(node.id)) return
         val listener = OnMessageReceivedListener { nodeId, bytes ->
-            val request = runCatching { JSONObject(String(bytes, Charsets.UTF_8)).optString("type") }.getOrNull()
-            if (request == "lesson.request" && context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)) {
-                syncNode(context, nodeId)
+            val request = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
+            if (request?.optString("type") == "lesson.request" && context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)) {
+                syncNode(context, nodeId, request.optLong("sentAt", 0L))
             }
         }
         if (listeners.putIfAbsent(node.id, listener) == null) {
@@ -120,17 +120,17 @@ object WearScheduleSync {
         }
     }
 
-    private fun syncNode(context: Context, nodeId: String) {
+    private fun syncNode(context: Context, nodeId: String, requestSentAt: Long) {
         scope.launch {
             runCatching {
                 if (!Wearable.getAuthApi(context).checkPermission(nodeId, Permission.DEVICE_MANAGER).await()) return@runCatching
-                val payload = buildSchedulePayload(context).toByteArray(Charsets.UTF_8)
+                val payload = buildSchedulePayload(context, requestSentAt).toByteArray(Charsets.UTF_8)
                 if (payload.size <= MAX_MESSAGE_BYTES) Wearable.getMessageApi(context).sendMessage(nodeId, payload).await()
             }
         }
     }
 
-    private suspend fun buildSchedulePayload(context: Context): String {
+    private suspend fun buildSchedulePayload(context: Context, requestSentAt: Long = 0L): String {
         val dao = LessonDatabase.get(context).dao()
         val lessons = dao.allLessons()
         val subjects = dao.allSubjects()
@@ -163,6 +163,7 @@ object WearScheduleSync {
             .put("type", "lesson.schedule")
             .put("version", 1)
             .put("generatedAt", System.currentTimeMillis())
+            .put("requestSentAt", requestSentAt)
             .put("timezone", ZoneId.systemDefault().id)
             .put("days", days)
             .toString()

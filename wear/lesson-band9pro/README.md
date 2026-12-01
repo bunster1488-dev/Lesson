@@ -14,8 +14,9 @@ The build creates a development `.rpk` under `dist/`. A successful build verifie
 
 ## Pairing and sync
 
-1. In Notify for Xiaomi, open **Device → Third party app** and install the RPK.
-2. Keep Notify connected to the band and open Lesson on the phone. On the first paired run, allow the device communication prompt; if needed, use **Settings → Lesson on your watch → Sync watch through Notify for Xiaomi** to retry.
-3. After the first schedule arrives, the watch keeps its dated timetable and phone-time offset locally. It continues the clock/countdown and uses that saved schedule when the phone link is unavailable; reconnecting Lesson refreshes it.
+1. In Notify for Xiaomi, keep the band connected, then open **Device → Third party app** and install the matching Lesson RPK.
+2. Open Lesson on the band and tap **Check connection**. The band runs Vela interconnect diagnostics and shows whether the phone app is missing, timing out, or reachable.
+3. Open Lesson on the phone, go to **Settings → Lesson on your watch**, tap **Sync watch through Notify for Xiaomi**, and accept the one-time device communication prompt.
+4. Return to the band and tap **Sync now**. The clock uses a request/response time estimate and refreshes at second boundaries; the last dated timetable and phone-time offset are cached for offline use.
 
 Android and RPK package identities/signatures must match for interconnect. This preview RPK is signed with the same local Android debug key as its APK. No physical band was available here, so end-to-end pairing remains unverified. This debug signing key is local to the build machine; don't use the RPK with APKs built under another signing key.

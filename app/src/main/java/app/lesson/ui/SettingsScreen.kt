@@ -119,7 +119,11 @@ import java.time.LocalDate
             Text(w.t("Sync watch through Notify for Xiaomi", "Синхронизировать через Notify for Xiaomi", "Sincronizează prin Notify for Xiaomi"))
         }
         Text(
-            w.t("Install the watch app in Notify for Xiaomi and allow the one-time link permission. Lesson refreshes the timetable when it opens or the schedule changes; the watch keeps it offline.", "Установите приложение часов через Notify for Xiaomi и разрешите связь при первом запросе. Lesson обновляет расписание при запуске и его изменении, а часы хранят копию офлайн.", "Instalează aplicația pe ceas din Notify for Xiaomi și permite conexiunea la prima solicitare. Lesson actualizează orarul la pornire și la modificări, iar ceasul păstrează copia offline."),
+            w.t(
+                "Connect in 4 steps: 1) In Notify for Xiaomi, install the Lesson watch app for your band. 2) Open Lesson on the band. 3) Tap “Check connection” on the watch and approve the phone prompt. 4) Return here and tap Sync. The watch keeps its last downloaded timetable offline.",
+                "Подключение в 4 шага: 1) В Notify for Xiaomi установите приложение Lesson на браслет. 2) Откройте Lesson на браслете. 3) Нажмите на часах «Проверить связь» и разрешите запрос на телефоне. 4) Вернитесь сюда и нажмите «Синхронизировать». Часы сохранят последнее расписание и будут показывать его без телефона.",
+                "Conectare în 4 pași: 1) În Notify for Xiaomi, instalează aplicația Lesson pe brățară. 2) Deschide Lesson pe brățară. 3) Apasă „Verifică conexiunea” și acceptă solicitarea pe telefon. 4) Revino aici și apasă Sincronizează. Ceasul păstrează ultimul orar descărcat și îl afișează offline."
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )

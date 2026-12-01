@@ -357,8 +357,32 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     ) {
         val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
         val useRemote = remoteConfig != null
-        if (mutable.value.busy || (!useRemote && !model.isFile) || prompt.isBlank()) return
+        if (mutable.value.busy || prompt.isBlank()) return
         val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
+        if (!useRemote && selectedAttachments.isEmpty()) {
+            LessonTutorFastAnswers.answer(prompt, lessonContext)?.let { answer ->
+                val session = mutable.value.studySession?.takeIf { subjectId != null && it.subjectId == subjectId }
+                val updated = session?.copy(
+                    turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer, emptyList())).takeLast(12),
+                    draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList()
+                )
+                val history = updated?.let(::persistStudySession)
+                mutable.update {
+                    it.copy(
+                        busy = false,
+                        answer = answer,
+                        studySession = updated ?: it.studySession,
+                        studyHistory = history ?: it.studyHistory,
+                        sources = emptyList(),
+                        problem = null,
+                        errorDetail = null,
+                        phase = AiSessionPhase.COMPLETED
+                    )
+                }
+                return
+            }
+        }
+        if (!useRemote && !model.isFile) return
         if (selectedAttachments.any { it.mimeType.startsWith("image/", true) } && !useRemote) {
             mutable.update { it.copy(problem = AiProblem.ATTACHMENT, errorDetail = "Image attachments require an enabled remote vision model and explicit cloud consent.") }
             return
@@ -386,6 +410,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation)
                 val pageImages = if (useRemote && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
                 val contextualPrompt = buildString {
+                    append("You are Lesson, a helpful and accurate school tutor. Answer only the student's latest question and stay on that topic. Reply in Russian unless the student explicitly asks for another language. For a translation, give the exact translation first and a brief explanation after it. Never replace the question with an unrelated topic or ask a follow-up before answering.\n")
                     lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
                         append("Current lesson context (reference only):\n").append(it).append("\n")
                     }
