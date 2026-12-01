@@ -2,7 +2,7 @@
 
 - **Candidate 8.26 (versionCode 27):** UI/functional audit fixes are grouped: theme-aware system-bar icons, non-clipping accessible accent grid, shorter Settings summaries, and a launcher widget that honors class-specific replacements/cancellations/early dismissal and refreshes after timetable edits. App fonts and structure are preserved; no glass added.
 - **Verification:** 95/95 JVM tests pass; debug APK and Android-test APK assemble. No emulator/phone is connected, so this build has no fresh runtime screenshot or device UI acceptance.
-- **APKs:** arm64 `outputs/Lesson-8.26-arm64-debug.apk` SHA-256 `0f9d15955a3eb2f6dbca2431452d31f085edd1f93cd979b267b1312a8e583289`; x86_64 `outputs/Lesson-8.26-x86_64-debug.apk` SHA-256 `9dbd8b241d464828ec42414968170da32b3e5cc02ef5d22e9533f6af78878b38`. Both ZIP integrity checks pass; binaries remain in ignored `outputs/` for Release upload.
+- **APKs:** arm64 `outputs/Lesson-8.26-arm64-debug.apk` SHA-256 `0f9d15955a3eb2f6dbca2431452d31f085edd1f93cd979b267b1312a8e583289`; x86_64 `outputs/Lesson-8.26-x86_64-debug.apk` SHA-256 `9dbd8b241d464828ec42414968170da32b3e5cc02ef5d22e9533f6af78878b38`. Both ZIP integrity checks pass and both files are verified on [GitHub prerelease v8.26](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.26). Source commit `9d61499` is pushed to `main`.
 - **Open acceptance:** current-device screenshots at phone and wide widths/large font; real Android 16/Redmi lock-screen and Live Update behavior. Other partial/absent features remain listed per the 82-part matrix.
 - **Remaining Android effort:** previously estimated 100–190 focused engineering hours to full product completion (excluding Wear); the audit fixes do not imply all matrix features are complete.
 
