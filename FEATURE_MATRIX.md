@@ -201,3 +201,8 @@
 - **Connection help:** the watch layout is top-anchored and more compact to avoid clipping. A visible “Проверить связь” action runs Vela `interconnect.diagnosis`, explains missing companion/timeout states, and requests a fresh schedule/time when reachable. Phone settings now give four concrete Notify for Xiaomi steps and result-specific guidance.
 - **Offline:** schedule and corrected clock offset remain cached on the watch and are reused when disconnected; this patch does not require a continuous phone connection.
 - **Verification:** Vela tests 4/4 and RPK build passed; Android unit tests 95/95, Android test-source compilation, and debug APK assembly passed. APK and RPK signing certificate SHA-256 match. No physical band is attached, so the Notify pairing itself still needs device acceptance.
+
+## 8.30 automatic watch sync retry
+
+- **No Settings dependency:** automatic sync now starts when timetable data loads and whenever Lesson returns to the foreground. It retries discovery with capped backoff for about two minutes, then stops; the first permission request is automatic and a dismissed request can be offered again on a later foreground entry.
+- **Verification:** Android unit tests pass 98/98, Android test-source compilation passes, and the 8.30 debug APK assembles. Runtime connection still depends on Notify for Xiaomi having the matching RPK installed and the first phone permission being granted; no physical band is attached to this workspace.

@@ -13,7 +13,9 @@ import com.xiaomi.xms.wearable.tasks.Task
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.first
@@ -30,6 +32,7 @@ import kotlin.coroutines.resumeWithException
 object WearScheduleSync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val listeners = ConcurrentHashMap<String, OnMessageReceivedListener>()
+    @Volatile private var automaticSyncJob: Job? = null
     private const val STATE_PREFS = "lesson-wear-link"
     private const val KEY_ENABLED = "sync-enabled"
     private const val KEY_PERMISSION_REQUESTED = "device-permission-requested"
@@ -38,72 +41,98 @@ object WearScheduleSync {
     fun sync(context: Context, onResult: (WatchSyncResult) -> Unit = {}) {
         val app = context.applicationContext
         app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, true).apply()
-        syncConnectedNodes(app, requestPermission = true, onResult = onResult)
+        syncConnectedNodes(app, requestPermission = true, forcePermissionPrompt = true, onResult = onResult)
     }
 
     fun syncIfEnabled(context: Context) {
         val app = context.applicationContext
-        // Discover and push on normal app entry too. The explicit Settings action remains the
-        // retry path if the user dismisses the one-time first-pairing permission prompt.
         val prefs = app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_ENABLED, true).apply()
-        val askForPermission = !prefs.getBoolean(KEY_PERMISSION_REQUESTED, false)
-        syncConnectedNodes(app, requestPermission = askForPermission)
+        synchronized(this) {
+            if (automaticSyncJob?.isActive == true) return
+            automaticSyncJob = scope.launch {
+                try {
+                    // Notify may expose the connected band a few seconds after Lesson resumes.
+                    // Retry briefly with backoff, then stop to avoid background battery drain.
+                    var waitMillis = 5_000L
+                    repeat(6) { attempt ->
+                        val result = syncConnectedNodesOnce(app, requestPermission = true)
+                        if (result == WatchSyncResult.SENT) return@launch
+                        if (result == WatchSyncResult.PERMISSION_REQUIRED) {
+                            // Let the next foreground entry ask again if the user dismissed
+                            // the first prompt; they should not need to hunt through Settings.
+                            prefs.edit().putBoolean(KEY_PERMISSION_REQUESTED, false).apply()
+                            return@launch
+                        }
+                        if (attempt < 5) {
+                            delay(waitMillis)
+                            waitMillis = (waitMillis * 2).coerceAtMost(30_000L)
+                        }
+                    }
+                } finally {
+                    synchronized(this@WearScheduleSync) { automaticSyncJob = null }
+                }
+            }
+        }
     }
 
     private fun syncConnectedNodes(
         app: Context,
         requestPermission: Boolean,
+        forcePermissionPrompt: Boolean = false,
         onResult: ((WatchSyncResult) -> Unit)? = null
     ) {
         scope.launch {
-            var sent = 0
-            var missingApp = false
-            var missingPermission = false
-            try {
-                val bytes = buildSchedulePayload(app).toByteArray(Charsets.UTF_8)
-                if (bytes.size > MAX_MESSAGE_BYTES) {
-                    onResult?.let { withContext(Dispatchers.Main) { it(WatchSyncResult.FAILED) } }
-                    return@launch
-                }
-                val nodeApi = Wearable.getNodeApi(app)
-                val messageApi = Wearable.getMessageApi(app)
-                val nodes = nodeApi.connectedNodes.await()
-                nodes.forEach { node ->
-                    installListener(app, node)
-                    if (!nodeApi.isWearAppInstalled(node.id).await()) {
-                        missingApp = true
-                        return@forEach
-                    }
-                    if (requestPermission) {
-                        app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit()
-                            .putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
-                    }
-                    val auth = Wearable.getAuthApi(app)
-                    val allowed = runCatching { auth.checkPermission(node.id, Permission.DEVICE_MANAGER).await() }.getOrDefault(false)
-                    val granted = allowed || requestPermission && runCatching {
-                        auth.requestPermission(node.id, Permission.DEVICE_MANAGER).await()
-                            .any { it.name == Permission.DEVICE_MANAGER.name }
-                    }.getOrDefault(false)
-                    if (granted) {
-                        messageApi.sendMessage(node.id, bytes).await()
-                        sent += 1
-                    } else missingPermission = true
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // The Vela link is opportunistic; the watch keeps its last good schedule offline.
-                onResult?.let { withContext(Dispatchers.Main) { it(WatchSyncResult.FAILED) } }
-                return@launch
-            }
-            val result = when {
-                sent > 0 -> WatchSyncResult.SENT
-                missingApp -> WatchSyncResult.WATCH_APP_MISSING
-                missingPermission -> WatchSyncResult.PERMISSION_REQUIRED
-                else -> WatchSyncResult.NO_CONNECTED_DEVICE
-            }
+            val result = syncConnectedNodesOnce(app, requestPermission, forcePermissionPrompt)
             onResult?.let { withContext(Dispatchers.Main) { it(result) } }
+        }
+    }
+
+    private suspend fun syncConnectedNodesOnce(
+        app: Context,
+        requestPermission: Boolean,
+        forcePermissionPrompt: Boolean = false
+    ): WatchSyncResult {
+        var sent = 0
+        var missingApp = false
+        var missingPermission = false
+        try {
+            val bytes = buildSchedulePayload(app).toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_MESSAGE_BYTES) return WatchSyncResult.FAILED
+            val nodeApi = Wearable.getNodeApi(app)
+            val messageApi = Wearable.getMessageApi(app)
+            val nodes = nodeApi.connectedNodes.await()
+            nodes.forEach { node ->
+                installListener(app, node)
+                if (!nodeApi.isWearAppInstalled(node.id).await()) {
+                    missingApp = true
+                    return@forEach
+                }
+                val statePrefs = app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+                val shouldPrompt = requestPermission && (forcePermissionPrompt || !statePrefs.getBoolean(KEY_PERMISSION_REQUESTED, false))
+                val auth = Wearable.getAuthApi(app)
+                val allowed = runCatching { auth.checkPermission(node.id, Permission.DEVICE_MANAGER).await() }.getOrDefault(false)
+                val granted = allowed || shouldPrompt && runCatching {
+                    statePrefs.edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
+                    auth.requestPermission(node.id, Permission.DEVICE_MANAGER).await()
+                        .any { it.name == Permission.DEVICE_MANAGER.name }
+                }.getOrDefault(false)
+                if (granted) {
+                    messageApi.sendMessage(node.id, bytes).await()
+                    sent += 1
+                } else missingPermission = true
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The watch retains its last good schedule while the phone retries on resume.
+            return WatchSyncResult.FAILED
+        }
+        return when {
+            sent > 0 -> WatchSyncResult.SENT
+            missingApp -> WatchSyncResult.WATCH_APP_MISSING
+            missingPermission -> WatchSyncResult.PERMISSION_REQUIRED
+            else -> WatchSyncResult.NO_CONNECTED_DEVICE
         }
     }
 

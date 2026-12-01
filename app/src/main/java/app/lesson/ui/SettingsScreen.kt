@@ -120,9 +120,9 @@ import java.time.LocalDate
         }
         Text(
             w.t(
-                "Connect in 4 steps: 1) In Notify for Xiaomi, install the Lesson watch app for your band. 2) Open Lesson on the band. 3) Tap “Check connection” on the watch and approve the phone prompt. 4) Return here and tap Sync. The watch keeps its last downloaded timetable offline.",
-                "Подключение в 4 шага: 1) В Notify for Xiaomi установите приложение Lesson на браслет. 2) Откройте Lesson на браслете. 3) Нажмите на часах «Проверить связь» и разрешите запрос на телефоне. 4) Вернитесь сюда и нажмите «Синхронизировать». Часы сохранят последнее расписание и будут показывать его без телефона.",
-                "Conectare în 4 pași: 1) În Notify for Xiaomi, instalează aplicația Lesson pe brățară. 2) Deschide Lesson pe brățară. 3) Apasă „Verifică conexiunea” și acceptă solicitarea pe telefon. 4) Revino aici și apasă Sincronizează. Ceasul păstrează ultimul orar descărcat și îl afișează offline."
+                "Connect in 3 steps: 1) In Notify for Xiaomi, install Lesson on your band. 2) Open Lesson on both devices and approve the one-time phone prompt. 3) Lesson syncs automatically on launch, resume, and timetable changes. No Settings visit is needed during class; the watch keeps its last timetable offline.",
+                "Подключение в 3 шага: 1) В Notify for Xiaomi установите Lesson на браслет. 2) Откройте Lesson на телефоне и часах и разрешите разовый запрос на телефоне. 3) Дальше расписание синхронизируется само при запуске, возвращении в приложение и изменении расписания. Во время урока открывать настройки не нужно; часы сохраняют последнее расписание офлайн.",
+                "Conectare în 3 pași: 1) În Notify for Xiaomi, instalează Lesson pe brățară. 2) Deschide Lesson pe telefon și ceas și acceptă solicitarea unică pe telefon. 3) Apoi sincronizarea se face automat la pornire, revenire în aplicație și modificarea orarului. Nu trebuie să intri în Setări în timpul orei; ceasul păstrează ultimul orar offline."
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall

@@ -105,6 +105,10 @@ import java.util.Locale
     val dndAccess = remember(resumeSequence) {
         context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
     }
+    LaunchedEffect(resumeSequence) {
+        // Automatically discover the watch again whenever Lesson returns to the foreground.
+        WearScheduleSync.syncIfEnabled(context)
+    }
     var notificationPromptActive by remember { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationPromptActive = false
