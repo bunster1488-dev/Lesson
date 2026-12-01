@@ -1,31 +1,18 @@
-# Lesson Wear: current implementation boundary
+# Lesson Wear · Xiaomi Smart Band 9 Pro
 
-Target: Xiaomi Smart Band 9 Pro CN, 336 × 480 physical display, Vela JS Quick App. Current prototype uses AIoT-toolkit 2.0.5 and `designWidth: 168`.
+Target: Xiaomi Smart Band 9 Pro Vela Quick App, 336 × 480 display, `designWidth: 168`.
 
-## Implemented
+## Current implementation
 
-- Vela project and valid debug RPK build.
-- AMOLED clock/date view with empty, active-lesson, next-lesson, progress, and cached schedule states.
-- Schedule v1 packet: `lesson.schedule.request` and `lesson.schedule.snapshot`; incoming rows are validated and stored with `system.storage`.
-- Pure schedule logic covered by Node tests.
+- The RPK shows a wall clock with second ticks, an active/upcoming lesson or break countdown, and progress.
+- The Android companion sends a dated 14-day schedule using Notify's `xms-wearable-lib_1.4_release.aar`. The app declares Android package visibility queries for Notify's companion service.
+- Schedule, timezone and phone clock offset are saved in Vela storage. After first sync the watch keeps using its local copy when the phone is offline; on-screen retries request the latest schedule when the link returns.
+- RPK and Android debug APK are signed with the same local Android debug key for this preview. Signing files are intentionally excluded from Git. Other APK signing identities require rebuilding the RPK with their matching key.
 
-## Integration blockers
+## Install and link
 
-1. Android sender is not implemented. It must export the Android timetable and receive/satisfy the v1 watch request.
-2. Xiaomi's interconnect guide requires the Vela package identity and signing certificate to match the companion Android app. The Android project currently has `applicationId = app.lesson`; its distribution signing key is not available in this project session. The prototype currently uses the AIoT development key and cannot establish authenticated production interconnect.
-3. Xiaomi's official API support table says `system.request` is unsupported on Band 9/9 Pro. Do not build cloud/API recognition or network timetable sync on the watch. Use Android as the network gateway if interconnect works on the user's CN firmware.
-4. The official RPK sideload procedure is described in [Xiaomi Vela FAQ](https://iot.mi.com/vela/quickapp/en/guide/other/faq.html), but custom install and runtime on the exact target firmware still require the user's physical band.
+In Notify for Xiaomi, use **Device → Third party app** to install the RPK. Open Lesson on Android and allow the one-time device communication prompt. If sync needs retrying, use **Settings → Lesson on your watch → Sync watch through Notify for Xiaomi**. Pairing the band in Notify alone does not create an authenticated Lesson app channel; Notify's custom AAR, package visibility, matching RPK/APK signatures and permission are all required.
 
-## Next work
+## Acceptance still needed
 
-1. Integrate an Android `WearTransport` sender only after Android's RPK signing identity is established; add request/response, schema versioning, timeout, ACK/retry and offline cache tests.
-2. Install debug RPK on the actual CN band; verify Cyrillic, dimensions, wake/sleep, reconnect and persisted schedule.
-3. Add the schedule list, break states, and quick navigation after the baseline rendering is accepted.
-4. After the wearable path is complete, revisit diary OCR. The current OCR results are too weak; evaluate a free vision API through Android (not the band), with privacy/age eligibility and a local fallback, then compare against the existing local models on the same diary samples.
-
-## Primary references
-
-- [Xiaomi Vela toolkit CLI](https://iot.mi.com/vela/quickapp/en/tools/toolkit/start.html)
-- [Xiaomi Vela manifest](https://iot.mi.com/vela/quickapp/en/guide/framework/manifest.html)
-- [Xiaomi Vela device interconnect](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html)
-- [Xiaomi Vela request support matrix](https://iot.mi.com/vela/quickapp/en/features/network/request.html)
+No physical Band 9 Pro is attached to this development environment. Reinstall the RPK and APK from the same preview release, then verify first sync, clock ticks through sleep/wake, active class/break countdown, and offline schedule persistence on the target band. See [Xiaomi's interconnect guide](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html), [Xiaomi's interconnect FAQ](https://iot.mi.com/vela/quickapp/en/guide/other/faq.html), and [Notify's developer instructions](https://www.mibandnotify.com/xiaomi-mi-band/notify-xms-app-instructions.php).

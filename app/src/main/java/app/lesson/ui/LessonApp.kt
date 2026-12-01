@@ -478,13 +478,7 @@ $recognized"""
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         currentDay.toEpochDay() !in prefs.awayDays
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
-    Box(
-        Modifier.fillMaxSize().tripleDownSwipeGesture(
-            enabled = activeLessonFocus && prefs.quickLessonGesture,
-            onProgress = {},
-            onComplete = { activeLessonNow?.let(::openQuickLesson) }
-        )
-    ) {
+    Box(Modifier.fillMaxSize()) {
     Scaffold(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(
         colorStops = arrayOf(
             0f to MaterialTheme.colorScheme.surfaceContainer,
@@ -574,7 +568,7 @@ $recognized"""
                         onSetLessonDayClosed = vm::setLessonDayClosed,
                         // The enclosing full-screen Box owns this gesture so side gutters on
                         // wide screens and all nested lesson content use the same hit area.
-                        quickLessonGestureEnabled = false,
+                        quickLessonGestureEnabled = prefs.quickLessonGesture,
                         onStudyLesson = ::openQuickLesson,
                         onPrepareExam = { task ->
                             aiLessonSubjectId = task.subjectId

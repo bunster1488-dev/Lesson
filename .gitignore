@@ -7,6 +7,7 @@ local.properties
 *.keystore
 *.jks
 keystore.properties
+wear/lesson-band9pro/sign/
 .idea/
 .externalNativeBuild/
 captures/

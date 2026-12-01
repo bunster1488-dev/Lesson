@@ -14,9 +14,8 @@ The build creates a development `.rpk` under `dist/`. A successful build verifie
 
 ## Pairing and sync
 
-1. Install the Vela package on a compatible CN-firmware Band 9 Pro using Xiaomi's supported tooling.
-2. Pair the band in Mi Fitness and allow device communication when prompted.
-3. In Lesson, open **Settings → Lesson on your watch → Connect and sync Xiaomi watch**.
-4. Later timetable edits sync automatically after the first successful link; the watch retains its last schedule offline.
+1. In Notify for Xiaomi, open **Device → Third party app** and install the RPK.
+2. Keep Notify connected to the band and open Lesson on the phone. On the first paired run, allow the device communication prompt; if needed, use **Settings → Lesson on your watch → Sync watch through Notify for Xiaomi** to retry.
+3. After the first schedule arrives, the watch keeps its dated timetable and phone-time offset locally. It continues the clock/countdown and uses that saved schedule when the phone link is unavailable; reconnecting Lesson refreshes it.
 
-Android and RPK package identities/signatures must be compatible for interconnect. The checked-in RPK is signed with the toolkit development certificate, and no physical band was available here, so end-to-end pairing remains unverified. Do not treat this preview as a production-signed watch app.
+Android and RPK package identities/signatures must match for interconnect. This preview RPK is signed with the same local Android debug key as its APK. No physical band was available here, so end-to-end pairing remains unverified. This debug signing key is local to the build machine; don't use the RPK with APKs built under another signing key.

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Notify for Xiaomi's interconnect service is invisible to targetSdk 30+ apps unless queried. -->
+    <queries>
+        <package android:name="com.mc.xiaomi1" />
+        <package android:name="com.mc.xiaomi1.huawei" />
+        <package android:name="com.mi.health" />
+        <intent>
+            <action android:name="com.xiaomi.wearable.XMS_WEARABLE_SERVICE" />
+        </intent>
+    </queries>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>

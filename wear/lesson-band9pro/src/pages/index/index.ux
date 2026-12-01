@@ -5,7 +5,7 @@
       <text class="day">{{ dateLabel }}</text>
     </div>
 
-    <text class="clock">{{ clock }}</text>
+    <text class="clock" style="opacity: {{ clockOpacity }}">{{ clock }}</text>
     <div class="rule"><div class="rule-fill" style="width: {{ progress }}%"></div></div>
 
     <div if="{{ phase === 'active' }}" class="lesson">
@@ -54,6 +54,8 @@ export default {
   private: {
     now: new Date(),
     clock: '--:--',
+    clockOpacity: 1,
+    clockOffsetMs: 0,
     dateLabel: '',
     schedule: [],
     phase: 'empty',
@@ -65,9 +67,13 @@ export default {
     detailLabel: '',
     emptyTitle: 'РАСПИСАНИЕ',
     footerLabel: 'ПОДКЛЮЧИТЕ LESSON',
-    connectionLabel: 'Откройте Lesson на телефоне и синхронизируйте расписание',
+    connectionLabel: 'Откройте Lesson на телефоне → Настройки → Часы → «Синхронизировать»',
     connect: null,
     timer: null,
+    syncTimer: null,
+    visible: false,
+    connected: false,
+    lastRequestAt: 0,
     lastSync: 0
   },
   onInit() {
@@ -76,42 +82,134 @@ export default {
       success: value => {
         try {
           const saved = asPacket(value)
-          if (saved && saved.version === 1 && Array.isArray(saved.days)) this.schedule = validateDatedSchedule(saved.days)
+          if (saved && saved.version === 1 && Array.isArray(saved.days)) {
+            this.schedule = validateDatedSchedule(saved.days)
+            this.clockOffsetMs = Number.isFinite(saved.clockOffsetMs) ? saved.clockOffsetMs : 0
+          }
           else this.schedule = validateSchedule(saved)
-          this.connectionLabel = this.schedule.length ? 'Расписание сохранено на часах' : this.connectionLabel
+          this.connectionLabel = this.hasSchedule()
+            ? 'Расписание сохранено на часах · работает без телефона'
+            : this.connectionLabel
         } catch (_) {
           this.schedule = []
         }
         this.tick()
+        if (!this.hasSchedule()) this.scheduleSyncRetry()
       },
       fail: () => { this.schedule = [] }
     })
     this.connect = interconnect.instance()
     this.connect.onmessage = event => this.onPhoneMessage(event)
-    this.connect.onopen = () => this.requestSchedule()
-    this.connect.onclose = () => { this.connectionLabel = 'Телефон отключён · сохранённое расписание доступно' }
-    this.connect.onerror = () => { this.connectionLabel = 'Связь недоступна · показано последнее расписание' }
-    this.connect.getReadyState({
-      success: result => { if (result.status === 1) this.requestSchedule() },
-      fail: () => { this.connectionLabel = 'Связь недоступна · показано последнее расписание' }
-    })
-    this.tick()
-    this.timer = setInterval(() => this.tick(), 1000)
+    this.connect.onopen = () => { this.connected = true; this.requestSchedule() }
+    this.connect.onclose = () => {
+      this.connected = false
+      this.connectionLabel = this.hasSchedule()
+        ? 'Офлайн · сохранённое расписание и часы продолжают работать'
+        : 'Нет данных Lesson · откройте Lesson на телефоне и нажмите «Синхронизировать»'
+    }
+    this.connect.onerror = event => {
+      this.connected = false
+      this.connectionLabel = 'Ошибка связи Lesson · ' + this.connectionError(event && event.code)
+    }
+    this.startClock()
+    this.checkConnection()
+  },
+  onShow() {
+    this.visible = true
+    this.startClock()
+    this.checkConnection()
+    if (!this.hasSchedule()) this.scheduleSyncRetry()
+  },
+  onHide() {
+    this.visible = false
+    this.stopClock()
+    this.stopSyncRetry()
   },
   onDestroy() {
-    if (this.timer) clearInterval(this.timer)
+    this.visible = false
+    this.stopClock()
+    this.stopSyncRetry()
+  },
+  startClock() {
+    this.stopClock()
+    this.visible = true
+    this.tick()
+    this.scheduleClockTick()
+  },
+  stopClock() {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+  },
+  scheduleClockTick() {
+    if (!this.visible) return
+    const delay = Math.max(30, 1000 - (Date.now() % 1000))
+    this.timer = setTimeout(() => {
+      this.tick()
+      this.scheduleClockTick()
+    }, delay)
+  },
+  checkConnection() {
+    if (!this.connect) return
+    this.connect.getReadyState({
+      success: result => {
+        this.connected = result && result.status === 1
+        if (this.connected) {
+          if (!this.hasSchedule()) this.connectionLabel = 'Канал Lesson доступен · получаю расписание'
+          else this.connectionLabel = 'Телефон подключён · сверяю расписание'
+          this.requestSchedule()
+        } else {
+          this.connectionLabel = this.hasSchedule()
+            ? 'Офлайн · сохранённое расписание и часы продолжают работать'
+            : 'Нет канала Lesson · откройте Lesson на телефоне и нажмите «Синхронизировать»'
+        }
+      },
+      fail: (message, code) => {
+        this.connected = false
+        this.connectionLabel = this.hasSchedule()
+          ? 'Офлайн · сохранённое расписание и часы продолжают работать'
+          : 'Нет канала Lesson · ' + this.connectionError(code)
+      }
+    })
+  },
+  scheduleSyncRetry() {
+    this.stopSyncRetry()
+    if (!this.visible || this.hasSchedule()) return
+    this.syncTimer = setTimeout(() => {
+      this.checkConnection()
+      this.scheduleSyncRetry()
+    }, 12000)
+  },
+  stopSyncRetry() {
+    if (this.syncTimer) clearTimeout(this.syncTimer)
+    this.syncTimer = null
+  },
+  connectionError(code) {
+    if (code === 1001) return 'приложение-посредник не установлено'
+    if (code === 1006) return 'соединение разорвано'
+    if (code === 204) return 'истекло время ожидания'
+    return 'откройте Lesson на телефоне и попробуйте ещё раз'
+  },
+  hasSchedule() {
+    if (!Array.isArray(this.schedule)) return false
+    return this.schedule.some(item => Array.isArray(item.lessons) ? item.lessons.length > 0 : !!item.subject)
   },
   requestSchedule() {
     if (!this.connect) return
-    this.connectionLabel = 'Телефон подключён · загружаю расписание'
+    if (Date.now() - this.lastRequestAt < 3000) return
+    this.lastRequestAt = Date.now()
+    this.connectionLabel = 'Канал Lesson доступен · запрашиваю расписание'
     this.connect.send({
       data: { type: 'lesson.request', version: 1 },
-      fail: () => { this.connectionLabel = 'Не удалось запросить расписание' }
+      success: () => {
+        if (!this.hasSchedule()) this.connectionLabel = 'Запрос отправлен · жду расписание из Lesson'
+      },
+      fail: (message, code) => { this.connectionLabel = 'Не удалось запросить расписание · ' + this.connectionError(code) }
     })
   },
   tick() {
-    const now = new Date()
+    const now = new Date(Date.now() + this.clockOffsetMs)
     this.now = now
+    this.clockOpacity = this.clockOpacity === 1 ? 0.94 : 1
     this.clock = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0')
     this.dateLabel = this.weekday(now.getDay()) + ' · ' + String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0')
     const state = getScheduleState(this.schedule, now)
@@ -152,7 +250,19 @@ export default {
       this.schedule = days
       this.lastSync = Date.now()
       this.connectionLabel = 'Синхронизировано · расписание хранится на часах'
-      storage.set({ key: CACHE_KEY, value: JSON.stringify({ version: 1, days: days, timezone: packet.timezone || '' }) })
+      this.connected = true
+      const phoneTime = Number(packet.generatedAt)
+      if (Number.isFinite(phoneTime) && phoneTime > 0 && Math.abs(phoneTime - Date.now()) < 24 * 60 * 60 * 1000) {
+        this.clockOffsetMs = phoneTime - Date.now()
+      }
+      this.stopSyncRetry()
+      storage.set({ key: CACHE_KEY, value: JSON.stringify({
+        version: 1,
+        days: days,
+        timezone: packet.timezone || '',
+        clockOffsetMs: this.clockOffsetMs,
+        syncedAt: Date.now()
+      }) })
       this.tick()
     } catch (_) {
       this.connectionLabel = 'Не удалось прочитать расписание с телефона'

@@ -116,10 +116,10 @@ import java.time.LocalDate
         LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
         SectionTitle(w.t("Lesson on your watch", "Lesson на часах", "Lesson pe ceas"))
         LessonOutlinedButton(onClick=onSyncWatch, modifier=Modifier.fillMaxWidth()) {
-            Text(w.t("Connect and sync Xiaomi watch", "Подключить и синхронизировать часы Xiaomi", "Conectează și sincronizează ceasul Xiaomi"))
+            Text(w.t("Sync watch through Notify for Xiaomi", "Синхронизировать через Notify for Xiaomi", "Sincronizează prin Notify for Xiaomi"))
         }
         Text(
-            w.t("The watch keeps the latest 14 days offline and refreshes the timetable when Lesson is opened or your schedule changes.", "Часы хранят 14 дней расписания офлайн. Оно синхронизируется при открытии Lesson и изменении расписания.", "Ceasul păstrează 14 zile offline și actualizează orarul când deschizi Lesson sau îl modifici."),
+            w.t("Install the watch app in Notify for Xiaomi and allow the one-time link permission. Lesson refreshes the timetable when it opens or the schedule changes; the watch keeps it offline.", "Установите приложение часов через Notify for Xiaomi и разрешите связь при первом запросе. Lesson обновляет расписание при запуске и его изменении, а часы хранят копию офлайн.", "Instalează aplicația pe ceas din Notify for Xiaomi și permite conexiunea la prima solicitare. Lesson actualizează orarul la pornire și la modificări, iar ceasul păstrează copia offline."),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )

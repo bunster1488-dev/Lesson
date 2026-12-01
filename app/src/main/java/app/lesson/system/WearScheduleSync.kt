@@ -32,6 +32,7 @@ object WearScheduleSync {
     private val listeners = ConcurrentHashMap<String, OnMessageReceivedListener>()
     private const val STATE_PREFS = "lesson-wear-link"
     private const val KEY_ENABLED = "sync-enabled"
+    private const val KEY_PERMISSION_REQUESTED = "device-permission-requested"
 
     /** User's explicit first connection; after permission, timetable edits sync automatically. */
     fun sync(context: Context, onResult: (WatchSyncResult) -> Unit = {}) {
@@ -42,9 +43,12 @@ object WearScheduleSync {
 
     fun syncIfEnabled(context: Context) {
         val app = context.applicationContext
-        if (app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)) {
-            syncConnectedNodes(app, requestPermission = false)
-        }
+        // Discover and push on normal app entry too. The explicit Settings action remains the
+        // retry path if the user dismisses the one-time first-pairing permission prompt.
+        val prefs = app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_ENABLED, true).apply()
+        val askForPermission = !prefs.getBoolean(KEY_PERMISSION_REQUESTED, false)
+        syncConnectedNodes(app, requestPermission = askForPermission)
     }
 
     private fun syncConnectedNodes(
@@ -70,6 +74,10 @@ object WearScheduleSync {
                     if (!nodeApi.isWearAppInstalled(node.id).await()) {
                         missingApp = true
                         return@forEach
+                    }
+                    if (requestPermission) {
+                        app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit()
+                            .putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
                     }
                     val auth = Wearable.getAuthApi(app)
                     val allowed = runCatching { auth.checkPermission(node.id, Permission.DEVICE_MANAGER).await() }.getOrDefault(false)
