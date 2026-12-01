@@ -69,3 +69,10 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - Added `examHelperCanContinueFromPlannerDuringBreakAfterExamLesson`; it asserts the card is visible and the callback receives the exact exam task and completed lesson.
 - On API 35, all 4 focused UI tests pass: triple-swipe quick access, wide-screen gesture, break continuation, and dock drag/selection. All 85 JVM tests pass.
 - Fresh 1080×2400 8.21 captures for Today and Progress are in `docs/screenshots/`. The selected Progress capsule's outer edge and inset are visually even; no geometry correction was needed.
+
+## Library import, visual AI and lock-screen updates · 8.22
+
+- Subject picker is full-width; API 35 scroll test traversed 24 rows and selected the final subject.
+- Visual remote answers can include up to two locally matched rendered PDF pages plus RAG text. Images are only sent after explicit provider consent. Providers that reject image input fall back to text RAG.
+- Temporary network/429/5xx failures retry with a bounded exponential delay; Stop cancels in-flight work or delay, Continue retries the stored question. Permanent credential/model errors report provider detail rather than retrying forever.
+- Live Update uses public visibility, ongoing state, countdown and progress; API 36 eligibility test passes. Lock-screen display still depends on Android Live Updates permission, per-device lock-screen notification settings and OEM policy.

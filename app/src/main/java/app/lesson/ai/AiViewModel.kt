@@ -3,6 +3,9 @@ package app.lesson.ai
 import android.app.ActivityManager
 import android.app.Application
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.os.Environment
 import android.os.Process
 import androidx.sqlite.db.SimpleSQLiteQuery
@@ -26,8 +29,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.ByteArrayOutputStream
 
-internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG }
+internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT }
 internal data class AiState(
     val modelName: String = "",
     val modelBytes: Long = 0,
@@ -36,6 +40,10 @@ internal data class AiState(
     val importing: Boolean = false,
     val stopping: Boolean = false,
     val stopped: Boolean = false,
+    val retrying: Boolean = false,
+    val retryAttempt: Int = 0,
+    val retryDelayMillis: Long = 0,
+    val errorDetail: String? = null,
     val copiedBytes: Long = 0,
     val answer: String = "",
     val problem: AiProblem? = null,
@@ -86,6 +94,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     @Volatile private var cancelled = AtomicBoolean(false)
     val maximumModelBytes: Long = if (Process.is64Bit()) MAX_MODEL_BYTES else 512L * 1024 * 1024
     @Volatile private var provider: AiProvider? = null
+    @Volatile private var pendingRequest: PendingAiRequest? = null
     private val restoredSessions = runCatching {
         kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             database.dao().recentAiSessions().mapNotNull { LessonStudySessionCodec.decodeAll(it.payload).singleOrNull() }
@@ -99,7 +108,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         studyHistory = restoredSessions,
         remoteConfigured = RemoteAiConfigStore.isConfigured(app),
         remoteEnabled = RemoteAiConfigStore.isEnabled(app)
-    ))
+    ).let { restored ->
+        restored.copy(stopped = restored.studySession?.pendingQuestion?.isNotBlank() == true, phase = if (restored.studySession?.pendingQuestion?.isNotBlank() == true) AiSessionPhase.CANCELLED else AiSessionPhase.IDLE)
+    })
     val state: StateFlow<AiState> = mutable
     val memoryBytes: Long = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Application.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
@@ -337,7 +348,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         useTextbooks: Boolean = false,
         lessonContext: String? = null,
         subjectId: Long? = null,
-        allowRemote: Boolean = false
+        allowRemote: Boolean = false,
+        includeVisualBookPages: Boolean = false
     ) {
         val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
         val useRemote = remoteConfig != null
@@ -346,7 +358,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING) }
+        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages)
+        pendingRequest = requestSpec
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING) }
         mutable.value.studySession?.takeIf { it.subjectId == subjectId }?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "")
             val history = persistStudySession(pending)
@@ -360,6 +374,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     retrieveSources(prompt, useNotes, useTextbooks, subjectId, operationCancellation)
                 } else emptyList()
                 if (operationCancellation.get()) throw CancellationException()
+                val pageImages = if (useRemote && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
                 val contextualPrompt = buildString {
                     lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
                         append("Current lesson context (reference only):\n").append(it).append("\n")
@@ -372,7 +387,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     append("Student question:\n").append(prompt.trim())
                 }
                 mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
-                val engine: AiProvider = if (useRemote) RemoteAiProvider(remoteConfig!!, operationCancellation) else MediaPipeProvider(app, model, gpu, operationCancellation)
+                val engine: AiProvider = if (useRemote) RemoteAiProvider(remoteConfig!!, operationCancellation, pageImages) { attempt, delay ->
+                    mutable.update { it.copy(retrying = true, retryAttempt = attempt, retryDelayMillis = delay, phase = AiSessionPhase.GENERATING) }
+                } else MediaPipeProvider(app, model, gpu, operationCancellation)
                 engine.use {
                     provider = engine
                     val answer = engine.generate(contextualPrompt, snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial ->
@@ -382,33 +399,106 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
                     val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "")
                     val history = updatedSession?.let(::persistStudySession)
-                    mutable.update { it.copy(answer = answer, studySession = updatedSession ?: it.studySession, studyHistory = history ?: it.studyHistory, phase = AiSessionPhase.COMPLETED) }
+                    pendingRequest = null
+                    mutable.update { it.copy(answer = answer, studySession = updatedSession ?: it.studySession, studyHistory = history ?: it.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
                 }
             } catch (_: CancellationException) {
                 // Keep any partial response; the UI explicitly marks a stopped request.
                 mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
             } catch (error: Exception) {
-                if (!operationCancellation.get()) mutable.update { it.copy(problem = if (error.message == "PROMPT_TOO_LONG") AiProblem.PROMPT else AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
+                if (!operationCancellation.get()) mutable.update { it.copy(retrying = false, errorDetail = error.message?.take(240), problem = if (error.message == "PROMPT_TOO_LONG") AiProblem.PROMPT else AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
             } catch (_: LinkageError) {
-                mutable.update { it.copy(problem = AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
+                mutable.update { it.copy(retrying = false, problem = AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
             } catch (_: OutOfMemoryError) {
-                mutable.update { it.copy(problem = AiProblem.MEMORY, phase = AiSessionPhase.FAILED) }
+                mutable.update { it.copy(retrying = false, problem = AiProblem.MEMORY, phase = AiSessionPhase.FAILED) }
             } finally {
                 provider = null
-                mutable.update { it.copy(busy = false, stopping = false) }
+                mutable.update { it.copy(busy = false, stopping = false, retrying = false, retryDelayMillis = 0) }
             }
         }
     }
 
     fun cancel() {
         if (!mutable.value.busy) return
-        mutable.update { it.copy(stopping = true, stopped = !it.importing, phase = AiSessionPhase.STOPPING) }
+        mutable.update { it.copy(stopping = true, stopped = !it.importing, retrying = false, phase = AiSessionPhase.STOPPING) }
         val activeCancellation = cancelled
         val activeProvider = provider
         activeCancellation.set(true)
         if (activeProvider != null && !cancellationWorker.isShutdown) {
             cancellationWorker.execute { activeProvider.cancel() }
         }
+    }
+
+    @Synchronized fun resumePending(
+        gpu: Boolean,
+        useNotes: Boolean,
+        allowRemote: Boolean,
+        includeVisualBookPages: Boolean = false
+    ) {
+        val request = pendingRequest
+        if (request != null) {
+            if (request.allowRemote && !allowRemote) {
+                mutable.update { it.copy(problem = AiProblem.REMOTE_CONSENT, errorDetail = null) }
+                return
+            }
+            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages)
+            return
+        }
+        val session = mutable.value.studySession ?: return
+        if (session.pendingQuestion.isBlank()) return
+        generate(session.pendingQuestion, gpu, useNotes, true, session.context, session.subjectId, allowRemote, includeVisualBookPages)
+    }
+
+    private fun renderRelevantBookPages(snippets: List<StudySnippet>, cancellation: AtomicBoolean): List<RemoteBookPageImage> {
+        val pages = snippets.filter { it.bookId != null && it.pageNumber != null }.distinctBy { it.bookId to it.pageNumber }.take(2)
+        if (pages.isEmpty()) return emptyList()
+        val output = mutableListOf<RemoteBookPageImage>()
+        for ((bookId, bookPages) in pages.groupBy { it.bookId }) {
+            if (cancellation.get()) throw CancellationException()
+            val book = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { database.dao().book(bookId!!) } ?: continue
+            if (!book.mimeType.contains("pdf", true) && !book.title.endsWith(".pdf", true)) continue
+            val temporary = File.createTempFile("lesson-ai-page-", ".pdf", app.cacheDir)
+            try {
+                app.contentResolver.openInputStream(Uri.parse(book.uri))?.use { input ->
+                    FileOutputStream(temporary).use { sink ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            if (cancellation.get()) throw CancellationException()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 32L * 1024 * 1024) error("Textbook PDF exceeds visual page limit")
+                            sink.write(buffer, 0, count)
+                        }
+                    }
+                } ?: continue
+                val descriptor = ParcelFileDescriptor.open(temporary, ParcelFileDescriptor.MODE_READ_ONLY)
+                try {
+                    PdfRenderer(descriptor).use { pdf ->
+                        bookPages.forEach { source ->
+                        if (cancellation.get()) throw CancellationException()
+                        val pageIndex = source.pageNumber!!.coerceAtLeast(0)
+                        if (pageIndex < pdf.pageCount) pdf.openPage(pageIndex).use { page ->
+                            val scale = minOf(1024f / page.width, 1600f / page.height, 1f)
+                            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val bytes = ByteArrayOutputStream().use { stream -> bitmap.compress(Bitmap.CompressFormat.JPEG, 78, stream); stream.toByteArray() }
+                                if (bytes.size <= 900_000) output += RemoteBookPageImage(source.title, pageIndex, bytes)
+                            } finally { bitmap.recycle() }
+                        }
+                        }
+                    }
+                } finally { runCatching { descriptor.close() } }
+            } catch (cancelledError: CancellationException) {
+                throw cancelledError
+            } catch (_: Exception) {
+                // Keep text RAG available if this PDF cannot be rendered by the document provider.
+            } finally { temporary.delete() }
+        }
+        return output
     }
 
     private suspend fun retrieveSources(
@@ -464,3 +554,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         const val MAX_MODEL_BYTES = 4L * 1024 * 1024 * 1024
     }
 }
+
+private data class PendingAiRequest(
+    val prompt: String, val gpu: Boolean, val useNotes: Boolean, val useTextbooks: Boolean,
+    val lessonContext: String?, val subjectId: Long?, val allowRemote: Boolean, val includeVisualBookPages: Boolean
+)

@@ -27,8 +27,21 @@ object LessonLiveUpdate {
     ) {
         val app = context.applicationContext
         val manager = app.getSystemService(NotificationManager::class.java)
+        val notification = buildNotification(app, subject, summary, secondsRemaining, progress, remainingLabel)
+        runCatching { manager.notify(ID, notification) }
+    }
+
+    internal fun buildNotification(
+        context: Context,
+        subject: String,
+        summary: String,
+        secondsRemaining: Int,
+        progress: Float,
+        remainingLabel: String = "Remaining"
+    ): Notification {
+        val app = context.applicationContext
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
+            app.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "Active lesson", NotificationManager.IMPORTANCE_LOW)
                     .apply { description = "Time remaining in the current lesson" }
             )
@@ -42,7 +55,7 @@ object LessonLiveUpdate {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val extras = Bundle().apply { putBoolean("android.requestPromotedOngoing", true) }
-        val notification = Notification.Builder(app, CHANNEL)
+        val builder = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_lesson)
             .setContentTitle(subject)
             .setContentText("$countdown · $remainingLabel")
@@ -72,8 +85,14 @@ object LessonLiveUpdate {
                     setProgress(100, (progress.coerceIn(0f, 1f) * 100).toInt(), false)
                 }
             }
-            .build()
-        runCatching { manager.notify(ID, notification) }
+        var notification = builder.build()
+        // Android 16 devices without the newer rich-ongoing flag still require colorization
+        // for promotion. Newer system builds accept the uncolorized ProgressStyle path above.
+        if (Build.VERSION.SDK_INT == 36 && !notification.hasPromotableCharacteristics()) {
+            builder.setColorized(true)
+            notification = builder.build()
+        }
+        return notification
     }
 
     fun end(context: Context) {

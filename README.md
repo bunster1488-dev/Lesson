@@ -21,7 +21,7 @@
 
 ## Установка
 
-**[Скачать Android 8.21 Preview](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.21)** · Debug APK для тестирования на arm64 и x86_64. Включает импульс системного акцента на вкладке dock и исправляет продолжение помощника контрольной на перемене. Сборка и 85 JVM-тестов прошли; 4 целевых UI-теста API 35 проверили три свайпа, широкий экран, перемену и drag dock. Свежие экраны — ниже и в `docs/screenshots/`. SHA-256 и результаты проверок — в [заметках релиза](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.21). Все версии доступны в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
+**[Lesson 8.22 Preview](docs/releases/8.22.md)** · улучшены прокрутка выбора предмета при импорте учебника, чтение найденных страниц PDF облачной vision-моделью, повтор временных API-сбоев с остановкой/продолжением и Live Updates на lock screen. Сборка и целевые проверки пройдены; APK собраны, GitHub-публикация ожидает доступную авторизацию в [Releases](https://github.com/bunster1488-dev/Lesson/releases).
 
 Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). В Releases приложен экспериментальный RPK 0.1.0; установка на целевую CN-прошивку и связь с телефоном не проверены.
 

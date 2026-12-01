@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lesson.data.BookEntity
+import app.lesson.data.SubjectEntity
 import app.lesson.library.DocumentTextExtraction
 import app.lesson.library.LocalDocumentText
 import app.lesson.ui.*
@@ -31,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Native renderer/gesture regressions. Fixtures exist only in the instrumented test environment. */
 @RunWith(AndroidJUnit4::class)
@@ -127,6 +129,28 @@ class DocumentAndDockTest {
             }
         }
         compose.onNodeWithText("CHLOROPHYLL42 is the marker from the imported textbook.").assertIsDisplayed()
+    }
+
+    @Test fun textbookImportSubjectPickerScrollsToLaterSubjects() {
+        val subjects = (1L..24L).map { SubjectEntity(id = it, name = "Subject $it") }
+        val chosenSubject = AtomicReference<Long?>(null)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    LibraryScreen(
+                        notes = emptyList(), books = emptyList(), subjects = subjects,
+                        query = "", onQuery = {}, indexes = emptyList(), indexingIds = emptySet(),
+                        onAdd = {}, onImport = { chosenSubject.set(it) }, onEdit = {}, onDelete = {}, onOpen = { _, _ -> },
+                        onIndex = {}, onAssign = { _, _ -> }, search = { _, _ -> emptyList() }, onAi = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Import").performClick()
+        compose.onNodeWithTag("library-subject-picker").assertExists()
+        repeat(6) { compose.onNodeWithTag("library-subject-picker").performTouchInput { swipeUp() } }
+        compose.onNodeWithText("Subject 24").assertIsDisplayed().performClick()
+        assertEquals(24L, chosenSubject.get())
     }
 
     private fun waitForRenderedPage(page: Int) {

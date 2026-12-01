@@ -69,8 +69,8 @@ import app.lesson.ui.SectionTitle
         if (supportsLiveUpdates) {
             Text(w.t("Live lesson update", "Live Update урока", "Live Update pentru lecție"), style = MaterialTheme.typography.titleSmall)
             Text(
-                if (liveUpdatesAllowed) w.t("Android allows promoted lesson updates.", "Android разрешает Live Updates урока.", "Android permite Live Updates pentru lecție.")
-                else w.t("Allow Live Updates in Android so the lesson can appear in the notification drawer and as a home/status chip.", "Разрешите Live Updates в Android, чтобы урок отображался в шторке уведомлений и чипом на главном экране.", "Permite Live Updates în Android pentru ca lecția să apară în panoul notificărilor și ca indicator pe ecranul principal."),
+                if (liveUpdatesAllowed) w.t("Lesson updates are allowed on the lock screen and other Android surfaces.", "Live Updates урока разрешены на экране блокировки и других экранах Android.", "Live Updates pentru lecție sunt permise pe ecranul de blocare și în alte zone Android.")
+                else w.t("Allow Live Updates in Android so the active lesson can appear on the lock screen, in the notification drawer and as a status chip.", "Разрешите Live Updates в Android, чтобы текущий урок отображался на экране блокировки, в шторке уведомлений и статусным чипом.", "Permite Live Updates în Android pentru ca lecția activă să apară pe ecranul de blocare, în panoul notificărilor și ca indicator de stare."),
                 color=MaterialTheme.colorScheme.onSurfaceVariant
             )
             LessonTextButton(onClick = {

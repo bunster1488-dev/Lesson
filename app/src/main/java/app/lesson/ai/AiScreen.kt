@@ -55,6 +55,7 @@ import kotlinx.coroutines.withContext
     var gpu by rememberSaveable { mutableStateOf(false) }
     var useNotes by rememberSaveable { mutableStateOf(false) }
     var useTextbooks by rememberSaveable { mutableStateOf(initialPrompt.isNotBlank()) }
+    var visualBookPages by rememberSaveable { mutableStateOf(true) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var commonsImages by remember { mutableStateOf(emptyList<CommonsImage>()) }
     var imageSearchBusy by remember { mutableStateOf(false) }
@@ -171,7 +172,7 @@ import kotlinx.coroutines.withContext
                         }
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Checkbox(remoteConsent, { remoteConsent = it })
-                            Text(w.t("I agree to send this question, relevant chat history, lesson context and selected RAG excerpts to this provider.", "Разрешаю отправить этому провайдеру вопрос, релевантную историю чата, контекст урока и выбранные фрагменты RAG.", "Sunt de acord să trimit acestui furnizor întrebarea, istoricul relevant, contextul lecției și fragmentele RAG selectate."), style = MaterialTheme.typography.bodySmall)
+                            Text(w.t("I agree to send this question, relevant chat history, lesson context, selected RAG excerpts and up to two textbook page images for visual answers.", "Разрешаю отправить провайдеру вопрос, релевантную историю, контекст урока, фрагменты RAG и до двух изображений страниц учебника для визуальных ответов.", "Sunt de acord să trimit întrebarea, istoricul relevant, contextul lecției, fragmentele RAG și până la două imagini de pagini pentru răspunsuri vizuale."), style = MaterialTheme.typography.bodySmall)
                         }
                         Text(w.t("Only the selected question and enabled source excerpts are sent when you ask. Check the provider’s privacy policy and age requirements.", "При запросе отправляются только выбранный вопрос и включённые фрагменты источников. Проверьте политику конфиденциальности и возрастные условия провайдера.", "La întrebare sunt trimise doar întrebarea și fragmentele selectate. Verifică politica de confidențialitate și cerințele de vârstă."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -252,9 +253,18 @@ import kotlinx.coroutines.withContext
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(w.t("Use indexed textbooks", "Использовать учебники с индексом", "Folosește manualele indexate"))
-                    Text(w.t("Search only textbooks you imported and indexed. Excerpts and page citations stay on this device.", "Ищите только в импортированных и проиндексированных учебниках. Фрагменты и ссылки на страницы остаются на устройстве.", "Caută doar în manualele importate și indexate. Fragmentele și paginile citate rămân pe dispozitiv."), style = MaterialTheme.typography.bodySmall)
+                    Text(w.t("Search locally in textbooks you imported and indexed. Selected excerpts are sent to a remote provider only if you enable remote access and consent.", "Поиск идёт локально по импортированным учебникам. Выбранные фрагменты отправляются облачному провайдеру только при включённом API и вашем согласии.", "Căutarea este locală în manualele importate. Fragmentele selectate se trimit unui furnizor la distanță numai cu API activ și acordul tău."), style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = useTextbooks, onCheckedChange = { useTextbooks = it }, enabled = !state.busy)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(w.t("Read textbook pages visually", "Читать страницы учебника визуально", "Citește vizual paginile manualului"))
+                    Text(w.t("For a visual answer, send up to two relevant PDF pages to the selected remote model. Requires textbook search and your provider consent.", "Для визуального ответа выбранная облачная модель получит до двух найденных страниц PDF. Нужны поиск по учебнику и ваше согласие на передачу.", "Pentru un răspuns vizual, modelul la distanță primește până la două pagini PDF relevante. Necesită căutarea în manual și acordul tău."), style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = visualBookPages, onCheckedChange = { visualBookPages = it }, enabled = !state.busy && useTextbooks)
             }
         }
         item {
@@ -296,7 +306,7 @@ import kotlinx.coroutines.withContext
                             "Объясни это визуально. Для процесса добавь короткую цепочку этапов через стрелки (A -> B -> C). Для сравнения чисел добавь таблицу Markdown с числовым столбцом. Затем объясни схему простыми словами: ",
                             "Explică vizual. Pentru un proces, include o succesiune scurtă cu săgeți (A -> B -> C). Pentru valori numerice, include un tabel Markdown compact cu o coloană numerică. Apoi explică pe scurt: "
                         ) + prompt
-                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent)
+                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
                     }
                 ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
             }
@@ -318,7 +328,7 @@ import kotlinx.coroutines.withContext
         item {
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.retrying && state.retryAttempt == 0) w.t("This model cannot read images; continuing with textbook text.", "Эта модель не читает изображения; продолжаю по тексту учебника.", "Acest model nu poate citi imagini; continui folosind textul manualului.") else if (state.retrying) w.t("Connection issue · retry ${state.retryAttempt} in ${state.retryDelayMillis / 1000}s", "Проблема соединения · попытка ${state.retryAttempt} через ${state.retryDelayMillis / 1000} с", "Problemă de conexiune · încercarea ${state.retryAttempt} în ${state.retryDelayMillis / 1000}s") else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
             } else LessonButton(onClick = { vm.generate(prompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent) }, enabled = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && prompt.isNotBlank()) { Text(if (state.remoteEnabled) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
@@ -330,8 +340,10 @@ import kotlinx.coroutines.withContext
                 AiProblem.PROMPT -> w.t("The question exceeds this model's context. Shorten it and retry.", "Вопрос превышает контекст модели. Сократите его и повторите.", "Întrebarea depășește contextul modelului. Scurteaz-o și reîncearcă.")
                 AiProblem.MEMORY -> w.t("Not enough memory. Close other apps or import a smaller model.", "Недостаточно оперативной памяти. Закройте другие приложения или импортируйте меньшую модель.", "Memorie insuficientă. Închide alte aplicații sau importă un model mai mic.")
                 AiProblem.REMOTE_CONFIG -> w.t("Could not save provider settings. Check the HTTPS URL and API key.", "Не удалось сохранить настройки API. Проверьте HTTPS-адрес и ключ.", "Setările API nu au putut fi salvate. Verifică adresa HTTPS și cheia.")
+                AiProblem.REMOTE_CONSENT -> w.t("Enable the cloud-sharing consent above to continue this remote request.", "Чтобы продолжить облачный запрос, включите согласие выше.", "Activează acordul de trimitere în cloud de mai sus pentru a continua.")
                 AiProblem.INFERENCE -> w.t("The model could not run. Check the model format, disable GPU, or try a smaller model.", "Не удалось запустить модель. Проверьте формат, выключите GPU или попробуйте меньшую модель.", "Modelul nu a putut rula. Verifică formatul, dezactivează GPU sau încearcă un model mai mic.")
             }, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            state.errorDetail?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         } }
         if (state.sources.isNotEmpty()) item {
             Text(w.t("Study sources used", "Учебные источники", "Surse de studiu folosite"), style = MaterialTheme.typography.titleMedium)
@@ -352,6 +364,9 @@ import kotlinx.coroutines.withContext
         }
         if (state.stopped && !state.busy) item {
             Text(w.t("Stopped. Any response shown may be incomplete.", "Остановлено. Показанный ответ может быть неполным.", "Oprit. Răspunsul afișat poate fi incomplet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LessonButton(enabled = state.studySession?.pendingQuestion?.isNotBlank() == true || prompt.isNotBlank(), onClick = {
+                vm.resumePending(gpu, useNotes, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
+            }) { Text(w.t("Continue request", "Продолжить запрос", "Continuă cererea")) }
         }
         if (state.answer.isNotBlank()) item {
             Text(w.t("Model response", "Ответ модели", "Răspunsul modelului"), style = MaterialTheme.typography.titleMedium)

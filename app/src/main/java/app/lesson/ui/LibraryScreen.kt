@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,13 +69,13 @@ import java.io.File
             onDismissRequest = { choice = null },
             title = { Text(w.subject) },
             text = {
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    item { LessonTextButton(onClick = { choose(null) }) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("library-subject-picker")) {
+                    item { LessonTextButton(modifier = Modifier.fillMaxWidth(), onClick = { choose(null) }) {
                         Text(if (choice == "filter") w.t("All subjects", "Все предметы", "Toate disciplinele")
                             else w.t("Without subject", "Без предмета", "Fără disciplină"))
                     } }
                     items(subjects, key = { it.id }) { subject ->
-                        LessonTextButton(onClick = { choose(subject.id) }) { Text(subject.name) }
+                        LessonTextButton(modifier = Modifier.fillMaxWidth(), onClick = { choose(subject.id) }) { Text(subject.name) }
                     }
                 }
             },

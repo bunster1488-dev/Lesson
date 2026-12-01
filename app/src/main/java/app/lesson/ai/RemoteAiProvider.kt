@@ -2,6 +2,7 @@ package app.lesson.ai
 
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -11,7 +12,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** OpenAI Chat Completions compatible HTTPS adapter; endpoint/model/key are supplied by the user. */
 internal class RemoteAiProvider(
     private val config: RemoteAiConfig,
-    private val cancelled: AtomicBoolean
+    private val cancelled: AtomicBoolean,
+    private val pageImages: List<RemoteBookPageImage> = emptyList(),
+    private val onRetry: (Int, Long) -> Unit = { _, _ -> }
 ) : AiProvider {
     @Volatile private var connection: HttpURLConnection? = null
 
@@ -22,48 +25,95 @@ internal class RemoteAiProvider(
         val fullPrompt = NotesRetriever.prompt(prompt, selected)
         val base = config.endpoint.trimEnd('/')
         val endpoint = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
-        val payload = JSONObject()
+        val content = if (pageImages.isEmpty()) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
+            pageImages.take(MAX_BOOK_IMAGES).forEach { page ->
+                put(JSONObject().put("type", "text").put("text", "Imported textbook page ${page.pageNumber + 1}: ${page.title}"))
+                put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${Base64.encodeToString(page.jpegBytes, Base64.NO_WRAP)}")))
+            }
+        }
+        fun payload(messageContent: Any) = JSONObject()
             .put("model", config.model)
             .put("temperature", 0.4)
             .put("max_tokens", 1024)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", fullPrompt)))
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", messageContent)))
             .toString()
-        val request = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            connection = this
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 90_000
-            doOutput = true
-            setRequestProperty("Authorization", "Bearer ${config.apiKey}")
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            request.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        var requestPayload = payload(content)
+        var visionFallbackTried = false
+        var attempt = 0
+        while (true) {
             if (cancelled.get()) throw CancellationException()
-            val status = request.responseCode
-            val body = (if (status in 200..299) request.inputStream else request.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (status !in 200..299) {
-                val message = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
-                throw IOException("AI API ($status): ${message.ifBlank { "проверьте ключ, модель и квоту" }.take(180)}")
-            }
-            val choices = JSONObject(body).optJSONArray("choices") ?: throw IOException("AI API вернул пустой ответ.")
-            val content = choices.optJSONObject(0)?.optJSONObject("message")?.opt("content")
-            val answer = when (content) {
-                is String -> content
-                is JSONArray -> buildString {
-                    for (i in 0 until content.length()) append(content.optJSONObject(i)?.optString("text").orEmpty())
+            var request: HttpURLConnection? = null
+            try {
+                request = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    connection = this
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 90_000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer ${config.apiKey}")
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
                 }
-                else -> ""
-            }.trim()
-            if (answer.isBlank()) throw IOException("AI API вернул пустой текст.")
+                request.outputStream.use { it.write(requestPayload.toByteArray(Charsets.UTF_8)) }
+                if (cancelled.get()) throw CancellationException()
+                val status = request.responseCode
+                val body = (if (status in 200..299) request.inputStream else request.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    val message = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
+                    val failure = RemoteAiHttpException(status, "AI API ($status): ${message.ifBlank { "проверьте ключ, модель и квоту" }.take(180)}")
+                    if (!failure.retryable && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
+                        visionFallbackTried = true
+                        requestPayload = payload(fullPrompt)
+                        onRetry(0, 0)
+                        continue
+                    }
+                    if (!failure.retryable) throw failure
+                    attempt++
+                    val delay = RetryPolicy.delayMillis(attempt, request.getHeaderField("Retry-After"))
+                    onRetry(attempt, delay)
+                    cancellableDelay(delay)
+                    continue
+                }
+                val choices = JSONObject(body).optJSONArray("choices") ?: throw RemoteAiResponseException("AI API вернул пустой ответ.")
+                val responseContent = choices.optJSONObject(0)?.optJSONObject("message")?.opt("content")
+                val answer = when (responseContent) {
+                    is String -> responseContent
+                    is JSONArray -> buildString {
+                        for (i in 0 until responseContent.length()) append(responseContent.optJSONObject(i)?.optString("text").orEmpty())
+                    }
+                    else -> ""
+                }.trim()
+                if (answer.isBlank()) throw RemoteAiResponseException("AI API вернул пустой текст.")
+                if (cancelled.get()) throw CancellationException()
+                onPartial(answer)
+                return answer
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: RemoteAiHttpException) {
+                throw error
+            } catch (error: RemoteAiResponseException) {
+                throw error
+            } catch (error: IOException) {
+                if (cancelled.get()) throw CancellationException()
+                attempt++
+                val delay = RetryPolicy.delayMillis(attempt, null)
+                onRetry(attempt, delay)
+                cancellableDelay(delay)
+            } finally {
+                if (connection === request) connection = null
+                request?.disconnect()
+            }
+        }
+    }
+
+    private fun cancellableDelay(delayMillis: Long) {
+        var remaining = delayMillis
+        while (remaining > 0) {
             if (cancelled.get()) throw CancellationException()
-            onPartial(answer)
-            return answer
-        } finally {
-            connection = null
-            request.disconnect()
+            val slice = minOf(remaining, 250L)
+            try { Thread.sleep(slice) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw CancellationException() }
+            remaining -= slice
         }
     }
 
@@ -74,3 +124,20 @@ internal class RemoteAiProvider(
 
     override fun close() { connection?.disconnect() }
 }
+
+internal data class RemoteBookPageImage(val title: String, val pageNumber: Int, val jpegBytes: ByteArray)
+
+internal class RemoteAiHttpException(val status: Int, message: String) : IOException(message) {
+    val retryable = status == 408 || status == 409 || status == 425 || status == 429 || status in 500..599
+}
+
+internal class RemoteAiResponseException(message: String) : IOException(message)
+
+internal object RetryPolicy {
+    fun delayMillis(attempt: Int, retryAfter: String?): Long {
+        val headerMillis = retryAfter?.trim()?.toLongOrNull()?.times(1000L)
+        return (headerMillis ?: (1000L shl (attempt - 1).coerceIn(0, 6))).coerceIn(1000L, 60_000L)
+    }
+}
+
+private const val MAX_BOOK_IMAGES = 2

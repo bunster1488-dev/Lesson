@@ -20,3 +20,6 @@ artifacts/verification/*.log
 .ai-memory/
 LIVE_STATUS.md
 NEXT_SESSION.md
+
+# Built release artifacts stay outside source control
+/outputs/
