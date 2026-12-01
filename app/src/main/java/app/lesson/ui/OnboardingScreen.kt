@@ -1,5 +1,6 @@
 package app.lesson.ui
 
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -27,9 +28,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 
 private val guideAccent = Color(0xFF73D7C8)
 
@@ -41,6 +44,7 @@ internal fun LessonOnboardingScreen(
     onClose: () -> Unit
 ) {
     val words = LocalWords.current
+    val hostView = LocalView.current
     var page by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var schoolClass by rememberSaveable { mutableStateOf(initialClass) }
@@ -48,10 +52,15 @@ internal fun LessonOnboardingScreen(
     val progress by animateFloatAsState((page + 1f) / pageCount, tween(240), label = "guide-progress")
     fun finish() = onComplete(name.trim(), schoolClass.trim())
     BackHandler(enabled = page > 0) { page -= 1 }
+    SideEffect {
+        (hostView.parent as? DialogWindowProvider)?.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF111214)) {
-        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 18.dp)) {
-            Column(Modifier.fillMaxSize().padding(bottom = 64.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("LESSON", style = MaterialTheme.typography.labelLarge, color = Color(0xFFB9C0C3), fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(12.dp))
@@ -98,22 +107,20 @@ internal fun LessonOnboardingScreen(
                         color = Color(0xFFAAB0B2),
                         lineHeight = 24.sp
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (current > 0) OutlinedButton(onClick = { page -= 1 }, modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, Color(0xFF454A4D))) {
+                            Text(words.t("Back", "Назад", "Înapoi"), color = Color(0xFFD7D9D7))
+                        }
+                        Button(
+                            onClick = { if (page < pageCount - 1) page += 1 else { finish(); onClose() } },
+                            modifier = (if (current == 0) Modifier.fillMaxWidth() else Modifier.weight(1f)).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = guideAccent, contentColor = Color(0xFF10201E))
+                        ) {
+                            Text(if (current == pageCount - 1) words.t("Start using Lesson", "Начать работу", "Începe să folosești Lesson") else words.t("Continue", "Дальше", "Continuă"), fontWeight = FontWeight.Medium)
+                        }
+                    }
                     GuideIllustration(current, schoolClass, name, { name = it.take(60) }, { schoolClass = it.take(30) })
-                }
-            }
-            }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (page > 0) OutlinedButton(onClick = { page -= 1 }, modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, Color(0xFF454A4D))) {
-                    Text(words.t("Back", "Назад", "Înapoi"), color = Color(0xFFD7D9D7))
-                }
-                Button(
-                    onClick = { if (page < pageCount - 1) page += 1 else { finish(); onClose() } },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = guideAccent, contentColor = Color(0xFF10201E))
-                ) {
-                    Text(if (page == pageCount - 1) words.t("Start using Lesson", "Начать работу", "Începe să folosești Lesson") else words.t("Continue", "Дальше", "Continuă"), fontWeight = FontWeight.Medium)
                 }
             }
         }
