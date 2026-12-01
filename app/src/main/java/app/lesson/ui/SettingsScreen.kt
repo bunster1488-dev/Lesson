@@ -120,9 +120,9 @@ import java.time.LocalDate
         }
         Text(
             w.t(
-                "Connect in 3 steps: 1) In Notify for Xiaomi, install Lesson on your band. 2) Open Lesson on both devices and approve the one-time phone prompt. 3) Lesson syncs automatically on launch, resume, and timetable changes. No Settings visit is needed during class; the watch keeps its last timetable offline.",
-                "Подключение в 3 шага: 1) В Notify for Xiaomi установите Lesson на браслет. 2) Откройте Lesson на телефоне и часах и разрешите разовый запрос на телефоне. 3) Дальше расписание синхронизируется само при запуске, возвращении в приложение и изменении расписания. Во время урока открывать настройки не нужно; часы сохраняют последнее расписание офлайн.",
-                "Conectare în 3 pași: 1) În Notify for Xiaomi, instalează Lesson pe brățară. 2) Deschide Lesson pe telefon și ceas și acceptă solicitarea unică pe telefon. 3) Apoi sincronizarea se face automat la pornire, revenire în aplicație și modificarea orarului. Nu trebuie să intri în Setări în timpul orei; ceasul păstrează ultimul orar offline."
+                "Connect in 3 steps: 1) Keep Notify for Xiaomi connected and install Lesson on your band there. 2) Open Lesson on your phone and band, and approve the one-time phone prompt. 3) Lesson syncs automatically on launch, resume, and timetable changes. For Band 9 Pro, do not let Mi Fitness connect to the band at the same time; it can take Notify’s Bluetooth link.",
+                "Подключение в 3 шага: 1) Оставьте браслет подключённым в Notify for Xiaomi и установите Lesson на браслет через Notify. 2) Откройте Lesson на телефоне и часах, разрешите разовый запрос на телефоне. 3) Дальше расписание синхронизируется автоматически. Для Band 9 Pro не подключайте браслет одновременно через Mi Fitness: оно может перехватывать Bluetooth-связь Notify.",
+                "Conectare în 3 pași: 1) Lasă brățara conectată în Notify for Xiaomi și instalează Lesson pe ea din Notify. 2) Deschide Lesson pe telefon și ceas și acceptă solicitarea unică pe telefon. 3) Apoi sincronizarea se face automat. Pentru Band 9 Pro, nu lăsa Mi Fitness să se conecteze în același timp; poate prelua conexiunea Bluetooth a Notify."
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall

@@ -206,3 +206,9 @@
 
 - **No Settings dependency:** automatic sync now starts when timetable data loads and whenever Lesson returns to the foreground. It retries discovery with capped backoff for about two minutes, then stops; the first permission request is automatic and a dismissed request can be offered again on a later foreground entry.
 - **Verification:** Android unit tests pass 98/98, Android test-source compilation passes, and the 8.30 debug APK assembles. Runtime connection still depends on Notify for Xiaomi having the matching RPK installed and the first phone permission being granted; no physical band is attached to this workspace.
+
+## 8.31 fixed-width clock and Notify pairing note
+
+- **Clock layout:** hours, minutes, and seconds render in fixed-width cells inside a non-wrapping row, preventing digit-width changes from shifting or wrapping the time.
+- **Pairing guidance:** Settings and the watch README now explain that Notify should own the Band 9 Pro Bluetooth connection; concurrent Mi Fitness connections can take it over. No code can bypass a Bluetooth connection held by another companion app.
+- **Verification:** Vela tests pass 4/4 and RPK build passes; Android tests pass 98/98, instrumentation sources compile, and APK assembly passes. No physical band is available for final visual/pairing acceptance.
