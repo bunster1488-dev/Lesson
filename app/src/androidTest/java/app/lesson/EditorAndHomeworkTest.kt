@@ -297,6 +297,33 @@ class EditorAndHomeworkTest {
         compose.onNodeWithTag("prepare-exam-11").assertDoesNotExist()
     }
 
+    @Test fun examHelperCanContinueFromPlannerDuringBreakAfterExamLesson() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val completedLesson = LessonEntity(1, 1, 6, 9 * 60, 45)
+        val nextLesson = LessonEntity(2, 1, 6, 10 * 60 + 30, 45)
+        val exam = HomeworkEntity(12, 1, "Fractions and ratios", date, kind = "EXAM")
+        val resumed = AtomicReference<HomeworkEntity?>(null)
+        val resumedLesson = AtomicReference<LessonEntity?>(null)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 10, 0))
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(
+                        subjects = listOf(subject), lessons = listOf(completedLesson, nextLesson),
+                        homework = listOf(exam), selectedDate = date, onDate = {}, todayMode = false,
+                        onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock,
+                        onContinueExamBreak = { task, lesson -> resumed.set(task); resumedLesson.set(lesson) }
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Exam break").assertIsDisplayed()
+        compose.onNodeWithText("Continue exam helper").performClick()
+        assertEquals(exam.id, resumed.get()?.id)
+        assertEquals(completedLesson.id, resumedLesson.get()?.id)
+    }
+
     @Test fun homeSectionsCanBeHiddenWithoutAffectingPlannerView() {
         val subject = SubjectEntity(1, "Physics")
         val lesson = LessonEntity(1, 1, 6, 9 * 60, 45)

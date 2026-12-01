@@ -55,9 +55,17 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 
 - The gesture modifier is attached to the full active-lesson surface, listens at the initial pointer pass without consuming normal child input, and accepts three separate downward swipes. The Compose test `examQuickAccessAppearsOnlyAfterThreeDownSwipes` uses three different screen regions; the wide-screen test covers a larger viewport.
 - The quick-access page contains the visible primary action `Сейчас контрольная`; the AI assistant is opened only after that action. The ordinary AI destination remains separate.
-- `TripleDownSwipeCounterTest` passed 3/3 locally. A targeted UI rerun on this host ended before test discovery (`0 tests`, instrumentation process crashed on both attached AVDs), so this turn does not claim a fresh device-level pass. Prior API 36 UI results remain recorded in `FEATURE_MATRIX.md`.
+- `TripleDownSwipeCounterTest` passed 3/3 locally. The earlier instrumentation attempt crashed before discovery; a fresh single-AVD API 35 rerun on 1 Dec passed `examQuickAccessAppearsOnlyAfterThreeDownSwipes`, `tripleDownSwipeOpensQuickAccessOnWideScreen`, and `dockHasSeparateLeftMenuAndDraggingCommitsExactlyOneDestination` (3/3).
 
 ## Dock press/release detail · 8.20
 
 - Marked dock capsule retains a 6 dp inset and a continuous edge. Added a short accent-colored rim pulse on tab release to match tactile feedback used by other Lesson controls; no backdrop blur, glass, or persistent glow. Reduced-motion setting suppresses the pulse.
-- `:app:compileDebugKotlin` and all 85 JVM tests pass. Device screenshot/interaction verification remains open because no AVD/device is currently attached.
+- `:app:compileDebugKotlin`, all 85 JVM tests, and 3 targeted API 35 UI tests pass. Fresh 1080×2400 Today and Progress screenshots are in `docs/screenshots/`; the selected Progress capsule keeps an even inset and continuous border. Physical Redmi/OEM and API 36 checks remain open.
+
+
+## Planner break helper · 8.21
+
+- Fixed an unreachable continuation card: lesson context and completed-exam lookup now resolve for the selected date when it is today, including Planner mode. The break card still requires an upcoming next lesson and a same-subject EXAM due today.
+- Added `examHelperCanContinueFromPlannerDuringBreakAfterExamLesson`; it asserts the card is visible and the callback receives the exact exam task and completed lesson.
+- On API 35, all 4 focused UI tests pass: triple-swipe quick access, wide-screen gesture, break continuation, and dock drag/selection. All 85 JVM tests pass.
+- Fresh 1080×2400 8.21 captures for Today and Progress are in `docs/screenshots/`. The selected Progress capsule's outer edge and inset are visually even; no geometry correction was needed.

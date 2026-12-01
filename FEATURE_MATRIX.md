@@ -140,9 +140,16 @@
 - **Not yet verified:** populated timetable/grades/RAG states, API 36 visual pass, Redmi/OEM hardware, live remote AI inference and populated OCR outcomes. Planner, menu and Settings were checked at 200% font scale; scrolling keeps actions and controls reachable.
 - **Regression check:** `ProgressEmptyStateTest` 1/1 passed; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded on JDK 17.
 
-- **Contextual exam gesture:** attached to the full active-lesson screen; three down-swipes from separate screen regions open quick access, where `Сейчас контрольная` is visible. The ordinary AI chat remains an independent route. `TripleDownSwipeCounterTest` passed 3/3; the current API 35 instrumentation attempt crashed before test discovery, so fresh device verification remains open.
+- **Contextual exam gesture:** attached to the full active-lesson screen; three down-swipes from separate screen regions open quick access, where `Сейчас контрольная` is visible. The ordinary AI chat remains an independent route. `TripleDownSwipeCounterTest` passed 3/3; a fresh API 35 rerun on 1 Dec passed 2 focused cases; the wide-screen case is recorded separately (3 UI tests total, 0 failures).
 
 ## Dock interaction update · 8.20
 
 - **Implemented:** short wallpaper-accent rim pulse on tab release, fades in 260 ms; disabled by Reduce motion. Existing 6 dp inset and continuous capsule outline retained.
-- **Verified:** Kotlin compile and all 85 JVM tests pass. No attached AVD/device, so visual/device interaction verification is pending; no claim of fresh UI acceptance.
+- **Verified:** Kotlin compile and all 85 JVM tests pass. API 35 UI tests passed 3/3 (triple swipe, wide screen, dock drag); fresh empty-state screenshots captured. Physical OEM/API 36 visual acceptance remains open.
+
+
+## Planner exam-break continuation · 8.21
+
+- **Implemented:** previous completed lesson and its due-today EXAM task are resolved in Planner when viewing today's date; the visible break helper resumes the same exam context before the next lesson.
+- **Verified:** API 35 Compose UI regression confirms visibility and callback identity; 4 focused UI tests and 85 JVM tests pass.
+- **Still open:** real persisted exam data on physical Redmi/OEM and active-lesson runtime screenshot.

@@ -134,13 +134,13 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             .sortedWith(compareBy<HomeworkEntity> { it.dueEpochDay }.thenByDescending { it.importance })
     }
     val minuteOfDay = now.hour * 60 + now.minute
-    val lessonState = if (todayMode) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
+    val lessonState = if (date == today) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
     val tomorrow = today.plusDays(1)
     val tomorrowLessons = remember(lessons, subjects, tomorrow, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides) {
         val base = LessonTimetable.lessonsOn(lessons, tomorrow, tomorrow.toEpochDay() in closedLessonDays, temporaryBellOverrides[tomorrow.toEpochDay()])
         ScheduleChangeResolver.effective(base, subjects, tomorrow, schoolClass, scheduleChanges).lessons
     }
-    val completedExamLesson = if (todayMode && lessonState is LessonContextState.Upcoming)
+    val completedExamLesson = if (date == today && lessonState is LessonContextState.Upcoming)
         dayLessons.filter { it.startMinute + it.durationMinutes <= minuteOfDay }
             .maxByOrNull { it.startMinute }?.takeIf { lesson ->
                 homework.any { it.subjectId == lesson.subjectId && it.kind == "EXAM" && it.dueEpochDay == today.toEpochDay() }
@@ -312,7 +312,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             val breakTask = examBreakTask
             val breakLesson = completedExamLesson
-            if (!todayMode && breakTask != null && breakLesson != null && lessonState is LessonContextState.Upcoming) {
+            if (!todayMode && breakTask != null && lessonState is LessonContextState.Upcoming) {
                 ExamBreakCard(
                     subjectName = subjectMap[breakLesson.subjectId]?.name.orEmpty(),
                     nextStart = time(lessonState.lesson.startMinute),
