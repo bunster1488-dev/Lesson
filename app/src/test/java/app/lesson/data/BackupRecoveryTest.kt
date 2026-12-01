@@ -128,11 +128,15 @@ class BackupRecoveryTest {
         val legacy = repository.exportJson()
         val cards = database.lessCardsDao()
         val deck = app.lesson.lesscards.LessCardsDeckEntity(7, "Romanian")
-        val card = app.lesson.lesscards.LessCardsCardEntity(9, 7, "bune", "good", 20_002, 4, 2)
+        val card = app.lesson.lesscards.LessCardsCardEntity(
+            id = 9, deckId = 7, front = "bune", back = "good", dueEpochDay = 20_002,
+            intervalDays = 4, reviewCount = 2, stability = 4.5, difficulty = 5.2,
+            lastReviewEpochDay = 19_998, lapseCount = 1
+        )
         cards.upsertDeck(deck)
         cards.upsertCard(card)
         val backup = repository.exportJson()
-        assertEquals(4, JSONObject(backup).getInt("version"))
+        assertEquals(8, JSONObject(backup).getInt("version"))
         repository.importJson(legacy)
         assertTrue(cards.allDecks().isEmpty())
         repository.restorePrevious()

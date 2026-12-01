@@ -1,5 +1,9 @@
 # LIVE STATUS · Lesson · 1 Dec 2026
 
+- Local Candidate 8.25 (versionCode 26): LessCards uses FSRS-6 with published defaults and 90% desired retention; Room v11 stores stability, difficulty, last-review day and lapse count. Backup v8 round-trips FSRS fields and old backups remain supported.
+- Verification: 95/95 JVM tests pass; debug APKs and Android-test APK compile. Added a v10→11 migration test, but no emulator/device is attached to run it.
+- Local APKs: `outputs/Lesson-8.25-arm64-debug.apk` SHA-256 `dadbdda4edd622048381052d7f0744a844e1bc3a94cf75582108cce69a880ed5`; `outputs/Lesson-8.25-x86_64-debug.apk` SHA-256 `10d58d93258433325e46f9751b6422157c7a303cf8a4f4a62034090abcf334f6`. Not published while the broader requested app work and Android device acceptance remain open.
+
 - Candidate 8.24 Preview, versionCode 25: debug APKs published at GitHub prerelease v8.24; code is committed through `cddc8dc`.
 - Verification: 93/93 JVM tests; main and Android-test sources compile and APKs assemble. API 36 UI run lost its emulator after 40/50 tests; fresh device rerun remains.
 - Implemented: sick-day pause/recovery, whole-screen triple swipe, animated lesson digits, visual widget editor, attachments in AI chat, and a launcher widget with live countdown.

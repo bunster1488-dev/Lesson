@@ -155,6 +155,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, onBack: () -
             }
             queue != null -> LessCardsReview(
                 card = current,
+                reviewDay = reviewDay,
                 revealed = revealed,
                 remaining = pending.size,
                 total = initialCount,
@@ -165,11 +166,14 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, onBack: () -
                 onFinish = ::goBack,
                 onRate = { rating ->
                     current?.let { card ->
-                        val interval = LessCardsSchedule.interval(card.intervalDays, rating)
-                        val nextDay = LessCardsSchedule.nextDay(reviewDay, interval)
+                        val state = LessCardsSchedule.review(card, reviewDay, rating)
+                        val nextDay = state.nextDay(reviewDay, rating)
                         val rest = pending.drop(1).map { it.id }
                         write {
-                            check(dao.recordReview(card.id, reviewDay, nextDay, interval, card.reviewCount) == 1)
+                            check(dao.recordReview(
+                                card.id, reviewDay, nextDay, state.interval, state.stability,
+                                state.difficulty, state.lapseCount, card.reviewCount
+                            ) == 1)
                             queue = (if (rating == LessCardsRating.AGAIN) rest + card.id else rest).toLongArray()
                             attempts++
                             revealed = false
@@ -417,6 +421,7 @@ private fun LessCardsEditor(
 @Composable
 private fun LessCardsReview(
     card: LessCardsCardEntity?,
+    reviewDay: Long,
     revealed: Boolean,
     remaining: Int,
     total: Int,
@@ -483,7 +488,8 @@ private fun LessCardsReview(
                             LessCardsRating.entries.chunked(2).forEach { pair ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     pair.forEach { rating ->
-                                        val interval = LessCardsSchedule.interval(card.intervalDays, rating)
+                                        val interval = if (rating == LessCardsRating.AGAIN) 0
+                                            else LessCardsSchedule.review(card, reviewDay, rating).interval
                                         LessonButton(
                                             onClick = { onRate(rating) }, enabled = !saving,
                                             modifier = Modifier.weight(1f).heightIn(min = 64.dp)

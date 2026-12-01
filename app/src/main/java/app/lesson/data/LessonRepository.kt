@@ -74,6 +74,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
         val cards = cardsDao.allCards()
         val books = dao.allBooks()
         val version = when {
+            cards.any { it.reviewCount > 0 } -> 8
             scheduleChanges.isNotEmpty() -> 7
             temporaryOverrides.isNotEmpty() -> 6
             books.any { it.subjectId != null } -> 5
@@ -122,6 +123,8 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
                     .put("front", card.front).put("back", card.back)
                     .put("due", card.dueEpochDay).put("interval", card.intervalDays)
                     .put("reviews", card.reviewCount)
+                    .put("stability", card.stability).put("difficulty", card.difficulty)
+                    .put("lastReviewDay", card.lastReviewEpochDay).put("lapses", card.lapseCount)
             })
         }
         val encoded = snapshot.toString()
@@ -192,7 +195,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
         const val MAX_INDEXED_PAGES = 1_000
         const val MAX_BOOK_INDEX_CHARACTERS = 1_200_000
         private const val MAX_INDEX_QUERY_CHARACTERS = 256
-        private const val BACKUP_VERSION = 7
+        private const val BACKUP_VERSION = 8
 
         private fun normalizeSearchText(value: String): String =
             Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFC)
@@ -294,7 +297,11 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
                     id = row.exactLong("id"), deckId = row.exactLong("deckId"),
                     front = row.string("front"), back = row.string("back"),
                     dueEpochDay = row.exactLong("due"), intervalDays = row.exactInt("interval"),
-                    reviewCount = row.exactLong("reviews")
+                    reviewCount = row.exactLong("reviews"),
+                    stability = if (version >= 8) row.decimal("stability") else 0.0,
+                    difficulty = if (version >= 8) row.decimal("difficulty") else 0.0,
+                    lastReviewEpochDay = if (version >= 8) row.exactLong("lastReviewDay") else 0L,
+                    lapseCount = if (version >= 8) row.exactLong("lapses") else 0L
                 )
             } else emptyList()
             unique(decks.map { it.id })
