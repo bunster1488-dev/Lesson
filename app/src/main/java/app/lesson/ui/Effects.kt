@@ -67,14 +67,15 @@ fun Modifier.lessonElastic(
         if (down || reducedMotion) snap() else spring(dampingRatio = .90f, stiffness = 480f),
         label = "button-press",
     )
-    // At this damping and stiffness, a moving target leads the springs by
-    // roughly 35 ms. Retargeting preserves both position and velocity.
+    // Keep a small, perceptible spring lag while the finger moves. The old
+    // 1800 stiffness made the outline follow almost instantly, hiding the
+    // elastic feel. Retargeting keeps the current value and velocity.
     val deformation = animateValueAsState(
         targetValue = if (enabled && !reducedMotion) pull else Offset.Zero,
         typeConverter = Offset.VectorConverter,
         animationSpec = when {
             reducedMotion || !enabled -> snap()
-            dragging -> spring(dampingRatio = .77f, stiffness = 1800f, visibilityThreshold = Offset(.002f, .002f))
+            dragging -> spring(dampingRatio = .80f, stiffness = 650f, visibilityThreshold = Offset(.002f, .002f))
             else -> spring(dampingRatio = .80f, stiffness = 520f, visibilityThreshold = Offset(.002f, .002f))
         },
         label = "button-elastic-form",
@@ -127,8 +128,11 @@ fun Modifier.lessonElastic(
     }.graphicsLayer {
         val pressure = if (down && enabled && !reducedMotion) .975f else press.value
         val squeeze = deformation.value
-        val x = buttonAxisScale(pressure, squeeze.x, squeeze.y, size.width, 2.dp.toPx())
-        val y = buttonAxisScale(pressure, squeeze.y, squeeze.x, size.height, 2.dp.toPx())
+        // Stretch the face around its center: each edge yields by at most 10 dp,
+        // while the perpendicular axis gently compresses. Layout bounds and
+        // hit target do not move or resize.
+        val x = buttonAxisScale(pressure, squeeze.x, squeeze.y, size.width, 10.dp.toPx())
+        val y = buttonAxisScale(pressure, squeeze.y, squeeze.x, size.height, 10.dp.toPx())
         scaleX = x
         scaleY = y
         transformOrigin = TransformOrigin.Center
@@ -143,9 +147,9 @@ internal fun rubberButtonPull(delta: Float, distance: Float): Float {
 
 internal fun buttonAxisScale(press: Float, along: Float, across: Float, extent: Float, maxEdgeStretch: Float): Float {
     if (extent <= 0f) return 1f
-    val extension = minOf(.065f, 2f * maxEdgeStretch / extent)
-    return (press + extension * abs(along).coerceAtMost(1f) - .085f * abs(across).coerceAtMost(1f))
-        .coerceIn(.88f, 1f + extension)
+    val extension = minOf(.25f, 2f * maxEdgeStretch / extent)
+    return (press + extension * abs(along).coerceAtMost(1f) - .15f * abs(across).coerceAtMost(1f))
+        .coerceIn(.85f, minOf(1.25f, 1f + extension))
 }
 
 /**

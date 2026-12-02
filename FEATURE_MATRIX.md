@@ -296,3 +296,8 @@
 
 - Drag now drives a spring deformation about the button center. The visual center and hit target stay fixed, and the pull gets harder at the edge. A faster spring follows the finger and a softer spring settles on release. The root drag overlay is removed.
 - Passed 104 JVM tests. On Android 16, the held Add button increased its silhouette width from 126 to 130 px and reduced its height from 126 to 112 px at the same visual center. Cancellation, 20 rapid drags, and vertical scrolling from a row button passed.
+
+## 8.45 button elasticity refinement
+
+- Reworked the stationary button deformation after comparing the attached product recording. The spring now follows horizontal finger motion with a visible but controlled lag, and the centered outline stretches up to 10 dp per edge and a more visible perpendicular squeeze, within the requested 1.25×/0.85× caps. The layout position and touch bounds remain unchanged; vertical gestures still scroll normally.
+- Verified: all 104 unit tests pass; the final 8.45 x86_64 APK installs and launches on the Android 16 emulator. Device-specific tactile response still needs confirmation on physical hardware.
