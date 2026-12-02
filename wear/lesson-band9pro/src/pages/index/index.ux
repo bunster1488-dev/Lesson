@@ -36,10 +36,8 @@
       </div>
       <div class="lesson-row" for="{{ rows }}">
         <text class="number" style="color: {{ accent }}">{{ $item.number }}</text>
-        <div class="lesson-info">
-          <text class="time">{{ $item.time }}</text>
-          <text class="subject">{{ $item.subject }}</text>
-        </div>
+        <text class="time">{{ $item.time }}</text>
+        <text class="subject">{{ $item.subject }}</text>
       </div>
       <div class="view-button timetable-back" onclick="toggleTimetable">
         <text class="view-label" style="color: {{ accent }}">‹ Сейчас</text>
@@ -247,9 +245,8 @@ export default {
 .step { width: 27px; height: 25px; align-items: center; justify-content: center; border-radius: 9px; background-color: #26262a; }
 .arrow { color: #f5f5f7; font-size: 18px; }
 .selected-day { color: #f5f5f7; font-size: 12px; font-weight: 600; }
-.lesson-row { height: 22px; flex-shrink: 0; flex-direction: row; align-items: center; }
+.lesson-row { height: 20px; flex-shrink: 0; flex-direction: row; align-items: center; }
 .number { width: 12px; color: #d3ff65; font-size: 11px; font-weight: 700; }
-.lesson-info { flex: 1; flex-direction: column; justify-content: center; }
-.time { color: #b6b6bd; font-size: 9px; }
-.subject { color: #f5f5f7; font-size: 10px; }
+.time { width: 65px; flex-shrink: 0; color: #dedee2; font-size: 10px; }
+.subject { flex: 1; color: #f5f5f7; font-size: 9px; line-height: 10px; }
 </style>

@@ -26,6 +26,16 @@ test('starts offline and displays seven bundled lessons without flatMap or padSt
   assert.equal(page.rows[0].time, '08:30–09:15')
 })
 
+test('all five weekdays expose the full time range in the seventh row', () => {
+  const page = loadPage()
+  for (let day = 1; day <= 5; day += 1) {
+    page.setDay(day)
+    assert.equal(page.rows.length, 7)
+    assert.equal(page.rows[6].number, 7)
+    assert.equal(page.rows[6].time, '14:15–15:00')
+  }
+})
+
 test('weekday controls wrap Monday to Friday and back', () => {
   const page = loadPage()
   page.setDay(1)

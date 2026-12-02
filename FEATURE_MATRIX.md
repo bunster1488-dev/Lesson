@@ -283,3 +283,8 @@
 
 - Larger countdown and six accent colors saved on the band. Short vibration groups follow the offline timetable while Vela executes Lesson.
 - Passed 13 tests and checked the packaged page with stubbed native interfaces. Firmware behavior with the display off requires a physical-band check.
+
+## Wear 0.3.3 timetable row layout
+
+- All seven timetable rows use a dedicated time column beside the subject. A regression check verifies that lesson seven includes the full 14:15–15:00 range on every weekday.
+- Passed 14 tests and the RPK archive check. Physical-band rendering is pending.
