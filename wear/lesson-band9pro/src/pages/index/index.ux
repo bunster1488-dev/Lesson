@@ -9,18 +9,23 @@
         <text class="caption">{{ statusLabel }}</text>
         <text class="current-subject">{{ currentSubject }}</text>
         <div class="timer-row" if="{{ hasCountdown }}">
-          <text class="countdown">{{ countdown }}</text>
+          <text class="countdown" style="color: {{ accent }}">{{ countdown }}</text>
           <text class="caption">{{ countdownLabel }}</text>
         </div>
-        <progress if="{{ showProgress }}" class="progress" percent="{{ progress }}"></progress>
+        <progress if="{{ showProgress }}" class="progress" style="color: {{ accent }}" percent="{{ progress }}"></progress>
       </div>
       <div class="next-card">
         <text class="caption">{{ nextLabel }}</text>
         <text class="next-subject">{{ nextSubject }}</text>
       </div>
       <text class="remaining">Уроков осталось сегодня: {{ lessonsRemaining }}</text>
-      <div class="view-button" onclick="toggleTimetable">
-        <text class="view-label">Расписание ›</text>
+      <div class="actions">
+        <div class="view-button schedule-button" onclick="toggleTimetable">
+          <text class="view-label" style="color: {{ accent }}">Расписание ›</text>
+        </div>
+        <div class="view-button color-button" onclick="changeColor">
+          <text class="view-label" style="color: {{ accent }}">Цвет ↻</text>
+        </div>
       </div>
     </div>
     <div class="timetable" if="{{ showTimetable }}">
@@ -30,23 +35,27 @@
         <div class="step" onclick="nextDay"><text class="arrow">›</text></div>
       </div>
       <div class="lesson-row" for="{{ rows }}">
-        <text class="number">{{ $item.number }}</text>
+        <text class="number" style="color: {{ accent }}">{{ $item.number }}</text>
         <div class="lesson-info">
           <text class="time">{{ $item.time }}</text>
           <text class="subject">{{ $item.subject }}</text>
         </div>
       </div>
       <div class="view-button timetable-back" onclick="toggleTimetable">
-        <text class="view-label">‹ Сейчас</text>
+        <text class="view-label" style="color: {{ accent }}">‹ Сейчас</text>
       </div>
     </div>
   </div>
 </template>
 
 <script>
-import { DEFAULT_WEEKLY_SCHEDULE, getScheduleState } from '../../common/schedule'
+import { DEFAULT_WEEKLY_SCHEDULE, getScheduleState, getVibrationPatterns } from '../../common/schedule'
 
 let clockTimer = null
+let vibrationTimers = []
+let lastReminder = ''
+const colors = ['#d3ff65', '#79d9ff', '#ffb66e', '#f8a6dd', '#d0b4ff', '#f5f5f7']
+const colorKey = 'lesson.accent.v1'
 
 const days = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница']
 
@@ -75,7 +84,11 @@ export default {
     progress: 0,
     nextLabel: '',
     nextSubject: '',
-    lessonsRemaining: 0
+    lessonsRemaining: 0,
+    accent: colors[0],
+    colorLoaded: false,
+    colorChanged: false,
+    visible: false
   },
   onInit() {
     const now = new Date()
@@ -84,23 +97,66 @@ export default {
     this.refresh(now)
   },
   onShow() {
-    this.stopClock()
+    this.visible = true
+    if (!this.colorLoaded) this.loadColor()
+    if (clockTimer !== null) clearTimeout(clockTimer)
     this.updateClock()
   },
   onHide() {
-    this.stopClock()
+    this.visible = false
   },
   onDestroy() {
-    this.stopClock()
-  },
-  stopClock() {
     if (clockTimer !== null) clearTimeout(clockTimer)
     clockTimer = null
+    vibrationTimers.forEach(handle => clearTimeout(handle))
+    vibrationTimers = []
   },
   updateClock() {
     const now = new Date()
-    this.refresh(now)
+    if (this.visible) this.refresh(now)
+    this.remind(now)
     clockTimer = setTimeout(() => this.updateClock(), 1000 - now.getMilliseconds())
+  },
+  remind(now) {
+    const patterns = getVibrationPatterns(now)
+    if (!patterns.length) return
+    const key = now.toDateString() + ' ' + now.getHours() + ':' + now.getMinutes()
+    if (key === lastReminder) return
+    lastReminder = key
+    try {
+      const vibrator = require('@system.vibrator')
+      vibrationTimers = []
+      let delay = 0
+      patterns.forEach(count => {
+        for (let pulse = 0; pulse < count; pulse += 1) {
+          if (delay === 0) vibrator.vibrate({ mode: 'short' })
+          else vibrationTimers.push(setTimeout(() => {
+            try { vibrator.vibrate({ mode: 'short' }) } catch (_) {}
+          }, delay))
+          delay += 450
+        }
+        delay += 700
+      })
+    } catch (_) {}
+  },
+  loadColor() {
+    this.colorLoaded = true
+    try {
+      const storage = require('@system.storage')
+      storage.get({
+        key: colorKey,
+        success: value => {
+          if (!this.colorChanged && colors.indexOf(value) >= 0) this.accent = value
+        }
+      })
+    } catch (_) {}
+  },
+  changeColor() {
+    this.colorChanged = true
+    this.accent = colors[(colors.indexOf(this.accent) + 1) % colors.length]
+    try {
+      require('@system.storage').set({ key: colorKey, value: this.accent })
+    } catch (_) {}
   },
   refresh(now) {
     this.clock = formatTime(now.getHours() * 60 + now.getMinutes())
@@ -171,15 +227,18 @@ export default {
 .header { height: 16px; flex-direction: row; justify-content: space-between; align-items: center; }
 .clock { color: #dedee2; font-size: 10px; }
 .dashboard, .timetable { flex-direction: column; }
-.status-card { height: 89px; margin-top: 4px; padding: 7px 8px; flex-direction: column; background-color: #212324; border-radius: 11px; }
+.status-card { height: 100px; margin-top: 4px; padding: 7px 8px; flex-direction: column; background-color: #212324; border-radius: 11px; }
 .caption { color: #b6b6bd; font-size: 9px; }
 .current-subject { color: #f5f5f7; font-size: 15px; font-weight: 600; margin-top: 2px; }
-.timer-row { height: 23px; flex-direction: row; align-items: center; }
-.countdown { color: #d3ff65; font-size: 19px; font-weight: 700; margin-right: 6px; }
+.timer-row { height: 35px; flex-direction: row; align-items: center; }
+.countdown { color: #d3ff65; font-size: 27px; font-weight: 700; margin-right: 6px; }
 .progress { width: 100%; stroke-width: 3px; color: #d3ff65; layer-color: #404344; margin-top: 3px; }
 .next-card { height: 47px; margin-top: 5px; padding: 5px 8px; flex-direction: column; background-color: #212324; border-radius: 9px; }
 .next-subject { color: #f5f5f7; font-size: 12px; margin-top: 2px; }
 .remaining { height: 18px; color: #dedee2; font-size: 10px; margin-top: 5px; }
+.actions { flex-direction: row; }
+.schedule-button { flex: 1; }
+.color-button { width: 51px; margin-left: 5px; }
 .view-button { height: 25px; margin-top: 3px; justify-content: center; align-items: center; background-color: #26262a; border-radius: 8px; }
 .view-label { color: #d3ff65; font-size: 10px; font-weight: 600; }
 .timetable-back { height: 22px; margin-top: 0px; }

@@ -4,12 +4,12 @@ const { readFileSync } = require('node:fs')
 const vm = require('node:vm')
 const scheduleSource = readFileSync(require.resolve('../src/common/schedule'), 'utf8')
 
-function loadPage(timers = {}) {
+function loadPage(globals = {}) {
   const source = readFileSync(new URL('../src/pages/index/index.ux', 'file://' + __filename), 'utf8')
   const script = source.split('<script>')[1].split('</script>')[0]
     .replace(/^import .*$/gm, '')
     .replace('export default', 'globalThis.page =')
-  const context = vm.createContext({ module: { exports: {} }, ...timers })
+  const context = vm.createContext({ module: { exports: {} }, ...globals })
   vm.runInContext('Array.prototype.flatMap = undefined; String.prototype.padStart = undefined', context)
   vm.runInContext(scheduleSource, context)
   Object.assign(context, context.module.exports)
@@ -40,8 +40,8 @@ test('weekday controls wrap Monday to Friday and back', () => {
 test('watch page and manifest contain no phone sync APIs or secondary route', () => {
   const page = readFileSync(new URL('../src/pages/index/index.ux', 'file://' + __filename), 'utf8')
   const manifest = readFileSync(new URL('../src/manifest.json', 'file://' + __filename), 'utf8')
-  assert.doesNotMatch(page, /interconnect|storage|diagnos|sync/i)
-  assert.doesNotMatch(manifest, /system\.interconnect|system\.storage|pages\/timetable/)
+  assert.doesNotMatch(page, /interconnect|diagnos|sync/i)
+  assert.doesNotMatch(manifest, /system\.interconnect|pages\/timetable/)
 })
 
 test('dashboard uses local time and updates at class, break and weekend boundaries', () => {
@@ -73,7 +73,7 @@ test('dashboard uses local time and updates at class, break and weekend boundari
   assert.equal(page.hasCountdown, false)
 })
 
-test('dashboard keeps one visible timer and switches to the existing timetable', () => {
+test('dashboard keeps one timer and switches to the existing timetable', () => {
   const jobs = new Map()
   let id = 0
   const page = loadPage({
@@ -95,8 +95,61 @@ test('dashboard keeps one visible timer and switches to the existing timetable',
   page.toggleTimetable()
   assert.equal(page.showTimetable, false)
   page.onHide()
-  assert.equal(jobs.size, 0)
+  assert.equal(jobs.size, 1)
   page.onShow()
   page.onDestroy()
   assert.equal(jobs.size, 0)
+})
+
+test('reminders match the school schedule and separated groups survive a shared boundary', () => {
+  const { getVibrationPatterns } = require('../src/common/schedule')
+  const friday = (hour, minute, second = 0) => new Date(2026, 11, 4, hour, minute, second)
+  assert.deepEqual(getVibrationPatterns(friday(8, 20)), [1])
+  assert.deepEqual(getVibrationPatterns(friday(8, 25)), [2])
+  assert.deepEqual(getVibrationPatterns(friday(9, 5)), [2])
+  assert.deepEqual(getVibrationPatterns(friday(9, 15)), [3, 1])
+  assert.deepEqual(getVibrationPatterns(friday(9, 23)), [5])
+  assert.deepEqual(getVibrationPatterns(friday(8, 28)), [])
+  assert.deepEqual(getVibrationPatterns(friday(9, 23, 30)), [])
+  assert.deepEqual(getVibrationPatterns(new Date(2026, 11, 5, 9, 23)), [])
+})
+
+test('a five-pulse reminder runs while the page is hidden, once per boundary', () => {
+  let pulses = 0
+  const delays = new Map()
+  const page = loadPage({
+    require(name) {
+      assert.equal(name, '@system.vibrator')
+      return { vibrate({ mode }) { assert.equal(mode, 'short'); pulses += 1 } }
+    },
+    setTimeout(callback, delay) { delays.set(delay, callback); return delay },
+    clearTimeout(handle) { delays.delete(handle) }
+  })
+  page.onHide()
+  page.remind(new Date(2026, 11, 4, 9, 23))
+  page.remind(new Date(2026, 11, 4, 9, 23, 1))
+  assert.equal(pulses, 1)
+  assert.deepEqual([...delays.keys()], [450, 900, 1350, 1800])
+  delays.forEach(callback => callback())
+  assert.equal(pulses, 5)
+  page.onDestroy()
+  assert.equal(delays.size, 0)
+})
+
+test('accent cycles and persists through storage', () => {
+  let stored = '#ffb66e'
+  const page = loadPage({
+    require(name) {
+      assert.equal(name, '@system.storage')
+      return {
+        get({ success }) { success(stored) },
+        set({ value }) { stored = value }
+      }
+    }
+  })
+  page.loadColor()
+  assert.equal(page.accent, '#ffb66e')
+  page.changeColor()
+  assert.equal(stored, '#f8a6dd')
+  assert.equal(page.accent, stored)
 })

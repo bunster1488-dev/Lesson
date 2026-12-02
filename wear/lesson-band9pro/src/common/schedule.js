@@ -92,4 +92,20 @@ function getScheduleState(schedule, now) {
   }
 }
 
-module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState }
+function getVibrationPatterns(now) {
+  // Allow a short delay from timer scheduling without replaying old reminders.
+  if (now.getSeconds() > 2) return []
+  const minute = now.getHours() * 60 + now.getMinutes()
+  const lessons = DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === now.getDay())
+  const patterns = []
+  lessons.forEach((lesson, index) => {
+    if (lesson.end === minute && index < lessons.length - 1) patterns.unshift(3)
+    if (lesson.end - 10 === minute) patterns.push(2)
+    if (lesson.start - 10 === minute) patterns.push(1)
+    if (lesson.start - 5 === minute) patterns.push(2)
+    if (lesson.start - 2 === minute && index > 0 && lessons[index - 1].end <= minute) patterns.push(5)
+  })
+  return patterns
+}
+
+module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, getVibrationPatterns }

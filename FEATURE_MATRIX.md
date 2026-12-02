@@ -278,3 +278,8 @@
 
 - Shows the band clock, current class or break, lesson number, second-by-second countdown and progress, next class, and lessons left today. The weekly view remains available from the dashboard.
 - Passed 10 JavaScript tests and a packaged-entry check. Rendering on a physical band is pending.
+
+## Wear 0.3.2 accent and vibration reminders
+
+- Larger countdown and six accent colors saved on the band. Short vibration groups follow the offline timetable while Vela executes Lesson.
+- Passed 13 tests and checked the packaged page with stubbed native interfaces. Firmware behavior with the display off requires a physical-band check.
