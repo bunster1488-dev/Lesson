@@ -263,3 +263,8 @@
 
 - The clock opens with offline data and connects to Xiaomi interconnect only on request. The weekly timetable is a separate page. The last synced schedule still loads from watch storage.
 - Passed 8 JavaScript tests, including first launch/resume without interconnect and weekday navigation. The Vela RPK builds and passes the archive check. The reboot was reported on physical hardware and still needs device verification.
+
+## 8.40 progressive blur below the dock
+
+- Two levels of true backdrop blur blend toward the bottom edge using the navigation inset. At the gesture area the strongest edge layer fully replaces the sharp page pixels. The matte dock remains a separate surface.
+- Compared the same populated Planner position in 8.39 and 8.40 on API 35. A timetable row visible below the dock in 8.39 is diffused in 8.40, while the system gesture indicator stays sharp. Also checked the compact dock during scrolling.
