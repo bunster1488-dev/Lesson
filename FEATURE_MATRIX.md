@@ -288,3 +288,8 @@
 
 - All seven timetable rows use a dedicated time column beside the subject. A regression check verifies that lesson seven includes the full 14:15–15:00 range on every weekday.
 - Passed 14 tests and the RPK archive check. Physical-band rendering is pending.
+
+## Wear 0.3.4 clock animation
+
+- The header clock shows hours, minutes, and seconds in fixed-width groups. Only the groups whose values change animate.
+- Passed 15 tests and verified both Vela keyframes in the built RPK. Physical-band rendering is pending.
