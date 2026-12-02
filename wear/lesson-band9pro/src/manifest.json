@@ -1,8 +1,8 @@
 {
   "package": "app.lesson",
   "name": "Lesson",
-  "versionName": "0.2.8",
-  "versionCode": 10,
+  "versionName": "0.2.9",
+  "versionCode": 11,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
   "deviceTypeList": ["watch"],
@@ -16,7 +16,8 @@
   "router": {
     "entry": "pages/index",
     "pages": {
-      "pages/index": { "component": "index" }
+      "pages/index": { "component": "index" },
+      "pages/timetable": { "component": "index" }
     }
   }
 }

@@ -1,0 +1,57 @@
+<template>
+  <div class="screen">
+    <div class="selector">
+      <div class="step" onclick="previousDay"><text class="arrow">‹</text></div>
+      <text class="day">{{ dayLabel }}</text>
+      <div class="step" onclick="nextDay"><text class="arrow">›</text></div>
+    </div>
+    <div class="row" for="{{ rows }}" tid="number">
+      <text class="time">{{ $item.time }}</text>
+      <text class="subject">{{ $item.subject }}</text>
+    </div>
+    <div class="back" onclick="back"><text class="day">Часы</text></div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import { DEFAULT_WEEKLY_SCHEDULE } from '../../common/schedule'
+
+const days = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница']
+
+function time(minute) {
+  return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
+}
+
+export default {
+  private: { day: 1, dayLabel: '', rows: [] },
+  onInit() {
+    const day = new Date().getDay()
+    this.setDay(day >= 1 && day <= 5 ? day : 1)
+  },
+  setDay(day) {
+    this.day = day
+    this.dayLabel = days[day - 1]
+    this.rows = DEFAULT_WEEKLY_SCHEDULE.filter(lesson => lesson.day === day).map(lesson => ({
+      number: lesson.number,
+      time: time(lesson.start) + '–' + time(lesson.end),
+      subject: lesson.subject
+    }))
+  },
+  previousDay() { this.setDay(this.day === 1 ? 5 : this.day - 1) },
+  nextDay() { this.setDay(this.day === 5 ? 1 : this.day + 1) },
+  back() { router.back() }
+}
+</script>
+
+<style>
+.screen { width: 100%; height: 100%; padding: 8px 12px; flex-direction: column; background-color: #000000; }
+.selector { height: 32px; justify-content: space-between; align-items: center; }
+.step { width: 29px; height: 29px; align-items: center; justify-content: center; border-radius: 9px; background-color: #26262a; }
+.arrow { color: #f5f5f7; font-size: 17px; }
+.day { color: #f5f5f7; font-size: 11px; font-weight: 600; }
+.row { height: 30px; flex-direction: column; justify-content: center; border-bottom: 1px solid #303136; }
+.time { color: #b6b6bd; font-size: 8px; }
+.subject { color: #f5f5f7; font-size: 10px; }
+.back { margin-top: 7px; height: 26px; justify-content: center; align-items: center; background-color: #26262a; border-radius: 9px; }
+</style>

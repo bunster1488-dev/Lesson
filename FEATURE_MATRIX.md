@@ -258,3 +258,8 @@
 
 - On Android 12+, the dock and round menu button each clip a stronger blur to their own shape. A separate weak blur fades upward around the system gesture area. The dock remains legible over populated lists in both spring positions.
 - Android debug APK assembled and verified on an API 35 emulator with a populated Planner. Compared 8.38 and 8.39 at the same scroll position and checked compact mode and return scroll.
+
+## Wear 0.2.9 startup recovery
+
+- The clock opens with offline data and connects to Xiaomi interconnect only on request. The weekly timetable is a separate page. The last synced schedule still loads from watch storage.
+- Passed 8 JavaScript tests, including first launch/resume without interconnect and weekday navigation. The Vela RPK builds and passes the archive check. The reboot was reported on physical hardware and still needs device verification.

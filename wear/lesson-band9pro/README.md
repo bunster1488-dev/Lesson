@@ -4,6 +4,8 @@ Compact Vela quick app for the CN Smart Band 9 Pro. The phone sends a dated time
 
 Open **Расписание** on the band to browse the seven lessons for any weekday. This view uses the 35-lesson timetable shipped with the app and works on first launch without a phone. The main clock uses the synced daily schedule when available and the built-in week otherwise.
 
+In 0.2.9, the watch opens offline and initializes Xiaomi interconnect when you tap **Проверить связь**. If you are updating from 0.2.8 after a reboot, remove the older package before sideloading the new one.
+
 ## Build and checks
 
 ```sh

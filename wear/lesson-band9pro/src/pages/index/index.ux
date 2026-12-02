@@ -1,6 +1,5 @@
 <template>
   <div class="screen">
-    <div if="{{ !showTimetable }}" class="clock-screen">
     <div class="topline">
       <text class="brand">LESSON</text>
       <text class="day">{{ dateLabel }}</text>
@@ -39,30 +38,12 @@
     <div class="sync-button" onclick="openTimetable">
       <text class="sync-button-label">Расписание</text>
     </div>
-    </div>
-
-    <div if="{{ showTimetable }}" class="timetable">
-      <div class="topline">
-        <text class="brand">Расписание</text>
-        <div class="day-step" onclick="closeTimetable"><text class="day-step-label">×</text></div>
-      </div>
-      <div class="day-selector">
-        <div class="day-step" onclick="previousDay"><text class="day-step-label">‹</text></div>
-        <text class="day">{{ timetableDayLabel }}</text>
-        <div class="day-step" onclick="nextDay"><text class="day-step-label">›</text></div>
-      </div>
-      <list class="timetable-list">
-        <list-item for="{{ timetableRows }}" type="lesson" class="timetable-row">
-          <text class="timetable-time">{{ $item.time }}</text>
-          <text class="timetable-subject">{{ $item.subject }}</text>
-        </list-item>
-      </list>
-    </div>
   </div>
 </template>
 
 <script>
 import storage from '@system.storage'
+import router from '@system.router'
 import interconnect from '@system.interconnect'
 import { DEFAULT_WEEKLY_SCHEDULE, getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
 
@@ -86,10 +67,6 @@ function countdown(seconds) {
 export default {
   private: {
     now: new Date(),
-    showTimetable: false,
-    timetableDay: 1,
-    timetableDayLabel: '',
-    timetableRows: [],
     clockHours: '--',
     clockMinutes: '--',
     clockSeconds: '--',
@@ -114,7 +91,6 @@ export default {
     syncButtonLabel: 'ПРОВЕРИТЬ СВЯЗЬ',
     connect: null,
     timer: null,
-    syncTimer: null,
     diagnosisTimer: null,
     diagnosisToken: 0,
     diagnosisDeadline: 0,
@@ -143,11 +119,18 @@ export default {
           this.schedule = DEFAULT_WEEKLY_SCHEDULE
         }
         this.tick()
-        if (this.schedule === DEFAULT_WEEKLY_SCHEDULE) this.scheduleSyncRetry()
       },
       fail: () => { this.schedule = DEFAULT_WEEKLY_SCHEDULE }
     })
-    this.connect = interconnect.instance()
+  },
+  openConnection() {
+    if (this.connect) return true
+    try {
+      this.connect = interconnect.instance()
+    } catch (_) {
+      return false
+    }
+    if (!this.connect) return false
     this.connect.onmessage = event => this.onPhoneMessage(event)
     this.connect.onopen = () => { this.connected = true; this.syncButtonLabel = 'СИНХРОНИЗИРОВАТЬ СЕЙЧАС'; this.requestSchedule() }
     this.connect.onclose = () => {
@@ -162,26 +145,19 @@ export default {
       this.syncButtonLabel = 'ПОВТОРИТЬ ПРОВЕРКУ'
       this.connectionLabel = 'Ошибка связи Lesson · ' + this.connectionError(event && event.code)
     }
-    this.startClock()
-    this.checkConnection()
-    this.restoreDiagnosisTimeout()
+    return true
   },
   onShow() {
-    this.visible = true
     this.startClock()
-    this.restoreDiagnosisTimeout()
-    this.checkConnection()
-    if (this.schedule === DEFAULT_WEEKLY_SCHEDULE) this.scheduleSyncRetry()
+    if (this.diagnosisPending) this.restoreDiagnosisTimeout()
   },
   onHide() {
     this.visible = false
     this.stopClock()
-    this.stopSyncRetry()
   },
   onDestroy() {
     this.visible = false
     this.stopClock()
-    this.stopSyncRetry()
     this.diagnosisToken += 1
     this.stopDiagnosisTimeout()
   },
@@ -202,41 +178,6 @@ export default {
       this.tick()
       this.scheduleClockTick()
     }, 1004 - milliseconds)
-  },
-  checkConnection() {
-    if (!this.connect) return
-    this.connect.getReadyState({
-      success: result => {
-        this.connected = result && result.status === 1
-        if (this.connected) {
-          if (!this.hasSchedule()) this.connectionLabel = 'Канал Lesson доступен · получаю расписание'
-          else this.connectionLabel = 'Телефон подключён · сверяю расписание'
-          this.requestSchedule()
-        } else {
-          this.connectionLabel = this.hasSchedule()
-            ? 'Офлайн · сохранённое расписание и часы продолжают работать'
-            : 'Нет канала Lesson · откройте Lesson на телефоне и нажмите «Синхронизировать»'
-        }
-      },
-      fail: (message, code) => {
-        this.connected = false
-        this.connectionLabel = this.hasSchedule()
-          ? 'Офлайн · сохранённое расписание и часы продолжают работать'
-          : 'Нет канала Lesson · ' + this.connectionError(code)
-      }
-    })
-  },
-  scheduleSyncRetry() {
-    this.stopSyncRetry()
-    if (!this.visible || this.schedule !== DEFAULT_WEEKLY_SCHEDULE) return
-    this.syncTimer = setTimeout(() => {
-      this.syncTimer = null
-      this.checkConnection()
-    }, 12000)
-  },
-  stopSyncRetry() {
-    if (this.syncTimer) clearTimeout(this.syncTimer)
-    this.syncTimer = null
   },
   connectionError(code) {
     if (code === 1001) return 'приложение-посредник не установлено'
@@ -344,8 +285,7 @@ export default {
         this.clockOffsetMs = phoneTime - midpoint
       }
       this.lastClockSecond = -1
-      this.stopSyncRetry()
-      storage.set({ key: CACHE_KEY, value: JSON.stringify({
+        storage.set({ key: CACHE_KEY, value: JSON.stringify({
         version: 1,
         days: days,
         timezone: packet.timezone || '',
@@ -358,6 +298,11 @@ export default {
     }
   },
   diagnoseAndSync() {
+    if (!this.openConnection() || typeof this.connect.diagnosis !== 'function') {
+      this.syncButtonLabel = 'ПОВТОРИТЬ ПРОВЕРКУ'
+      this.connectionLabel = 'Канал синхронизации недоступен. Расписание работает офлайн.'
+      return
+    }
     this.stopDiagnosisTimeout()
     const token = ++this.diagnosisToken
     this.syncButtonLabel = 'ПРОВЕРЯЮ…'
@@ -372,9 +317,6 @@ export default {
       completed = true
       this.finishDiagnosisTimeout()
     }, timeoutMs)
-    if (!this.connect || typeof this.connect.diagnosis !== 'function') {
-      return
-    }
     const finish = callback => (result, code) => {
       if (completed || token !== this.diagnosisToken) return
       completed = true
@@ -451,25 +393,7 @@ export default {
     storage.set({ key: DIAGNOSIS_KEY, value: JSON.stringify({ pending: false, deadline: 0 }) })
   },
   openTimetable() {
-    const weekday = this.now.getDay()
-    this.timetableDay = weekday >= 1 && weekday <= 5 ? weekday : 1
-    this.updateTimetable()
-    this.showTimetable = true
-  },
-  closeTimetable() { this.showTimetable = false },
-  previousDay() {
-    this.timetableDay = this.timetableDay === 1 ? 5 : this.timetableDay - 1
-    this.updateTimetable()
-  },
-  nextDay() {
-    this.timetableDay = this.timetableDay === 5 ? 1 : this.timetableDay + 1
-    this.updateTimetable()
-  },
-  updateTimetable() {
-    this.timetableDayLabel = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница'][this.timetableDay - 1]
-    this.timetableRows = DEFAULT_WEEKLY_SCHEDULE
-      .filter(lesson => lesson.day === this.timetableDay)
-      .map(lesson => ({ subject: lesson.subject, time: this.time(lesson.start) + '–' + this.time(lesson.end) }))
+    router.push({ uri: 'pages/timetable' })
   },
   time(minute) {
     return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
@@ -501,12 +425,4 @@ export default {
 .sync-button { margin-top: 8px; border: 1px solid #54545c; border-radius: 12px; padding: 7px 8px; align-items: center; }
 .sync-button-label { color: #d3ff65; font-size: 8px; font-weight: 700; letter-spacing: 0.4px; text-align: center; }
 .footer { color: #a1a1a8; font-size: 8px; margin-top: 7px; }
-.clock-screen, .timetable { width: 100%; flex-direction: column; }
-.day-selector { width: 100%; margin-top: 8px; justify-content: space-between; align-items: center; }
-.day-step { width: 28px; height: 28px; border-radius: 9px; background-color: #242529; justify-content: center; align-items: center; }
-.day-step-label { color: #f5f5f7; font-size: 16px; text-align: center; }
-.timetable-list { width: 100%; height: 238px; margin-top: 5px; }
-.timetable-row { height: 37px; width: 100%; flex-direction: column; justify-content: center; border-bottom: 1px solid #303136; }
-.timetable-time { color: #b6b6bd; font-size: 9px; }
-.timetable-subject { color: #f5f5f7; font-size: 11px; }
 </style>
