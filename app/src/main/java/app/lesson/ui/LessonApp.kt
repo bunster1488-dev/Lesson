@@ -504,6 +504,7 @@ $recognized"""
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         currentDay.toEpochDay() !in prefs.awayDays
     val showDock = !settings && !activeLessonFocus
+    val dockBackdrop = rememberDockBackdrop(showDock)
     var compactDock by remember { mutableStateOf(false) }
     val dockProgress = animateFloatAsState(
         targetValue = if (compactDock) 1f else 0f,
@@ -545,7 +546,7 @@ $recognized"""
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(showDock)
+        modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)
             .background(MaterialTheme.colorScheme.background),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -744,6 +745,7 @@ $recognized"""
         LessonDock(
             modifier = Modifier.align(Alignment.BottomCenter),
             collapseProgress = dockProgress,
+            backdrop = dockBackdrop,
             selected = if (tab < 3) tab else -1,
             onSelect = { tab = it; query = "" },
             onMenu = { mainMenu = true },

@@ -253,3 +253,8 @@
 - The illustrated first-run guide uses the device language and persists dismissal. It remains available on demand.
 - Vela 0.2.8 includes an offline weekday timetable with 35 lessons, a day selector, a fixed-width clock aligned to the second, and cached dated updates from the phone where Xiaomi interconnect is available.
 - Verification: 100 Android JVM tests and 5 Vela tests passed; both artifacts built. On API 35, populated Planner screenshots show the expanded, compact, and restored dock with background content underneath. The dismissed guide stayed closed on relaunch. Physical watch pairing and high-refresh device motion remain unverified.
+
+## 8.39 matte navigation surface
+
+- On Android 12+, the dock and round menu button each clip a stronger blur to their own shape. A separate weak blur fades upward around the system gesture area. The dock remains legible over populated lists in both spring positions.
+- Android debug APK assembled and verified on an API 35 emulator with a populated Planner. Compared 8.38 and 8.39 at the same scroll position and checked compact mode and return scroll.

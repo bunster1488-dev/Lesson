@@ -6,7 +6,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -61,7 +60,7 @@ import kotlin.math.roundToInt
  * cancels a child's click, follows the finger and resolves one destination at release.
  */
 @Composable
-fun LessonDock(
+internal fun LessonDock(
     selected: Int,
     onSelect: (Int) -> Unit,
     onMenu: () -> Unit,
@@ -69,6 +68,7 @@ fun LessonDock(
     menuOpen: Boolean = false,
     collapseProgress: State<Float> = remember { mutableFloatStateOf(0f) },
     modifier: Modifier = Modifier,
+    backdrop: DockBackdrop? = null,
 ) {
     val w = LocalWords.current
     val labels = listOf(w.today, w.planner, w.progress)
@@ -137,8 +137,7 @@ fun LessonDock(
         }
     }
     val scheme = MaterialTheme.colorScheme
-    // The dock remains untinted; the page supplies the backdrop blur.
-    val panel = if (android.os.Build.VERSION.SDK_INT >= 31) Color.Transparent else scheme.surfaceContainerHigh
+    val panel = scheme.surfaceContainerHigh.copy(alpha = if (backdrop == null) 1f else .57f)
     val ink = scheme.onSurface
     val secondaryInk = scheme.onSurfaceVariant
     val edge = scheme.outlineVariant
@@ -163,7 +162,7 @@ fun LessonDock(
                 Modifier.size(dockHeight)
                     .lessonElastic(menuSource, reducedMotion, faceShape = CircleShape, neighborGap = gap)
                     .clip(CircleShape)
-                    .background(panel)
+                    .dockGlass(backdrop, panel)
                     .dockEdge(edge, dockHeight.value / 2f)
                     .selectable(
                         selected = menuOpen || selected == -1,
@@ -186,7 +185,7 @@ fun LessonDock(
                     .height(dockHeight)
                     .onSizeChanged { pillWidth = it.width }
                     .clip(pillShape)
-                    .background(panel)
+                    .dockGlass(backdrop, panel)
                     .dockEdge(edge, 38f)
                     .selectableGroup()
                     .pointerInput(reducedMotion, rtl) {
