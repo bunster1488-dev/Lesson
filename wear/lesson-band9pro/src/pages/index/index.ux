@@ -10,11 +10,17 @@
         <text class="current-subject">{{ currentSubject }}</text>
         <div class="timer-row" if="{{ hasCountdown }}">
           <div class="countdown">
-            <text if="{{ countdownHours }}" class="countdown-digits countdown-compact {{ countdownHoursMotion }}" style="color: {{ accent }}">{{ countdownHours }}</text>
+            <div if="{{ countdownHours }}" class="countdown-cell countdown-cell-compact {{ countdownHoursMotion }}">
+              <text class="countdown-digits countdown-compact" style="color: {{ accent }}">{{ countdownHours }}</text>
+            </div>
             <text if="{{ countdownHours }}" class="countdown-colon countdown-compact-colon" style="color: {{ accent }}">:</text>
-            <text class="countdown-digits {{ countdownSize }} {{ countdownMinutesMotion }}" style="color: {{ accent }}">{{ countdownMinutes }}</text>
+            <div class="countdown-cell {{ countdownCellSize }} {{ countdownMinutesMotion }}">
+              <text class="countdown-digits {{ countdownSize }}" style="color: {{ accent }}">{{ countdownMinutes }}</text>
+            </div>
             <text class="countdown-colon {{ countdownColonSize }}" style="color: {{ accent }}">:</text>
-            <text class="countdown-digits {{ countdownSize }} {{ countdownSecondsMotion }}" style="color: {{ accent }}">{{ countdownSeconds }}</text>
+            <div class="countdown-cell {{ countdownCellSize }} {{ countdownSecondsMotion }}">
+              <text class="countdown-digits {{ countdownSize }}" style="color: {{ accent }}">{{ countdownSeconds }}</text>
+            </div>
           </div>
           <text class="caption">{{ countdownLabel }}</text>
         </div>
@@ -89,6 +95,7 @@ export default {
     countdownMinutesMotion: '',
     countdownSecondsMotion: '',
     countdownSize: '',
+    countdownCellSize: '',
     countdownColonSize: '',
     countdownLabel: '',
     showProgress: false,
@@ -197,6 +204,7 @@ export default {
     const hours = Math.floor(state.remainingSeconds / 3600)
     const minutes = Math.floor(state.remainingSeconds / 60) % 60
     this.countdownSize = hours ? 'countdown-compact' : ''
+    this.countdownCellSize = hours ? 'countdown-cell-compact' : ''
     this.countdownColonSize = hours ? 'countdown-compact-colon' : ''
     this.updateCountdownPart('countdownHours', 'countdownHoursMotion', hours ? twoDigits(hours) : '', animateCountdown && hours > 0)
     this.updateCountdownPart('countdownMinutes', 'countdownMinutesMotion', twoDigits(minutes), animateCountdown)
@@ -256,20 +264,22 @@ export default {
 .timer-row { height: 35px; flex-direction: row; align-items: center; }
 .countdown { flex-direction: row; align-items: center; margin-right: 6px; }
 .countdown-digits, .countdown-colon { color: #d3ff65; font-size: 27px; font-weight: 700; text-align: center; flex-shrink: 0; }
-.countdown-digits { width: 34px; }
+.countdown-cell { width: 34px; height: 30px; flex-shrink: 0; align-items: center; justify-content: center; }
+.countdown-cell-compact { width: 26px; }
+.countdown-digits { width: 100%; }
 .countdown-colon { width: 8px; }
-.countdown-compact { width: 26px; font-size: 21px; }
+.countdown-compact { font-size: 21px; }
 .countdown-compact-colon { width: 6px; font-size: 21px; }
 .countdown-roll-a, .countdown-roll-b { animation-duration: 220ms; animation-timing-function: ease-out; }
 .countdown-roll-a { animation-name: countdownRollA; }
 .countdown-roll-b { animation-name: countdownRollB; }
 @keyframes countdownRollA {
-  0% { transform: translateY(5px); opacity: 0.75; }
-  100% { transform: translateY(0px); opacity: 1; }
+  0% { transform: translateY(3px); }
+  100% { transform: translateY(0px); }
 }
 @keyframes countdownRollB {
-  0% { transform: translateY(5px); opacity: 0.75; }
-  100% { transform: translateY(0px); opacity: 1; }
+  0% { transform: translateY(3px); }
+  100% { transform: translateY(0px); }
 }
 .progress { width: 100%; stroke-width: 3px; color: #d3ff65; layer-color: #404344; margin-top: 3px; }
 .next-card { height: 47px; margin-top: 5px; padding: 5px 8px; flex-direction: column; background-color: #212324; border-radius: 9px; }

@@ -298,3 +298,8 @@
 
 - The header shows local time as HH:MM. The large lesson and break countdown animates only the hour, minute, or second groups whose values change.
 - Passed 15 tests and verified the countdown keyframes in the Vela build. Physical-band rendering is pending.
+
+## Wear 0.3.6 countdown rendering
+
+- The large countdown animates by moving the digit containers vertically. Text color and opacity remain constant throughout the transition.
+- Passed 15 tests and verified the transform-only keyframes in the Vela build. The reported artifact needs a physical-band check.
