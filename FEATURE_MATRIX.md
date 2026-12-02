@@ -301,3 +301,10 @@
 
 - Reworked the stationary button deformation after comparing the attached product recording. The spring now follows horizontal finger motion with a visible but controlled lag, and the centered outline stretches up to 10 dp per edge and a more visible perpendicular squeeze, within the requested 1.25×/0.85× caps. The layout position and touch bounds remain unchanged; vertical gestures still scroll normally.
 - Verified: all 104 unit tests pass; the final 8.45 x86_64 APK installs and launches on the Android 16 emulator. Device-specific tactile response still needs confirmation on physical hardware.
+
+## 8.46 spring-follow button drag
+
+- Replaced stationary scale/deformation with a root-overlay translation. Drag target is pointer position minus the original grab offset, followed by a Compose spring; layout bounds and touch target stay at their base position.
+- Translation is resistance-bounded to half the control size or 60 px, viewport-clamped, and returns with a capped handoff from the last five pointer samples. The overlay remains above clipped scrolling parents until the return finishes. Vertical intent is left to scrolling.
+- The pointer observer now accepts the initial down even when a child clickable has consumed it; it waits for touch slop and leaves vertical intent unconsumed.
+- Passed 106 JVM tests; debug APK assembled. A post-fix visual drag/scroll check on the emulator could not be confirmed because the emulator disconnected during the run. Physical-device verification remains open.

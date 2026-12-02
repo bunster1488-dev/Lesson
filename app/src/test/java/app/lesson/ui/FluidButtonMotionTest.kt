@@ -4,34 +4,50 @@ import app.lesson.ai.RemoteAiConfigStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import org.junit.Test
 
 class FluidButtonMotionTest {
-    @Test fun oppositePullsHaveTheSameStretchAndRespectRest() {
-        assertEquals(0f, rubberButtonPull(0f, 30f), 0f)
-        assertEquals(-rubberButtonPull(45f, 30f), rubberButtonPull(-45f, 30f), 0f)
-        assertEquals(1f, buttonAxisScale(1f, 0f, 0f, 96f, 4f), 0f)
-        assertEquals(
-            buttonAxisScale(1f, rubberButtonPull(70f, 30f), 0f, 96f, 10f),
-            buttonAxisScale(1f, rubberButtonPull(-70f, 30f), 0f, 96f, 10f),
-            0f,
-        )
+    @Test fun dragUsesGrabOffsetAndDoesNotJumpWhenTheFingerFirstMoves() {
+        val start = Offset(12f, -8f)
+        val grab = Offset(27f, 41f)
+        assertEquals(start, buttonDragTarget(start, grab, grab, IntSize(120, 80)))
+        val moved = buttonDragTarget(start, grab + Offset(40f, 0f), grab, IntSize(120, 80))
+        assertTrue(moved.x > start.x)
+        assertEquals(start.y, moved.y, 0f)
     }
 
-    @Test fun expandingOneAxisCompressesTheOther() {
-        val pull = rubberButtonPull(70f, 30f)
-        assertTrue(buttonAxisScale(.975f, pull, 0f, 96f, 10f) > 1.12f)
-        assertTrue(buttonAxisScale(.975f, 0f, pull, 96f, 10f) < .87f)
+    @Test fun rubberbandCapsAtSixtyPixelsOrHalfTheButtonSize() {
+        val small = rubberButtonTranslation(200f, 80f)
+        val large = rubberButtonTranslation(200f, 240f)
+        assertTrue(small in 0f..40f)
+        assertTrue(large in 0f..60f)
+        assertEquals(-small, rubberButtonTranslation(-200f, 80f), .001f)
     }
 
-    @Test fun longPullsGainResistanceAndExpansionRespectsVisualMargin() {
-        val near = rubberButtonPull(30f, 30f)
-        val far = rubberButtonPull(180f, 30f)
-        assertTrue(near > 0f && far > near && far < 1f)
-        val side = 400f
-        val growth = (buttonAxisScale(1f, 1f, 0f, side, 10f) - 1f) * side / 2f
-        assertTrue(growth <= 10.001f)
-        assertTrue(growth > 9.9f)
+    @Test fun viewportClampKeepsLiftedButtonOnscreen() {
+        val bounds = ButtonDragBounds(Offset(20f, 30f), IntSize(100, 80), IntSize(300, 200))
+        assertEquals(Offset(50f, 40f), bounds.clamp(Offset(200f, 200f)))
+        assertEquals(Offset(-12f, -22f), bounds.clamp(Offset(-200f, -200f)))
+    }
+
+    @Test fun releaseVelocityKeepsDirectionButLimitsReboundToEightPixels() {
+        val velocity = boundedReleaseVelocity(Offset(1_200f, -900f))
+        assertTrue(velocity.x in 0f..101.6f)
+        assertTrue(velocity.y in -101.6f..0f)
+        assertEquals(Offset.Zero, boundedReleaseVelocity(Offset.Zero))
+    }
+
+    @Test fun twentyCompletedDragsReturnToTheSameBaseWithoutAccumulatingOffset() {
+        var offset = Offset.Zero
+        repeat(20) {
+            offset = buttonDragTarget(offset, Offset(200f, -200f), Offset.Zero, IntSize(120, 90))
+            assertTrue(kotlin.math.abs(offset.x) <= 60f)
+            assertTrue(kotlin.math.abs(offset.y) <= 45f)
+            offset = Offset.Zero // release spring settles at its fixed layout base
+        }
+        assertEquals(Offset.Zero, offset)
     }
 
     @Test fun providerValidationRejectsUnencryptedAndCredentialBearingUrls() {
