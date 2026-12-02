@@ -293,3 +293,8 @@
 
 - The header clock shows hours, minutes, and seconds in fixed-width groups. Only the groups whose values change animate.
 - Passed 15 tests and verified both Vela keyframes in the built RPK. Physical-band rendering is pending.
+
+## Wear 0.3.5 countdown animation
+
+- The header shows local time as HH:MM. The large lesson and break countdown animates only the hour, minute, or second groups whose values change.
+- Passed 15 tests and verified the countdown keyframes in the Vela build. Physical-band rendering is pending.

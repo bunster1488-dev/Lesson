@@ -2,20 +2,20 @@
   <div class="screen">
     <div class="header">
       <text class="title">{{ screenTitle }}</text>
-      <div class="clock">
-        <text class="clock-digits {{ clockHoursMotion }}">{{ clockHours }}</text>
-        <text class="clock-colon">:</text>
-        <text class="clock-digits {{ clockMinutesMotion }}">{{ clockMinutes }}</text>
-        <text class="clock-colon">:</text>
-        <text class="clock-digits {{ clockSecondsMotion }}">{{ clockSeconds }}</text>
-      </div>
+      <text class="clock">{{ clock }}</text>
     </div>
     <div class="dashboard" if="{{ !showTimetable }}">
       <div class="status-card">
         <text class="caption">{{ statusLabel }}</text>
         <text class="current-subject">{{ currentSubject }}</text>
         <div class="timer-row" if="{{ hasCountdown }}">
-          <text class="countdown" style="color: {{ accent }}">{{ countdown }}</text>
+          <div class="countdown">
+            <text if="{{ countdownHours }}" class="countdown-digits countdown-compact {{ countdownHoursMotion }}" style="color: {{ accent }}">{{ countdownHours }}</text>
+            <text if="{{ countdownHours }}" class="countdown-colon countdown-compact-colon" style="color: {{ accent }}">:</text>
+            <text class="countdown-digits {{ countdownSize }} {{ countdownMinutesMotion }}" style="color: {{ accent }}">{{ countdownMinutes }}</text>
+            <text class="countdown-colon {{ countdownColonSize }}" style="color: {{ accent }}">:</text>
+            <text class="countdown-digits {{ countdownSize }} {{ countdownSecondsMotion }}" style="color: {{ accent }}">{{ countdownSeconds }}</text>
+          </div>
           <text class="caption">{{ countdownLabel }}</text>
         </div>
         <progress if="{{ showProgress }}" class="progress" style="color: {{ accent }}" percent="{{ progress }}"></progress>
@@ -78,16 +78,18 @@ export default {
     rows: [],
     showTimetable: false,
     screenTitle: 'СЕЙЧАС',
-    clockHours: '',
-    clockMinutes: '',
-    clockSeconds: '',
-    clockHoursMotion: '',
-    clockMinutesMotion: '',
-    clockSecondsMotion: '',
+    clock: '',
     statusLabel: '',
     currentSubject: '',
     hasCountdown: false,
-    countdown: '',
+    countdownHours: '',
+    countdownMinutes: '',
+    countdownSeconds: '',
+    countdownHoursMotion: '',
+    countdownMinutesMotion: '',
+    countdownSecondsMotion: '',
+    countdownSize: '',
+    countdownColonSize: '',
     countdownLabel: '',
     showProgress: false,
     progress: 0,
@@ -167,19 +169,16 @@ export default {
       require('@system.storage').set({ key: colorKey, value: this.accent })
     } catch (_) {}
   },
-  updateClockPart(valueKey, motionKey, value, animate) {
-    const digits = twoDigits(value)
+  updateCountdownPart(valueKey, motionKey, digits, animate) {
     if (!animate) this[motionKey] = ''
     else if (this[valueKey] !== digits) {
       // Alternating animation names restarts only the group whose value changed.
-      this[motionKey] = this[motionKey] === 'clock-roll-a' ? 'clock-roll-b' : 'clock-roll-a'
+      this[motionKey] = this[motionKey] === 'countdown-roll-a' ? 'countdown-roll-b' : 'countdown-roll-a'
     }
     this[valueKey] = digits
   },
   refresh(now, animate = true) {
-    this.updateClockPart('clockHours', 'clockHoursMotion', now.getHours(), animate)
-    this.updateClockPart('clockMinutes', 'clockMinutesMotion', now.getMinutes(), animate)
-    this.updateClockPart('clockSeconds', 'clockSecondsMotion', now.getSeconds(), animate)
+    this.clock = formatTime(now.getHours() * 60 + now.getMinutes())
     if (this.showTimetable) return
 
     const state = getScheduleState(DEFAULT_WEEKLY_SCHEDULE, now)
@@ -192,12 +191,16 @@ export default {
     else if (state.phase === 'finished') this.currentSubject = 'Уроки закончились'
     else this.currentSubject = 'Сегодня выходной'
 
+    const animateCountdown = animate && this.hasCountdown
     this.hasCountdown = state.remainingSeconds > 0
     this.countdownLabel = active ? 'до конца' : 'до звонка'
     const hours = Math.floor(state.remainingSeconds / 3600)
     const minutes = Math.floor(state.remainingSeconds / 60) % 60
-    const prefix = hours ? twoDigits(hours) + ':' : ''
-    this.countdown = prefix + twoDigits(minutes) + ':' + twoDigits(state.remainingSeconds % 60)
+    this.countdownSize = hours ? 'countdown-compact' : ''
+    this.countdownColonSize = hours ? 'countdown-compact-colon' : ''
+    this.updateCountdownPart('countdownHours', 'countdownHoursMotion', hours ? twoDigits(hours) : '', animateCountdown && hours > 0)
+    this.updateCountdownPart('countdownMinutes', 'countdownMinutesMotion', twoDigits(minutes), animateCountdown)
+    this.updateCountdownPart('countdownSeconds', 'countdownSecondsMotion', twoDigits(state.remainingSeconds % 60), animateCountdown)
     this.showProgress = Boolean(active) || isBreak
     const progressDuration = active ? (active.end - active.start) * 60
       : isBreak ? (state.next.start - state.previous.end) * 60 : 0
@@ -220,7 +223,7 @@ export default {
   toggleTimetable() {
     this.showTimetable = !this.showTimetable
     this.screenTitle = this.showTimetable ? 'РАСПИСАНИЕ' : 'СЕЙЧАС'
-    this.refresh(new Date())
+    this.refresh(new Date(), false)
   },
   setDay(day) {
     this.day = day
@@ -245,26 +248,29 @@ export default {
 <style>
 .screen { width: 100%; height: 100%; padding: 7px 10px 4px; flex-direction: column; background-color: #000000; }
 .header { height: 16px; flex-direction: row; justify-content: space-between; align-items: center; }
-.clock { height: 16px; flex-direction: row; align-items: center; }
-.clock-digits { width: 14px; color: #dedee2; font-size: 11px; text-align: center; }
-.clock-colon { width: 4px; color: #a3a3aa; font-size: 11px; text-align: center; }
-.clock-roll-a, .clock-roll-b { animation-duration: 220ms; animation-timing-function: ease-out; }
-.clock-roll-a { animation-name: clockRollA; }
-.clock-roll-b { animation-name: clockRollB; }
-@keyframes clockRollA {
-  0% { transform: translateY(4px); opacity: 0.72; }
-  100% { transform: translateY(0px); opacity: 1; }
-}
-@keyframes clockRollB {
-  0% { transform: translateY(4px); opacity: 0.72; }
-  100% { transform: translateY(0px); opacity: 1; }
-}
+.clock { color: #dedee2; font-size: 10px; }
 .dashboard, .timetable { flex-direction: column; }
 .status-card { height: 100px; margin-top: 4px; padding: 7px 8px; flex-direction: column; background-color: #212324; border-radius: 11px; }
 .caption { color: #b6b6bd; font-size: 9px; }
 .current-subject { color: #f5f5f7; font-size: 15px; font-weight: 600; margin-top: 2px; }
 .timer-row { height: 35px; flex-direction: row; align-items: center; }
-.countdown { color: #d3ff65; font-size: 27px; font-weight: 700; margin-right: 6px; }
+.countdown { flex-direction: row; align-items: center; margin-right: 6px; }
+.countdown-digits, .countdown-colon { color: #d3ff65; font-size: 27px; font-weight: 700; text-align: center; flex-shrink: 0; }
+.countdown-digits { width: 34px; }
+.countdown-colon { width: 8px; }
+.countdown-compact { width: 26px; font-size: 21px; }
+.countdown-compact-colon { width: 6px; font-size: 21px; }
+.countdown-roll-a, .countdown-roll-b { animation-duration: 220ms; animation-timing-function: ease-out; }
+.countdown-roll-a { animation-name: countdownRollA; }
+.countdown-roll-b { animation-name: countdownRollB; }
+@keyframes countdownRollA {
+  0% { transform: translateY(5px); opacity: 0.75; }
+  100% { transform: translateY(0px); opacity: 1; }
+}
+@keyframes countdownRollB {
+  0% { transform: translateY(5px); opacity: 0.75; }
+  100% { transform: translateY(0px); opacity: 1; }
+}
 .progress { width: 100%; stroke-width: 3px; color: #d3ff65; layer-color: #404344; margin-top: 3px; }
 .next-card { height: 47px; margin-top: 5px; padding: 5px 8px; flex-direction: column; background-color: #212324; border-radius: 9px; }
 .next-subject { color: #f5f5f7; font-size: 12px; margin-top: 2px; }
