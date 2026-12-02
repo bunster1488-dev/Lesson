@@ -308,3 +308,8 @@
 
 - Restored the single-text countdown from 0.3.3 after on-device animation and rendering complaints.
 - Passed 14 tests and verified the packaged lesson-to-break transition and seventh lesson time. Physical-band verification is pending.
+
+## Wear 0.3.8 countdown layout
+
+- The countdown has a full-width line and its label sits below it. Hour-long countdowns use a compact font.
+- Passed 15 tests, including the hour and minute rollovers, and verified the RPK archive. Physical-band rendering is pending.

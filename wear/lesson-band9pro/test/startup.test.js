@@ -163,3 +163,17 @@ test('accent cycles and persists through storage', () => {
   assert.equal(stored, '#f8a6dd')
   assert.equal(page.accent, stored)
 })
+
+test('countdown uses the compact font only when hours are present', () => {
+  const page = loadPage()
+  page.refresh(new Date(2026, 11, 4, 7, 30))
+  assert.equal(page.countdown, '01:00:00')
+  assert.equal(page.countdownSize, 'countdown-with-hours')
+  page.refresh(new Date(2026, 11, 4, 7, 30, 1))
+  assert.equal(page.countdown, '59:59')
+  assert.equal(page.countdownSize, '')
+  page.refresh(new Date(2026, 11, 4, 9, 13, 59))
+  assert.equal(page.countdown, '01:01')
+  page.refresh(new Date(2026, 11, 4, 9, 14, 1))
+  assert.equal(page.countdown, '00:59')
+})

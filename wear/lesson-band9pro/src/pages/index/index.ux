@@ -8,9 +8,9 @@
       <div class="status-card">
         <text class="caption">{{ statusLabel }}</text>
         <text class="current-subject">{{ currentSubject }}</text>
-        <div class="timer-row" if="{{ hasCountdown }}">
-          <text class="countdown" style="color: {{ accent }}">{{ countdown }}</text>
-          <text class="caption">{{ countdownLabel }}</text>
+        <div class="timer-block" if="{{ hasCountdown }}">
+          <text class="countdown {{ countdownSize }}" style="color: {{ accent }}">{{ countdown }}</text>
+          <text class="caption countdown-caption">{{ countdownLabel }}</text>
         </div>
         <progress if="{{ showProgress }}" class="progress" style="color: {{ accent }}" percent="{{ progress }}"></progress>
       </div>
@@ -77,6 +77,7 @@ export default {
     currentSubject: '',
     hasCountdown: false,
     countdown: '',
+    countdownSize: '',
     countdownLabel: '',
     showProgress: false,
     progress: 0,
@@ -174,6 +175,7 @@ export default {
     this.countdownLabel = active ? 'до конца' : 'до звонка'
     const hours = Math.floor(state.remainingSeconds / 3600)
     const minutes = Math.floor(state.remainingSeconds / 60) % 60
+    this.countdownSize = hours ? 'countdown-with-hours' : ''
     const prefix = hours ? twoDigits(hours) + ':' : ''
     this.countdown = prefix + twoDigits(minutes) + ':' + twoDigits(state.remainingSeconds % 60)
     this.showProgress = Boolean(active) || isBreak
@@ -225,11 +227,13 @@ export default {
 .header { height: 16px; flex-direction: row; justify-content: space-between; align-items: center; }
 .clock { color: #dedee2; font-size: 10px; }
 .dashboard, .timetable { flex-direction: column; }
-.status-card { height: 100px; margin-top: 4px; padding: 7px 8px; flex-direction: column; background-color: #212324; border-radius: 11px; }
+.status-card { height: 105px; margin-top: 4px; padding: 7px 8px; flex-direction: column; background-color: #212324; border-radius: 11px; }
 .caption { color: #b6b6bd; font-size: 9px; }
-.current-subject { color: #f5f5f7; font-size: 15px; font-weight: 600; margin-top: 2px; }
-.timer-row { height: 35px; flex-direction: row; align-items: center; }
-.countdown { color: #d3ff65; font-size: 27px; font-weight: 700; margin-right: 6px; }
+.current-subject { color: #f5f5f7; font-size: 15px; line-height: 15px; font-weight: 600; margin-top: 2px; }
+.timer-block { width: 100%; height: 44px; flex-shrink: 0; flex-direction: column; }
+.countdown { width: 100%; height: 32px; flex-shrink: 0; color: #d3ff65; font-size: 27px; font-weight: 700; }
+.countdown-with-hours { font-size: 23px; }
+.countdown-caption { height: 12px; flex-shrink: 0; }
 .progress { width: 100%; stroke-width: 3px; color: #d3ff65; layer-color: #404344; margin-top: 3px; }
 .next-card { height: 47px; margin-top: 5px; padding: 5px 8px; flex-direction: column; background-color: #212324; border-radius: 9px; }
 .next-subject { color: #f5f5f7; font-size: 12px; margin-top: 2px; }
