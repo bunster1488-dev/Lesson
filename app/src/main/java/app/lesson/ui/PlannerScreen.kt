@@ -121,18 +121,26 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val timeWidth = maxOf(58.dp, 50.dp * fontScale)
     val epochDay = date.toEpochDay()
     val dayClosed = epochDay in closedLessonDays
-    val baseDayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed, temporaryBellOverrides[date.toEpochDay()])
-    val effectiveSchedule = remember(lessons, subjects, date, schoolClass, scheduleChanges, dayClosed, temporaryBellOverrides) {
-        ScheduleChangeResolver.effective(baseDayLessons, subjects, date, schoolClass, scheduleChanges)
+    val bellOverride = temporaryBellOverrides[epochDay]
+    val effectiveSchedule = remember(lessons, subjects, date, schoolClass, scheduleChanges, dayClosed, bellOverride) {
+        val base = LessonTimetable.lessonsOn(lessons, date, dayClosed, bellOverride)
+        ScheduleChangeResolver.effective(base, subjects, date, schoolClass, scheduleChanges)
     }
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
     fun subjectFor(lesson: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[lesson.id] ?: subjectMap[lesson.subjectId]
     val isAway = epochDay in awayDays
-    val dayLessons = if (isAway) emptyList() else effectiveSchedule.lessons.filter { lesson ->
-        subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
-            lesson.teacher.orEmpty().contains(query, ignoreCase = true)
+    val dayLessons = remember(isAway, effectiveSchedule, subjectMap, query) {
+        if (isAway) emptyList() else effectiveSchedule.lessons.filter { lesson ->
+            subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
+                lesson.teacher.orEmpty().contains(query, ignoreCase = true)
+        }
     }
-    val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
+    val tasks = remember(homework, filter, subjectMap, query) {
+        homework.filter {
+            (when (filter) { 1 -> it.completed; 2 -> true; else -> !it.completed }) &&
+                (it.text + subjectMap[it.subjectId]?.name).contains(query, true)
+        }
+    }
     val todayTasks = remember(homework, today) {
         homework.filter { !it.completed }
             .sortedWith(compareBy<HomeworkEntity> { it.dueEpochDay }.thenByDescending { it.importance })

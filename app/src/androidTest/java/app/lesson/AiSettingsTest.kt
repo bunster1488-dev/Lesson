@@ -26,6 +26,8 @@ class AiSettingsTest {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
         compose.onNodeWithText("AI Engine").performClick()
 
+        compose.onNodeWithText("Local", ignoreCase = false).assertIsDisplayed()
+        compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Choose how Lesson AI runs").assertIsDisplayed()
         compose.onNodeWithText("Connect free AI automatically").assertIsDisplayed()
         compose.onNodeWithText("Set up or manage another provider").assertIsDisplayed()

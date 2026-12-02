@@ -35,6 +35,8 @@ import java.net.URL
 import java.io.ByteArrayOutputStream
 
 internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT, ATTACHMENT }
+internal data class AiChatExchange(val question: String, val answer: String, val attachments: List<String>, val remote: Boolean)
+
 internal data class AiState(
     val modelName: String = "",
     val modelBytes: Long = 0,
@@ -49,6 +51,8 @@ internal data class AiState(
     val errorDetail: String? = null,
     val copiedBytes: Long = 0,
     val answer: String = "",
+    val chatHistory: List<AiChatExchange> = emptyList(),
+    val chatPending: String = "",
     val problem: AiProblem? = null,
     val sources: List<StudySnippet> = emptyList(),
     val retrievalAttempted: Boolean = false,
@@ -128,6 +132,19 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 onSuccess = { mutable.update { it.copy(remoteConfigured = true, problem = null) }; true },
                 onFailure = { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) }; false }
             )
+    }
+
+    fun listRemoteModels(endpoint: String, key: String): List<ApiChatModel> {
+        val base = endpoint.trim().trimEnd('/')
+        val credential = key.trim().ifBlank { RemoteAiConfigStore.load(app)?.takeIf { it.endpoint == base }?.apiKey.orEmpty() }
+        require(credential.isNotBlank())
+        return ApiChatModelCatalog.list(RemoteAiConfig(base, "", credential))
+    }
+
+    fun selectRemoteModel(endpoint: String, model: String): Boolean {
+        val saved = runCatching { RemoteAiConfigStore.load(app) }.getOrNull()
+        return saved != null && saved.endpoint == endpoint.trim().trimEnd('/') &&
+            saveRemoteConfig(saved.endpoint, model, saved.apiKey)
     }
 
     fun setRemoteEnabled(enabled: Boolean) {
@@ -353,13 +370,19 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         subjectId: Long? = null,
         allowRemote: Boolean = false,
         includeVisualBookPages: Boolean = false,
-        attachments: List<AiChatAttachment> = emptyList()
+        attachments: List<AiChatAttachment> = emptyList(),
+        generalChat: Boolean = false,
+        allowImageInput: Boolean = true,
     ) {
         val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
         val useRemote = remoteConfig != null
         if (mutable.value.busy || prompt.isBlank()) return
         val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
-        if (!useRemote && selectedAttachments.isEmpty()) {
+        if (generalChat && mutable.value.remoteEnabled && !useRemote) {
+            mutable.update { it.copy(problem = if (allowRemote) AiProblem.REMOTE_CONFIG else AiProblem.REMOTE_CONSENT) }
+            return
+        }
+        if (!generalChat && !useRemote && selectedAttachments.isEmpty()) {
             LessonTutorFastAnswers.answer(prompt, lessonContext)?.let { answer ->
                 val session = mutable.value.studySession?.takeIf { subjectId != null && it.subjectId == subjectId }
                 val updated = session?.copy(
@@ -383,7 +406,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         if (!useRemote && !model.isFile) return
-        if (selectedAttachments.any { it.mimeType.startsWith("image/", true) } && !useRemote) {
+        if (selectedAttachments.any { it.mimeType.startsWith("image/", true) } && (!useRemote || !allowImageInput)) {
             mutable.update { it.copy(problem = AiProblem.ATTACHMENT, errorDetail = "Image attachments require an enabled remote vision model and explicit cloud consent.") }
             return
         }
@@ -391,10 +414,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages, selectedAttachments)
+        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages, selectedAttachments, generalChat, allowImageInput)
         pendingRequest = requestSpec
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING) }
-        mutable.value.studySession?.takeIf { it.subjectId == subjectId }?.let { session ->
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING, chatPending = if (generalChat) prompt.trim() else "") }
+        mutable.value.studySession?.takeIf { !generalChat && it.subjectId == subjectId }?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
             val history = persistStudySession(pending)
             mutable.update { it.copy(studySession = pending, studyHistory = history) }
@@ -407,18 +430,23 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     retrieveSources(prompt, useNotes, useTextbooks, subjectId, operationCancellation)
                 } else emptyList()
                 if (operationCancellation.get()) throw CancellationException()
-                val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation)
-                val pageImages = if (useRemote && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
+                val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote && allowImageInput, operationCancellation)
+                val pageImages = if (useRemote && allowImageInput && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
                 val contextualPrompt = buildString {
-                    append("You are Lesson, a helpful and accurate school tutor. Answer only the student's latest question and stay on that topic. Reply in Russian unless the student explicitly asks for another language. For a translation, give the exact translation first and a brief explanation after it. Never replace the question with an unrelated topic or ask a follow-up before answering.\n")
+                    if (generalChat) append("You are Lesson, a helpful assistant. Answer the latest message and use relevant context from earlier messages. Reply in the language of the latest message unless asked otherwise.\n")
+                    else append("You are Lesson, a helpful and accurate school tutor. Answer only the student's latest question and stay on that topic. Reply in Russian unless the student explicitly asks for another language. For a translation, give the exact translation first and a brief explanation after it. Never replace the question with an unrelated topic or ask a follow-up before answering.\n")
                     lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
                         append("Current lesson context (reference only):\n").append(it).append("\n")
                     }
-                    val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
+                    val session = mutable.value.studySession?.takeIf { !generalChat && it.subjectId == subjectId }
                     session?.turns?.takeLast(4)?.forEach { turn ->
                         append("Previous study exchange:\nStudent: ").append(turn.question.take(1000))
                             .append("\nTutor: ").append(turn.answer.take(1800)).append("\n")
                         if (turn.attachmentNames.isNotEmpty()) append("Previous attachments: ").append(turn.attachmentNames.joinToString().take(400)).append("\n")
+                    }
+                    if (generalChat) mutable.value.chatHistory.filter { it.remote == useRemote }.takeLast(4).forEach { turn ->
+                        append("Previous exchange:\nUser: ").append(turn.question.take(1000))
+                            .append("\nAssistant: ").append(turn.answer.take(1600)).append("\n")
                     }
                     if (preparedAttachments.text.isNotBlank()) append(preparedAttachments.text).append("\n")
                     append("Student question:\n").append(prompt.trim())
@@ -433,11 +461,15 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         mutable.update { it.copy(answer = partial) }
                         updateStudyPartial(prompt, partial)
                     }
-                    val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
+                    val session = mutable.value.studySession?.takeIf { !generalChat && it.subjectId == subjectId }
                     val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000), selectedAttachments.map { it.name }.take(5))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList())
                     val history = updatedSession?.let(::persistStudySession)
                     pendingRequest = null
-                    mutable.update { it.copy(answer = answer, studySession = updatedSession ?: it.studySession, studyHistory = history ?: it.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
+                    mutable.update { current -> current.copy(answer = answer, chatPending = "",
+                        chatHistory = if (generalChat) (current.chatHistory + AiChatExchange(
+                            prompt.trim(), answer.take(12000), selectedAttachments.map { it.name }, useRemote,
+                        )).takeLast(24) else current.chatHistory,
+                        studySession = updatedSession ?: current.studySession, studyHistory = history ?: current.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
                 }
             } catch (_: CancellationException) {
                 // Keep any partial response; the UI explicitly marks a stopped request.
@@ -478,7 +510,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(problem = AiProblem.REMOTE_CONSENT, errorDetail = null) }
                 return
             }
-            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments)
+            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments, request.generalChat, request.allowImageInput)
             return
         }
         val session = mutable.value.studySession ?: return
@@ -721,5 +753,7 @@ private data class PreparedChatAttachments(val text: String = "", val images: Li
 private data class PendingAiRequest(
     val prompt: String, val gpu: Boolean, val useNotes: Boolean, val useTextbooks: Boolean,
     val lessonContext: String?, val subjectId: Long?, val allowRemote: Boolean, val includeVisualBookPages: Boolean,
-    val attachments: List<AiChatAttachment> = emptyList()
+    val attachments: List<AiChatAttachment> = emptyList(),
+    val generalChat: Boolean = false,
+    val allowImageInput: Boolean = true,
 )

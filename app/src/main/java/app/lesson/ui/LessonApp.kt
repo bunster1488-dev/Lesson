@@ -191,13 +191,14 @@ import java.util.Locale
     }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
-    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays, clock.value.toLocalDate()) {
+    val minuteClock by remember(clock) { derivedStateOf { clock.value.withSecond(0).withNano(0) } }
+    LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays, minuteClock.toLocalDate()) {
         app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet() + prefs.awayDays, temporaryBellOverrides.associateBy { it.epochDay }, scheduleChanges = scheduleChanges, schoolClass = prefs.schoolClass)
     }
     LaunchedEffect(lessons, subjects, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
         WearScheduleSync.syncIfEnabled(context)
     }
-    LaunchedEffect(resumeSequence, clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
+    LaunchedEffect(resumeSequence, minuteClock, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
         val date = clock.value.toLocalDate()
         if (date.toEpochDay() in prefs.awayDays) {
             app.lesson.system.LessonLiveUpdate.end(context)
@@ -258,7 +259,7 @@ import java.util.Locale
             } else app.lesson.system.LessonLiveUpdate.end(context)
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
-    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, clock.value.hour, clock.value.minute) {
+    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, minuteClock) {
         val day = clock.value.toLocalDate()
         val base = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == day.toEpochDay() })
         val scheduled = ScheduleChangeResolver.effective(base, subjects, day, prefs.schoolClass, scheduleChanges).lessons
@@ -487,9 +488,9 @@ $recognized"""
         }
         return
     }
-    val currentDay = clock.value.toLocalDate()
+    val currentDay = minuteClock.toLocalDate()
     val currentDayLessons = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in (closedLessonDays + prefs.awayDays), temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
-    val currentLessonState = LessonTimetable.contextState(ScheduleChangeResolver.effective(currentDayLessons, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons, clock.value.hour * 60 + clock.value.minute)
+    val currentLessonState = LessonTimetable.contextState(ScheduleChangeResolver.effective(currentDayLessons, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons, minuteClock.hour * 60 + minuteClock.minute)
     val activeLessonNow = (currentLessonState as? LessonContextState.Active)?.lesson
     fun openQuickLesson(lesson: LessonEntity) {
         aiLessonSubjectId = lesson.subjectId
@@ -512,11 +513,15 @@ $recognized"""
         label = "dock-collapse",
     )
     val density = LocalDensity.current
-    val dockScrollConnection = remember(tab, showDock, density) {
+    val dockScrollConnection = remember(tab, showDock, density, dockBackdrop) {
         object : NestedScrollConnection {
             private var distance = 0f
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (kotlin.math.abs(consumed.y) > 0.5f && dockBackdrop != null) {
+                    dockBackdrop.lastScrollAt = android.os.SystemClock.uptimeMillis()
+                    dockBackdrop.scrolling = true
+                }
                 if (!showDock || tab !in 0..2) return Offset.Zero
                 if (available.y > 0.5f) {
                     // A downward pull at the start of the list always restores the full dock.
@@ -539,6 +544,16 @@ $recognized"""
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 distance = 0f
                 return Velocity.Zero
+            }
+        }
+    }
+    LaunchedEffect(dockBackdrop) {
+        if (dockBackdrop != null) {
+            snapshotFlow { dockBackdrop.scrolling }.collect { scrolling ->
+                if (scrolling) {
+                    while (android.os.SystemClock.uptimeMillis() - dockBackdrop.lastScrollAt < 180L) delay(90)
+                    dockBackdrop.scrolling = false
+                }
             }
         }
     }

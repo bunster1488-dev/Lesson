@@ -34,6 +34,8 @@ import kotlin.math.roundToInt
 
 internal class DockBackdrop(val glass: GraphicsLayer) {
     var pageOrigin by mutableStateOf(Offset.Zero)
+    var scrolling by mutableStateOf(false)
+    var lastScrollAt = 0L
 }
 
 @Composable
@@ -43,15 +45,14 @@ internal fun rememberDockBackdrop(enabled: Boolean): DockBackdrop? {
     return remember(glass) { DockBackdrop(glass) }
 }
 
-/** Draw the page once and record the blur levels from the same bottom strip. */
+/** Reuse one bottom strip at rest and bypass backdrop recording during scroll. */
 @Composable
 internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
     if (backdrop == null) return this
 
+    val background = androidx.compose.material3.MaterialTheme.colorScheme.background
     val navigationInset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
     val page = rememberGraphicsLayer()
-    val soft = rememberGraphicsLayer()
-    val bottom = rememberGraphicsLayer()
     val strong = backdrop.glass
     return onGloballyPositioned { backdrop.pageOrigin = it.positionInRoot() }.drawWithCache {
         val width = size.width.roundToInt().coerceAtLeast(1)
@@ -63,58 +64,39 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
         val fadeBounds = Rect(0f, fadeTop, size.width, size.height)
         val paint = Paint()
 
-        val softMask = Brush.verticalGradient(
+        val mask = Brush.verticalGradient(
             0f to Color.Transparent,
-            .30f to Color.White.copy(alpha = .15f),
-            .54f to Color.White.copy(alpha = .68f),
-            .72f to Color.White,
+            .45f to Color.White.copy(alpha = .28f),
             1f to Color.White,
             startY = fadeTop,
             endY = size.height,
         )
-        val bottomMask = Brush.verticalGradient(
+        val surfaceFade = Brush.verticalGradient(
             0f to Color.Transparent,
-            .39f to Color.Transparent,
-            .69f to Color.White.copy(alpha = .52f),
-            .88f to Color.White,
-            1f to Color.White,
+            1f to background,
             startY = fadeTop,
             endY = size.height,
         )
-        val softRadius = 6.dp.toPx()
-        val bottomRadius = 16.dp.toPx()
-        val strongRadius = 27.dp.toPx()
-        soft.renderEffect = BlurEffect(softRadius, softRadius, TileMode.Clamp)
-        bottom.renderEffect = BlurEffect(bottomRadius, bottomRadius, TileMode.Clamp)
-        strong.renderEffect = BlurEffect(strongRadius, strongRadius, TileMode.Clamp)
+        val radius = 16.dp.toPx()
+        strong.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
         strong.topLeft = IntOffset(0, sampleTop)
 
         onDrawWithContent {
-            page.record { this@onDrawWithContent.drawContent() }
-            drawLayer(page)
-
-            soft.record(size = sampleSize) {
-                translate(top = -sampleTop.toFloat()) { drawLayer(page) }
-            }
-            bottom.record(size = sampleSize) {
-                translate(top = -sampleTop.toFloat()) { drawLayer(page) }
-            }
-            strong.record(size = sampleSize) {
-                translate(top = -sampleTop.toFloat()) { drawLayer(page) }
-            }
-
-            drawIntoCanvas { canvas ->
-                canvas.saveLayer(fadeBounds, paint)
-                translate(top = sampleTop.toFloat()) { drawLayer(soft) }
-                drawRect(softMask, blendMode = BlendMode.DstIn)
-                canvas.restore()
-
-                // Fully replace the page near the system gesture bar, so sharp text
-                // cannot show through with a blurred halo around it.
-                canvas.saveLayer(fadeBounds, paint)
-                translate(top = sampleTop.toFloat()) { drawLayer(bottom) }
-                drawRect(bottomMask, blendMode = BlendMode.DstIn)
-                canvas.restore()
+            if (backdrop.scrolling) {
+                drawContent()
+                drawRect(surfaceFade, topLeft = fadeBounds.topLeft, size = fadeBounds.size)
+            } else {
+                page.record { this@onDrawWithContent.drawContent() }
+                drawLayer(page)
+                strong.record(size = sampleSize) {
+                    translate(top = -sampleTop.toFloat()) { drawLayer(page) }
+                }
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(fadeBounds, paint)
+                    drawLayer(strong)
+                    drawRect(mask, blendMode = BlendMode.DstIn)
+                    canvas.restore()
+                }
             }
         }
     }
@@ -127,9 +109,13 @@ internal fun Modifier.dockGlass(backdrop: DockBackdrop?, surface: Color): Modifi
 
     var origin by remember(backdrop) { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
-        val offset = backdrop.pageOrigin - origin
-        translate(offset.x, offset.y) { drawLayer(backdrop.glass) }
-        drawRect(surface)
+        if (backdrop.scrolling) {
+            drawRect(surface.copy(alpha = 1f))
+        } else {
+            val offset = backdrop.pageOrigin - origin
+            translate(offset.x, offset.y) { drawLayer(backdrop.glass) }
+            drawRect(surface)
+        }
         drawContent()
     }
 }

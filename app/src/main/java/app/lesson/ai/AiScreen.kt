@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,21 +70,76 @@ import kotlinx.coroutines.withContext
     val savedRemoteConfig = remember { RemoteAiConfigStore.loadPublic(context) }
     var remoteEndpoint by rememberSaveable { mutableStateOf(savedRemoteConfig?.endpoint.orEmpty()) }
     var remoteModel by rememberSaveable { mutableStateOf(savedRemoteConfig?.model.orEmpty()) }
-    var remoteKey by rememberSaveable { mutableStateOf("") }
+    var remoteKey by remember { mutableStateOf("") }
     var providerSettingsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showChatTools by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var savedProvider by remember { mutableStateOf(savedRemoteConfig) }
+    var modelPicker by remember { mutableStateOf(false) }
+    var modelCatalog by remember { mutableStateOf(emptyList<ApiChatModel>()) }
+    var catalogEndpoint by remember { mutableStateOf("") }
+    var modelLoading by remember { mutableStateOf(false) }
+    var modelError by remember { mutableStateOf(false) }
+    val knownVision = modelCatalog.firstOrNull { catalogEndpoint == savedProvider?.endpoint && it.id == savedProvider?.model }?.vision
+    val chatList = rememberLazyListState()
+    val settingsList = rememberLazyListState()
     var remoteConsent by rememberSaveable { mutableStateOf(false) }
     var chatAttachmentUris by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var lastSentAttachmentNames by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var officialModelInfo by remember { mutableStateOf<OpenRouterModelInfo?>(null) }
     var modelCheckFinished by remember { mutableStateOf(false) }
-    val chatAttachments = remember(chatAttachmentUris) {
-        chatAttachmentUris.mapNotNull { value -> runCatching { describeChatAttachment(context, Uri.parse(value)) }.getOrNull() }
+    val chatAttachments by produceState(emptyList<AiChatAttachment>(), chatAttachmentUris) {
+        val uris = chatAttachmentUris
+        value = withContext(Dispatchers.IO) {
+            uris.mapNotNull { uri -> runCatching { describeChatAttachment(context, Uri.parse(uri)) }.getOrNull() }
+        }
     }
     val hasVisualAttachments = chatAttachments.any { it.mimeType.startsWith("image/", true) || it.mimeType.equals("application/pdf", true) || it.name.endsWith(".pdf", true) }
-    val canSendAttachments = chatAttachments.none { it.mimeType.startsWith("image/", true) || it.mimeType.equals("application/pdf", true) || it.name.endsWith(".pdf", true) } ||
-        (state.remoteEnabled && remoteConsent)
+    val cloudReady = state.remoteEnabled && remoteConsent
+    val allowImageInput = cloudReady && knownVision != false
+    val canSendAttachments = chatAttachments.none { it.mimeType.startsWith("image/", true) } || allowImageInput
     val chatQuestion = prompt.trim().ifBlank { if (chatAttachments.isNotEmpty()) w.t("Please analyze the attached file.", "Проанализируй прикреплённый файл.", "Analizează fișierul atașat.") else "" }
-    val canAsk = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && canSendAttachments && chatQuestion.isNotBlank()
+    val canAsk = (if (state.remoteEnabled) cloudReady else state.modelBytes > 0) && canSendAttachments && chatAttachments.map { it.uri } == chatAttachmentUris && chatQuestion.isNotBlank()
+    fun refreshProvider(resetConsent: Boolean) {
+        savedProvider = RemoteAiConfigStore.loadPublic(context)
+        if (resetConsent) remoteConsent = false
+    }
+    fun openModels() {
+        if (modelLoading) return
+        modelPicker = true
+        modelLoading = true
+        modelError = false
+        modelCatalog = emptyList()
+        val endpoint = if (showSettings) remoteEndpoint else savedProvider?.endpoint.orEmpty()
+        val key = if (showSettings) remoteKey else ""
+        scope.launch {
+            try {
+                val models = withContext(Dispatchers.IO) { vm.listRemoteModels(endpoint, key) }
+                catalogEndpoint = endpoint.trim().trimEnd('/')
+                modelCatalog = models
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                modelError = true
+            } finally {
+                modelLoading = false
+            }
+        }
+    }
+    fun send(question: String) {
+        lastSentAttachmentNames = chatAttachments.map { it.name }
+        vm.generate(question, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId,
+            allowRemote = cloudReady, includeVisualBookPages = visualBookPages, attachments = chatAttachments,
+            generalChat = true, allowImageInput = allowImageInput)
+        prompt = ""
+        chatAttachmentUris = emptyList()
+    }
+    LaunchedEffect(showSettings, state.chatHistory.lastOrNull(), state.chatPending) {
+        if (!showSettings && (state.chatPending.isNotBlank() || state.chatHistory.isNotEmpty())) {
+            val index = (chatList.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            chatList.scrollToItem(index)
+        }
+    }
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
             prompt = initialPrompt
@@ -115,18 +172,24 @@ import kotlinx.coroutines.withContext
         uris.forEach { uri -> runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
         chatAttachmentUris = next
     }
-    LaunchedEffect(remoteEndpoint, remoteModel) {
+    LaunchedEffect(showSettings, remoteEndpoint, remoteModel) {
         officialModelInfo = null
         modelCheckFinished = false
-        if (remoteEndpoint.contains("openrouter.ai", ignoreCase = true) && remoteModel.isNotBlank() && remoteModel != "openrouter/free") {
+        if (showSettings && remoteEndpoint.contains("openrouter.ai", ignoreCase = true) && remoteModel.isNotBlank() && remoteModel != "openrouter/free") {
             kotlinx.coroutines.delay(450)
             val result = runCatching { withContext(Dispatchers.IO) { OpenRouterModelCatalog.find(remoteModel) } }.getOrNull()
             officialModelInfo = result
             modelCheckFinished = true
         }
     }
+    Column(Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 840.dp)) {
+        Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !showSettings, onClick = { showSettings = false }, label = { Text(w.t("Chat", "Чат", "Chat")) })
+            FilterChip(selected = showSettings, onClick = { showSettings = true }, label = { Text(w.t("Settings", "Настройки", "Setări")) })
+        }
     LazyColumn(
-        Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 840.dp),
+        Modifier.weight(1f).fillMaxWidth(),
+        state = if (showSettings) settingsList else chatList,
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -140,6 +203,7 @@ import kotlinx.coroutines.withContext
                 }
             }
         }
+        if (showSettings) {
         item {
             Text(w.t("Choose how Lesson AI runs", "Выберите, как работает AI", "Alege cum rulează AI Lesson"), style = MaterialTheme.typography.titleLarge)
             Text(w.t("Use a model on this phone or connect a remote provider.", "Используйте модель на телефоне или подключите облачный провайдер.", "Folosește un model de pe telefon sau conectează un furnizor la distanță."), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -152,7 +216,8 @@ import kotlinx.coroutines.withContext
                     LessonButton(enabled = !state.busy, onClick = {
                         if (vm.saveRemoteConfig("https://api.llmfaucet.dev/v1", "auto", "free")) {
                             vm.setRemoteEnabled(true)
-                            remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = "free"
+                            remoteEndpoint = "https://api.llmfaucet.dev/v1"; remoteModel = "auto"; remoteKey = ""
+                            refreshProvider(resetConsent = true)
                         }
                     }) { Text(if (state.remoteEnabled && remoteEndpoint == "https://api.llmfaucet.dev/v1") w.t("Free AI is connected", "Бесплатный AI подключён", "AI gratuit este conectat") else w.t("Connect free AI automatically", "Подключить бесплатный AI", "Conectează AI gratuit")) }
                     if (state.remoteConfigured) {
@@ -191,14 +256,20 @@ import kotlinx.coroutines.withContext
                             }, style = MaterialTheme.typography.bodySmall, color = if (capability?.acceptsImages == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    LessonOutlinedButton(enabled = remoteEndpoint.isNotBlank() && !state.busy, onClick = ::openModels) { Text(w.t("Load API models", "Загрузить модели API", "Încarcă modele API")) }
                     OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (state.remoteConfigured) w.t("API key · saved, enter to replace", "API-ключ · сохранён, введите новый для замены", "Cheie API · salvată, introdu pentru înlocuire") else w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = canEditRemote)
                     LessonTextButton(enabled = canEditRemote, onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         remoteKey = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                     }) { Text(w.t("Paste key from clipboard", "Вставить ключ из буфера", "Lipește cheia din clipboard")) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LessonButton(enabled = canEditRemote && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { if (vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)) remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
-                        if (state.remoteConfigured) LessonTextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
+                        val useSavedKey = remoteKey.isBlank() && savedProvider?.endpoint == remoteEndpoint.trim().trimEnd('/')
+                        LessonButton(enabled = canEditRemote && !state.busy && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (useSavedKey || remoteKey == "free" || remoteKey.length >= 8), onClick = {
+                            val saved = if (useSavedKey) vm.selectRemoteModel(remoteEndpoint, remoteModel)
+                                else vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)
+                            if (saved) { remoteKey = ""; refreshProvider(resetConsent = !useSavedKey) }
+                        }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
+                        if (state.remoteConfigured) LessonTextButton(enabled = canEditRemote, onClick = { vm.clearRemoteConfig(); refreshProvider(resetConsent = true) }) { Text(w.t("Remove", "Удалить", "Șterge")) }
                     }
                     if (state.remoteConfigured) {
                         Text(w.t("✓ Provider and API key saved securely on this phone. The key is hidden; enter a new one above to replace it.", "✓ Провайдер и API-ключ сохранены на этом телефоне. Ключ скрыт; введите новый выше, чтобы заменить его.", "✓ Furnizorul și cheia API sunt salvate securizat pe acest telefon. Cheia este ascunsă; introdu una nouă pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -312,6 +383,43 @@ import kotlinx.coroutines.withContext
                 Switch(checked = useNotes, onCheckedChange = { useNotes = it }, enabled = !state.busy)
             }
         }
+        } else {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !state.remoteEnabled, enabled = !state.busy,
+                    onClick = { vm.setRemoteEnabled(false) }, label = { Text(w.t("Local", "Локально", "Local")) })
+                FilterChip(selected = state.remoteEnabled, enabled = !state.busy,
+                    onClick = { if (savedProvider == null) showSettings = true else vm.setRemoteEnabled(true) },
+                    label = { Text("API") })
+            }
+            if (state.remoteEnabled) {
+                LessonOutlinedButton(enabled = !state.busy, onClick = ::openModels) {
+                    Text(savedProvider?.model ?: w.t("Choose model", "Выбрать модель", "Alege modelul"))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(remoteConsent, { remoteConsent = it }, enabled = !state.busy)
+                    Text(w.t("Send messages and selected files to this provider", "Разрешить передачу сообщений и выбранных файлов провайдеру", "Trimite mesajele și fișierele alese furnizorului"))
+                }
+            } else if (state.modelBytes == 0L) {
+                LessonTextButton(onClick = { showSettings = true }) {
+                    Text(w.t("Install a local model", "Установить локальную модель", "Instalează un model local"))
+                }
+            }
+        }
+        items(state.chatHistory) { turn ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(turn.question, style = MaterialTheme.typography.titleSmall)
+                if (turn.attachments.isNotEmpty()) Text(turn.attachments.joinToString(), style = MaterialTheme.typography.bodySmall)
+                if (turn == state.chatHistory.lastOrNull()) {
+                    remember(turn.answer) { AiVisualizationParser.parse(turn.answer) }?.let { AiAnswerVisualization(it) }
+                }
+                SelectionContainer { Text(turn.answer) }
+            }
+        }
+        if (state.chatPending.isNotBlank()) item {
+            Text(state.chatPending, style = MaterialTheme.typography.titleSmall)
+            if (state.answer.isNotBlank()) SelectionContainer { Text(state.answer) }
+        }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 LessonOutlinedButton(enabled = !state.busy && chatAttachmentUris.size < 5, onClick = { attach.launch(arrayOf("image/*", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json")) }) {
@@ -321,10 +429,10 @@ import kotlinx.coroutines.withContext
             }
             if (chatAttachments.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    chatAttachments.forEachIndexed { index, file ->
+                    chatAttachments.forEach { file ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("${file.name} · ${file.mimeType}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                            LessonTextButton(enabled = !state.busy, onClick = { chatAttachmentUris = chatAttachmentUris.toMutableList().apply { removeAt(index) } }) { Text("×") }
+                            LessonTextButton(enabled = !state.busy, onClick = { chatAttachmentUris = chatAttachmentUris.filterNot { it == file.uri } }) { Text("×") }
                         }
                     }
                     if (hasVisualAttachments) Text(
@@ -338,6 +446,11 @@ import kotlinx.coroutines.withContext
             OutlinedTextField(value = prompt, onValueChange = { if (it.length <= 4000) prompt = it }, label = { Text(w.t("What are you studying?", "Что вы изучаете?", "Ce studiezi?")) }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, minLines = 3, supportingText = { Text("${prompt.length}/4000") })
         }
         item {
+            LessonTextButton(onClick = { showChatTools = !showChatTools }) {
+                Text(w.t("Chat tools", "Инструменты чата", "Instrumente chat"))
+            }
+        }
+        if (showChatTools) item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 LessonOutlinedButton(
                     enabled = chatQuestion.isNotBlank() && !state.busy && !imageSearchBusy,
@@ -364,18 +477,20 @@ import kotlinx.coroutines.withContext
                             "Объясни это визуально. Для процесса добавь короткую цепочку этапов через стрелки (A -> B -> C). Для сравнения чисел добавь таблицу Markdown с числовым столбцом. Затем объясни схему простыми словами: ",
                             "Explică vizual. Pentru un proces, include o succesiune scurtă cu săgeți (A -> B -> C). Pentru valori numerice, include un tabel Markdown compact cu o coloană numerică. Apoi explică pe scurt: "
                         ) + chatQuestion
-                        lastSentAttachmentNames = chatAttachments.map { it.name }
-                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments)
-                        chatAttachmentUris = emptyList()
+                        send(visualPrompt)
                     }
                 ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
             }
             Text(w.t("The image search phrase is sent to Wikimedia Commons. Image author and license are shown with each result.", "Фраза поиска отправляется в Wikimedia Commons. Автор и лицензия показаны у каждого изображения.", "Expresia de căutare este trimisă la Wikimedia Commons. Autorul și licența apar pentru fiecare rezultat."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (imageSearchBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(w.t("Searching freely licensed images…", "Ищем свободно лицензированные изображения…", "Se caută imagini cu licență liberă…")) }
-        if (imageSearchFailed) item { Text(w.t("Image search failed. Check your internet connection and retry.", "Не удалось выполнить поиск. Проверьте интернет и повторите попытку.", "Căutarea a eșuat. Verifică internetul și încearcă din nou."), color = MaterialTheme.colorScheme.error) }
-        items(commonsImages) { image ->
-            val bitmap = remember(image.imageBytes) { BitmapFactory.decodeByteArray(image.imageBytes, 0, image.imageBytes.size)?.asImageBitmap() }
+        if (showChatTools && imageSearchBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(w.t("Searching freely licensed images…", "Ищем свободно лицензированные изображения…", "Se caută imagini cu licență liberă…")) }
+        if (showChatTools && imageSearchFailed) item { Text(w.t("Image search failed. Check your internet connection and retry.", "Не удалось выполнить поиск. Проверьте интернет и повторите попытку.", "Căutarea a eșuat. Verifică internetul și încearcă din nou."), color = MaterialTheme.colorScheme.error) }
+        if (showChatTools) items(commonsImages) { image ->
+            val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, image.imageBytes) {
+                value = withContext(Dispatchers.Default) {
+                    BitmapFactory.decodeByteArray(image.imageBytes, 0, image.imageBytes.size)?.asImageBitmap()
+                }
+            }
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     bitmap?.let { Image(it, contentDescription = image.title, modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Fit) }
@@ -390,11 +505,9 @@ import kotlinx.coroutines.withContext
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.retrying && state.retryAttempt == 0) w.t("This model cannot read images; continuing with textbook text.", "Эта модель не читает изображения; продолжаю по тексту учебника.", "Acest model nu poate citi imagini; continui folosind textul manualului.") else if (state.retrying) w.t("Connection issue · retry ${state.retryAttempt} in ${state.retryDelayMillis / 1000}s", "Проблема соединения · попытка ${state.retryAttempt} через ${state.retryDelayMillis / 1000} с", "Problemă de conexiune · încercarea ${state.retryAttempt} în ${state.retryDelayMillis / 1000}s") else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
-            } else LessonButton(onClick = {
-                lastSentAttachmentNames = chatAttachments.map { it.name }
-                vm.generate(chatQuestion, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments)
-                chatAttachmentUris = emptyList()
-            }, enabled = canAsk) { Text(if (state.remoteEnabled && remoteConsent) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
+            } else LessonButton(onClick = { send(chatQuestion) }, enabled = canAsk) {
+                Text(w.t("Send", "Отправить", "Trimite"))
+            }
         }
         state.problem?.let { problem -> item {
             Text(when (problem) {
@@ -429,18 +542,59 @@ import kotlinx.coroutines.withContext
         }
         if (state.stopped && !state.busy) item {
             Text(w.t("Stopped. Any response shown may be incomplete.", "Остановлено. Показанный ответ может быть неполным.", "Oprit. Răspunsul afișat poate fi incomplet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LessonButton(enabled = state.studySession?.pendingQuestion?.isNotBlank() == true || prompt.isNotBlank(), onClick = {
+            LessonButton(enabled = state.chatPending.isNotBlank() || state.studySession?.pendingQuestion?.isNotBlank() == true || prompt.isNotBlank(), onClick = {
                 vm.resumePending(gpu, useNotes, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
             }) { Text(w.t("Continue request", "Продолжить запрос", "Continuă cererea")) }
         }
-        if (state.answer.isNotBlank()) item {
+        if (state.answer.isNotBlank() && state.chatHistory.isEmpty() && state.chatPending.isBlank()) item {
             Text(w.t("Model response", "Ответ модели", "Răspunsul modelului"), style = MaterialTheme.typography.titleMedium)
             if (lastSentAttachmentNames.isNotEmpty()) Text(w.t("Attached: ", "Вложено: ", "Atașat: ") + lastSentAttachmentNames.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AiVisualizationParser.parse(state.answer)?.let { AiAnswerVisualization(it) }
             SelectionContainer { Text(state.answer) }
         }
         item { Text(w.t("Model answers may be wrong. Check calculations and sources. This session stays in memory and is not included in backups.", "Модель может ошибаться. Проверяйте вычисления и источники. Сеанс хранится в памяти и не включается в резервные копии.", "Modelul poate greși. Verifică calculele și sursele. Sesiunea se păstrează în memorie și nu este inclusă în copiile de siguranță."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { Spacer(Modifier.height(80.dp)) }
+        }
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+    }
+    if (modelPicker) Dialog(onDismissRequest = { modelPicker = false }) {
+        Surface(shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(w.t("API models", "Модели API", "Modele API"), style = MaterialTheme.typography.titleLarge)
+                if (modelLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (modelError || modelCatalog.isEmpty()) {
+                    Text(w.t("No models loaded. Check the endpoint and API key.", "Модели не загружены. Проверьте адрес API и ключ.", "Modelele nu s-au încărcat. Verifică adresa API și cheia."))
+                    LessonTextButton(onClick = ::openModels) { Text(w.t("Retry", "Повторить", "Reîncearcă")) }
+                } else LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    items(modelCatalog, key = { it.id }) { model ->
+                        LessonTextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                            if (showSettings) remoteModel = model.id
+                            else if (savedProvider?.let { vm.selectRemoteModel(it.endpoint, model.id) } == true) {
+                                remoteModel = model.id
+                                refreshProvider(resetConsent = false)
+                            }
+                            modelPicker = false
+                        }) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(model.name)
+                                val cost = when (model.free) {
+                                    true -> w.t("Free", "Бесплатная", "Gratuit")
+                                    false -> w.t("Paid", "Платная", "Cu plată")
+                                    null -> w.t("Price unknown", "Цена не указана", "Preț necunoscut")
+                                }
+                                val capability = when (model.vision) {
+                                    true -> "Vision"
+                                    false -> w.t("No vision", "Без Vision", "Fără vision")
+                                    null -> w.t("Vision unknown", "Vision не указан", "Vision necunoscut")
+                                }
+                                Text("$cost · $capability", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                LessonTextButton(onClick = { modelPicker = false }) { Text(w.cancel) }
+            }
+        }
     }
     if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false }, title = { Text(w.t("Remove local model?", "Удалить локальную модель?", "Ștergi modelul local?")) }, text = { Text(w.t("School data is kept. You can import a model again later.", "Учебные данные сохранятся. Позже можно снова импортировать модель.", "Datele școlare sunt păstrate. Poți importa din nou un model mai târziu.")) }, confirmButton = { LessonTextButton(onClick = { confirmRemove = false; vm.removeModel() }) { Text(w.delete) } }, dismissButton = { LessonTextButton(onClick = { confirmRemove = false }) { Text(w.cancel) } })
 }

@@ -268,3 +268,15 @@
 
 - Two levels of true backdrop blur blend toward the bottom edge using the navigation inset. At the gesture area the strongest edge layer fully replaces the sharp page pixels. The matte dock remains a separate surface.
 - Compared the same populated Planner position in 8.39 and 8.40 on API 35. A timetable row visible below the dock in 8.39 is diffused in 8.40, while the system gesture indicator stays sharp. Also checked the compact dock during scrolling.
+
+## Android button gesture and drawing
+
+- Shared Lesson buttons claim drags after touch slop, preserve ordinary taps and accessibility clicks, and allow page scrolling from outside the button. The face follows the gesture through a bounded spring. The hit target remains in layout coordinates.
+- The press-only matte and contact light stay on the face. An outer halo uses half the declared neighbor gap, up to 64 dp. A velocity-directed trail runs only after pointer release. The spring values and visual limits are Lesson design choices.
+- Built Android debug APKs and passed two geometry assertions and the Android 15 gesture test. The test verifies that drags on the button neither scroll nor click, a tap clicks, and a swipe outside scrolls.
+
+## Android scrolling and AI chat
+
+- The floating dock uses a surface gradient during scrolling and one shared bottom blur at rest. The planner caches schedule and task filtering between unchanged inputs.
+- AI opens in chat with document attachments, separate local and API mode controls, and an authenticated model catalog. Model metadata determines the free tier and vision labels. Chat history is kept in memory.
+- Built and signed the ARM64 debug APK and compiled the Android test APK. Four targeted unit tests passed. Device frame timing and live provider requests remain unverified.
