@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.lerp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -66,6 +67,8 @@ fun LessonDock(
     onMenu: () -> Unit,
     reducedMotion: Boolean,
     menuOpen: Boolean = false,
+    collapseProgress: State<Float> = remember { mutableFloatStateOf(0f) },
+    modifier: Modifier = Modifier,
 ) {
     val w = LocalWords.current
     val labels = listOf(w.today, w.planner, w.progress)
@@ -134,8 +137,8 @@ fun LessonDock(
         }
     }
     val scheme = MaterialTheme.colorScheme
-    // Lift the dock off the AMOLED canvas with translucent graphite instead of pure black.
-    val panel = if (scheme.background == Color.Black) Color(0xE62D2E32) else scheme.surface.copy(alpha = 0.94f)
+    // The dock remains untinted; the page supplies the backdrop blur.
+    val panel = if (android.os.Build.VERSION.SDK_INT >= 31) Color.Transparent else scheme.surfaceContainerHigh
     val ink = scheme.onSurface
     val secondaryInk = scheme.onSurfaceVariant
     val edge = scheme.outlineVariant
@@ -144,20 +147,24 @@ fun LessonDock(
     val lensFill = androidx.compose.ui.graphics.lerp(neutralLens, scheme.primary, 0.22f)
     val lensInk = if (lensFill.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
     val pillShape = RoundedCornerShape(38.dp)
+    val collapse = collapseProgress.value.coerceIn(0f, 1f)
+    val dockHeight = lerp(62.dp, 49.dp, collapse)
+    val horizontalInset = lerp(20.dp, 18.dp, collapse)
+    val gap = 12.dp
 
     // Menu position is intentionally physical LEFT; tab order still follows the system RTL order.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = horizontalInset, vertical = lerp(10.dp, 8.dp, collapse)),
+            horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(62.dp)
-                    .lessonElastic(menuSource, reducedMotion)
+                Modifier.size(dockHeight)
+                    .lessonElastic(menuSource, reducedMotion, faceShape = CircleShape, neighborGap = gap)
                     .clip(CircleShape)
                     .background(panel)
-                    .dockEdge(edge, 40f)
+                    .dockEdge(edge, dockHeight.value / 2f)
                     .selectable(
                         selected = menuOpen || selected == -1,
                         interactionSource = menuSource,
@@ -176,7 +183,7 @@ fun LessonDock(
             }
             Box(
                 Modifier.weight(1f)
-                    .heightIn(min = 62.dp)
+                    .height(dockHeight)
                     .onSizeChanged { pillWidth = it.width }
                     .clip(pillShape)
                     .background(panel)
@@ -248,8 +255,9 @@ fun LessonDock(
                     val direction = if (reducedMotion) 0f else (velocity / 7f).coerceIn(-1f, 1f)
                     val stretch = abs(direction) * 0.31f
                     val cell = size.width / 3f
-                    val width = (cell - 12.dp.toPx()) * (1f + stretch + 0.12f * press)
-                    val height = (size.height - 12.dp.toPx()) * (1f - 0.21f * stretch - 0.09f * press)
+                    val edgeInset = lerp(12.dp, 9.dp, collapse).toPx()
+                    val width = (cell - lerp(12.dp, 16.dp, collapse).toPx()) * (1f + stretch + 0.12f * press)
+                    val height = (size.height - edgeInset) * (1f - 0.21f * stretch - 0.09f * press)
                     val centerX = (index + 0.5f + direction * 0.07f) * cell
                     val left = (centerX - width / 2f)
                         .coerceIn(6.dp.toPx(), (size.width - width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
@@ -282,12 +290,12 @@ fun LessonDock(
                     drawPath(lensPath, edge.copy(alpha = 0.94f), alpha = alpha, style = Stroke(1.25.dp.toPx()))
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         labels.forEachIndexed { index, label ->
                             val active = selected == index
                             val animatedSelection = if (hovered >= 0) hovered == index else active
                             Column(
-                                Modifier.weight(1f).heightIn(min = 54.dp)
+                                Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
                                     .selectable(
                                         selected = active,
                                         interactionSource = sources[index],
@@ -296,17 +304,20 @@ fun LessonDock(
                                         onClick = { latestSelect(index) },
                                     )
                                     .semantics(mergeDescendants = true) { contentDescription = label }
-                                    .padding(horizontal = 3.dp, vertical = 7.dp),
+                                    .padding(horizontal = 3.dp, vertical = lerp(4.dp, 1.dp, collapse)),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalArrangement = Arrangement.Center,
                             ) {
                 CompositionLocalProvider(LocalContentColor provides if (animatedSelection) lensInk else secondaryInk) {
                                     LessonNavIcon(index, animatedSelection, reducedMotion, Modifier.size(23.dp))
                                 }
+                                Spacer(Modifier.height(lerp(3.dp, 0.dp, collapse)))
+                                Box(Modifier.height(lerp(12.dp, 0.dp, collapse)).graphicsLayer { alpha = 1f - collapse }) {
                 Text(label, color = if (active) lensInk else secondaryInk, fontSize = 10.sp,
                                     lineHeight = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clearAndSetSemantics { })
+                                }
                             }
                         }
                     }

@@ -1,5 +1,6 @@
 <template>
   <div class="screen">
+    <div if="{{ !showTimetable }}" class="clock-screen">
     <div class="topline">
       <text class="brand">LESSON</text>
       <text class="day">{{ dateLabel }}</text>
@@ -18,7 +19,7 @@
       <text class="eyebrow">СЕЙЧАС · УРОК {{ lesson.number }}</text>
       <text class="subject">{{ lesson.subject }}</text>
       <text class="countdown" style="opacity: {{ countdownOpacity }}; transform: translateY({{ countdownShiftY }}px)">{{ remainingLabel }}</text>
-      <text class="next">ДАЛЕЕ · {{ nextLabel }}</text>
+      <text class="next">{{ detailLabel }}</text>
     </div>
     <div if="{{ phase === 'break' || phase === 'upcoming' }}" class="lesson">
       <text class="eyebrow">{{ phaseLabel }}</text>
@@ -35,6 +36,28 @@
       <text class="sync-button-label">{{ syncButtonLabel }}</text>
     </div>
     <text class="footer">{{ footerLabel }}</text>
+    <div class="sync-button" onclick="openTimetable">
+      <text class="sync-button-label">Расписание</text>
+    </div>
+    </div>
+
+    <div if="{{ showTimetable }}" class="timetable">
+      <div class="topline">
+        <text class="brand">Расписание</text>
+        <div class="day-step" onclick="closeTimetable"><text class="day-step-label">×</text></div>
+      </div>
+      <div class="day-selector">
+        <div class="day-step" onclick="previousDay"><text class="day-step-label">‹</text></div>
+        <text class="day">{{ timetableDayLabel }}</text>
+        <div class="day-step" onclick="nextDay"><text class="day-step-label">›</text></div>
+      </div>
+      <list class="timetable-list">
+        <list-item for="{{ timetableRows }}" type="lesson" class="timetable-row">
+          <text class="timetable-time">{{ $item.time }}</text>
+          <text class="timetable-subject">{{ $item.subject }}</text>
+        </list-item>
+      </list>
+    </div>
   </div>
 </template>
 
@@ -63,6 +86,10 @@ function countdown(seconds) {
 export default {
   private: {
     now: new Date(),
+    showTimetable: false,
+    timetableDay: 1,
+    timetableDayLabel: '',
+    timetableRows: [],
     clockHours: '--',
     clockMinutes: '--',
     clockSeconds: '--',
@@ -116,7 +143,7 @@ export default {
           this.schedule = DEFAULT_WEEKLY_SCHEDULE
         }
         this.tick()
-        if (!this.hasSchedule()) this.scheduleSyncRetry()
+        if (this.schedule === DEFAULT_WEEKLY_SCHEDULE) this.scheduleSyncRetry()
       },
       fail: () => { this.schedule = DEFAULT_WEEKLY_SCHEDULE }
     })
@@ -144,7 +171,7 @@ export default {
     this.startClock()
     this.restoreDiagnosisTimeout()
     this.checkConnection()
-    if (!this.hasSchedule()) this.scheduleSyncRetry()
+    if (this.schedule === DEFAULT_WEEKLY_SCHEDULE) this.scheduleSyncRetry()
   },
   onHide() {
     this.visible = false
@@ -170,10 +197,11 @@ export default {
   },
   scheduleClockTick() {
     if (!this.visible) return
+    const milliseconds = new Date(Date.now() + this.clockOffsetMs).getMilliseconds()
     this.timer = setTimeout(() => {
       this.tick()
       this.scheduleClockTick()
-    }, 100)
+    }, 1004 - milliseconds)
   },
   checkConnection() {
     if (!this.connect) return
@@ -200,10 +228,10 @@ export default {
   },
   scheduleSyncRetry() {
     this.stopSyncRetry()
-    if (!this.visible || this.hasSchedule()) return
+    if (!this.visible || this.schedule !== DEFAULT_WEEKLY_SCHEDULE) return
     this.syncTimer = setTimeout(() => {
+      this.syncTimer = null
       this.checkConnection()
-      this.scheduleSyncRetry()
     }, 12000)
   },
   stopSyncRetry() {
@@ -422,6 +450,27 @@ export default {
     this.diagnosisDeadline = 0
     storage.set({ key: DIAGNOSIS_KEY, value: JSON.stringify({ pending: false, deadline: 0 }) })
   },
+  openTimetable() {
+    const weekday = this.now.getDay()
+    this.timetableDay = weekday >= 1 && weekday <= 5 ? weekday : 1
+    this.updateTimetable()
+    this.showTimetable = true
+  },
+  closeTimetable() { this.showTimetable = false },
+  previousDay() {
+    this.timetableDay = this.timetableDay === 1 ? 5 : this.timetableDay - 1
+    this.updateTimetable()
+  },
+  nextDay() {
+    this.timetableDay = this.timetableDay === 5 ? 1 : this.timetableDay + 1
+    this.updateTimetable()
+  },
+  updateTimetable() {
+    this.timetableDayLabel = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница'][this.timetableDay - 1]
+    this.timetableRows = DEFAULT_WEEKLY_SCHEDULE
+      .filter(lesson => lesson.day === this.timetableDay)
+      .map(lesson => ({ subject: lesson.subject, time: this.time(lesson.start) + '–' + this.time(lesson.end) }))
+  },
   time(minute) {
     return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
   },
@@ -452,4 +501,12 @@ export default {
 .sync-button { margin-top: 8px; border: 1px solid #54545c; border-radius: 12px; padding: 7px 8px; align-items: center; }
 .sync-button-label { color: #d3ff65; font-size: 8px; font-weight: 700; letter-spacing: 0.4px; text-align: center; }
 .footer { color: #a1a1a8; font-size: 8px; margin-top: 7px; }
+.clock-screen, .timetable { width: 100%; flex-direction: column; }
+.day-selector { width: 100%; margin-top: 8px; justify-content: space-between; align-items: center; }
+.day-step { width: 28px; height: 28px; border-radius: 9px; background-color: #242529; justify-content: center; align-items: center; }
+.day-step-label { color: #f5f5f7; font-size: 16px; text-align: center; }
+.timetable-list { width: 100%; height: 238px; margin-top: 5px; }
+.timetable-row { height: 37px; width: 100%; flex-direction: column; justify-content: center; border-bottom: 1px solid #303136; }
+.timetable-time { color: #b6b6bd; font-size: 9px; }
+.timetable-subject { color: #f5f5f7; font-size: 11px; }
 </style>

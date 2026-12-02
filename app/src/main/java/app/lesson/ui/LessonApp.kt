@@ -29,27 +29,33 @@ import androidx.core.view.WindowCompat
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
+import app.lesson.R
 import app.lesson.ai.AiScreen
 import app.lesson.ai.LessonQuickAccessScreen
 import app.lesson.ai.LessonStudyAssistantScreen
@@ -68,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -140,9 +147,12 @@ import java.util.Locale
     var onboardingOpen by rememberSaveable { mutableStateOf(false) }
     var onboardingName by rememberSaveable { mutableStateOf(prefs.studentName) }
     var onboardingClass by rememberSaveable { mutableStateOf(prefs.schoolClass) }
-    LaunchedEffect(prefs.profileSetupComplete, notificationPromptActive) {
-        if (!prefs.profileSetupComplete) {
-            while (notificationPromptActive) delay(250)
+    var onboardingSeen by rememberSaveable {
+        mutableStateOf(context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
+            .getBoolean("product-tour-seen", prefs.profileSetupComplete))
+    }
+    LaunchedEffect(prefs.profileSetupComplete, onboardingSeen, notificationPromptActive) {
+        if (!prefs.profileSetupComplete && !onboardingSeen && !notificationPromptActive) {
             delay(300)
             onboardingName = prefs.studentName
             onboardingClass = prefs.schoolClass
@@ -493,47 +503,81 @@ $recognized"""
     val activeLessonFocus = tab == 0 && activeLessonNow != null && !settings && !aiOpen && quickLessonPage < 0 &&
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         currentDay.toEpochDay() !in prefs.awayDays
+    val showDock = !settings && !activeLessonFocus
+    var compactDock by remember { mutableStateOf(false) }
+    val dockProgress = animateFloatAsState(
+        targetValue = if (compactDock) 1f else 0f,
+        animationSpec = if (prefs.reducedMotion) snap() else spring(dampingRatio = .78f, stiffness = 360f),
+        label = "dock-collapse",
+    )
+    val density = LocalDensity.current
+    val dockScrollConnection = remember(tab, showDock, density) {
+        object : NestedScrollConnection {
+            private var distance = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!showDock || tab !in 0..2) return Offset.Zero
+                if (available.y > 0.5f) {
+                    // A downward pull at the start of the list always restores the full dock.
+                    compactDock = false
+                    distance = 0f
+                } else if (source == NestedScrollSource.UserInput && kotlin.math.abs(consumed.y) > 0.5f) {
+                    val delta = consumed.y
+                    if (distance * delta < 0f) distance = 0f
+                    distance += delta
+                    val collapseThreshold = with(density) { 34.dp.toPx() }
+                    val expandThreshold = with(density) { 24.dp.toPx() }
+                    if (distance <= -collapseThreshold || distance >= expandThreshold) {
+                        compactDock = distance < 0f
+                        distance = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                distance = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+    LaunchedEffect(tab, showDock) { compactDock = false }
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
-    Box(Modifier.fillMaxSize()) {
-    Scaffold(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to MaterialTheme.colorScheme.surfaceContainer,
-            0.055f to MaterialTheme.colorScheme.background,
-            0.94f to MaterialTheme.colorScheme.background,
-            1f to MaterialTheme.colorScheme.surfaceContainer
-        )
-    )), containerColor=Color.Transparent, contentColor=MaterialTheme.colorScheme.onBackground, snackbarHost={LessonSnackbarHost(snackbar)},
-        bottomBar={if(!settings && !activeLessonFocus) Box(Modifier.fillMaxWidth()) {
-            // Fade the navigation gesture area into the app surface; avoid the opaque black strip
-            // some launchers/OEM bars paint under the floating controls.
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(112.dp)
-                .blur(20.dp)
-                .background(Brush.verticalGradient(listOf(
-                    Color.Transparent,
-                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.60f),
-                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
-                ))))
-            LessonDock(selected=if(tab<3)tab else -1,onSelect={tab=it;query=""},onMenu={mainMenu=true},reducedMotion=prefs.reducedMotion, menuOpen=mainMenu)
-        }}
-    ) { padding->
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(showDock)
+            .background(MaterialTheme.colorScheme.background),
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        snackbarHost = { LessonSnackbarHost(snackbar) },
+    ) { padding ->
+        val layoutDirection = LocalLayoutDirection.current
         Column(
-            Modifier.fillMaxSize().padding(padding)
+            Modifier.fillMaxSize()
+                // Let the timetable scroll beneath the floating dock and into the gesture inset.
+                // Its own list content padding keeps the final row reachable above the dock.
+                .padding(
+                    start = padding.calculateLeftPadding(layoutDirection),
+                    top = padding.calculateTopPadding(),
+                    end = padding.calculateRightPadding(layoutDirection),
+                    bottom = if (!settings && !activeLessonFocus) 0.dp else padding.calculateBottomPadding()
+                )
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .widthIn(max = 900.dp)
                 .fillMaxHeight()
         ) {
             if (!activeLessonFocus) {
-            Row(Modifier.fillMaxWidth().padding(start=24.dp,end=12.dp,top=8.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start=24.dp,end=12.dp,top=8.dp,bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if(settings)"Lesson" else today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",w.locale)).replaceFirstChar{it.titlecase(w.locale)},fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if(settings)w.settings else listOf(w.today,w.planner,w.progress,w.library)[tab],style = MaterialTheme.typography.headlineMedium, fontSize=30.sp,letterSpacing=(-1).sp)
                 }
-                if(!settings && tab==0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
+                if(!settings && tab==0) LessonIconButton(neighborGap = 12.dp, onClick = { homeWidgetsOpen = true }) {
                     Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
                 }
-                if(!settings) LessonIconButton(onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
-                if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
-                LessonIconButton(onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
+                if(!settings) LessonIconButton(neighborGap = 12.dp, onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
+                if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(neighborGap = 12.dp, onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
+                LessonIconButton(neighborGap = 12.dp, onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
             }
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -696,6 +740,17 @@ $recognized"""
             }
         }
     }
+    if (showDock) {
+        LessonDock(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            collapseProgress = dockProgress,
+            selected = if (tab < 3) tab else -1,
+            onSelect = { tab = it; query = "" },
+            onMenu = { mainMenu = true },
+            reducedMotion = prefs.reducedMotion,
+            menuOpen = mainMenu,
+        )
+    }
     }
     if (mainMenu) LessonMenu(
         options = listOf(
@@ -794,16 +849,29 @@ $recognized"""
             dismissOnClickOutside = false
         )
     ) {
-        LessonOnboardingScreen(
-            initialName = onboardingName,
-            initialClass = onboardingClass,
-            onComplete = { name, schoolClass ->
-                onboardingName = name
-                onboardingClass = schoolClass
-                vm.preferences(prefs.copy(studentName = name, schoolClass = schoolClass, profileSetupComplete = true))
-            },
-            onClose = { onboardingOpen = false }
-        )
+        CompositionLocalProvider(LocalWords provides Words(Locale.getDefault().language)) {
+            LessonOnboardingScreen(
+                initialName = onboardingName,
+                initialClass = onboardingClass,
+                onComplete = { name, schoolClass ->
+                    onboardingSeen = true
+                    context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("product-tour-seen", true).apply()
+                    onboardingName = name
+                    onboardingClass = schoolClass
+                    vm.preferences(prefs.copy(studentName = name, schoolClass = schoolClass, profileSetupComplete = true))
+                },
+                // Completing or skipping the first-run guide both count as seen. It can still be
+                // replayed explicitly from the menu, but never blocks/repeats on later launches.
+                onClose = {
+                    onboardingOpen = false
+                    onboardingSeen = true
+                    context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("product-tour-seen", true).apply()
+                    if (!prefs.profileSetupComplete) vm.preferences(prefs.copy(profileSetupComplete = true))
+                }
+            )
+        }
     }
 }
 

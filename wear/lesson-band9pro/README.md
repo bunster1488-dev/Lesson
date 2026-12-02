@@ -2,6 +2,8 @@
 
 Compact Vela quick app for the CN Smart Band 9 Pro. The phone sends a dated timetable through Xiaomi interconnect; the band keeps the latest schedule locally and shows current/next lesson, break time, and a second-accurate countdown while offline.
 
+Open **Расписание** on the band to browse the seven lessons for any weekday. This view uses the 35-lesson timetable shipped with the app and works on first launch without a phone. The main clock uses the synced daily schedule when available and the built-in week otherwise.
+
 ## Build and checks
 
 ```sh

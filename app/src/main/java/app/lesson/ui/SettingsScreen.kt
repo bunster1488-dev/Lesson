@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +46,9 @@ import java.time.LocalDate
     var shortLessonMinutes by rememberSaveable { mutableStateOf("35") }
     var shortBreakMinutes by rememberSaveable { mutableStateOf("5") }
     var chooseShortStart by rememberSaveable { mutableStateOf(false) }
+    var editAccentColor by rememberSaveable { mutableStateOf(false) }
+    var accentHex by rememberSaveable { mutableStateOf(p.customAccentColor?.let { "%06X".format(0xFFFFFF and it) } ?: "73D7C8") }
+    val parsedAccent = parseAccentHex(accentHex)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
         SectionTitle(w.t("Your profile", "Профиль", "Profilul tău"))
         OutlinedTextField(
@@ -86,13 +90,29 @@ import java.time.LocalDate
             listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->FilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
         }
         Text(w.t("Accent colour","Цвет акцента","Culoare de accent"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=16.dp,bottom=8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = p.customAccentColor == null && p.accent == 0,
+                onClick = { onChange(p.copy(accent = 0, customAccentColor = null)) },
+                label = { Text(w.t("Auto · system", "Авто · цвета системы", "Auto · culorile sistemului")) }
+            )
+            FilterChip(
+                selected = p.customAccentColor != null,
+                onClick = {
+                    accentHex = p.customAccentColor?.let { "%06X".format(0xFFFFFF and it) } ?: "73D7C8"
+                    editAccentColor = true
+                },
+                label = { Text(w.t("Custom colour…", "Свой цвет…", "Culoare proprie…")) },
+                leadingIcon = if (p.customAccentColor != null) ({ Icon(Icons.Outlined.Check, null) }) else null
+            )
+        }
+        Text(w.t("Presets", "Готовые цвета", "Culori prestabilite"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=10.dp,bottom=4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-            SubjectColors.withIndex().toList().chunked(4).forEach { swatches ->
+            SubjectColors.drop(1).mapIndexed { index, color -> index + 1 to color }.chunked(4).forEach { swatches ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterHorizontally)) {
                     swatches.forEach { (i, swatch) ->
-                        val color = if (i == 0) MaterialTheme.colorScheme.primary else swatch
+                        val color = swatch
                         val label = when (i) {
-                            0 -> w.t("System colour", "Цвет системы", "Culoarea sistemului")
                             1 -> w.t("Green", "Зелёный", "Verde")
                             2 -> w.t("Blue", "Голубой", "Albastru")
                             3 -> w.t("Orange", "Оранжевый", "Portocaliu")
@@ -101,17 +121,47 @@ import java.time.LocalDate
                             else -> w.t("Teal", "Бирюзовый", "Turcoaz")
                         }
                         Box(
-                            Modifier.size(48.dp).selectable(p.accent == i, onClick = { onChange(p.copy(accent = i)) }, role = Role.RadioButton)
+                            Modifier.size(48.dp).selectable(p.customAccentColor == null && p.accent == i, onClick = { onChange(p.copy(accent = i, customAccentColor = null)) }, role = Role.RadioButton)
                                 .padding(6.dp).background(color, CircleShape)
                                 .semantics { contentDescription = label },
                             contentAlignment = androidx.compose.ui.Alignment.Center,
                         ) {
-                            if (p.accent == i) Icon(Icons.Outlined.Check, null, tint = if (i == 0) MaterialTheme.colorScheme.onPrimary else Color.Black)
+                            if (p.customAccentColor == null && p.accent == i) Icon(Icons.Outlined.Check, null, tint = if (color.luminance() > .46f) Color.Black else Color.White)
                         }
                     }
                 }
             }
         }
+        if (editAccentColor) AlertDialog(
+            onDismissRequest = { editAccentColor = false },
+            title = { Text(w.t("Your accent colour", "Свой цвет акцента", "Culoare de accent proprie")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(w.t("Enter a six-digit HEX colour.", "Введите цвет в HEX из шести символов.", "Introdu o culoare HEX din șase caractere."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = accentHex,
+                        onValueChange = { accentHex = it.filter { ch -> ch.isDigit() || ch.lowercaseChar() in 'a'..'f' }.take(6).uppercase() },
+                        label = { Text("HEX") },
+                        prefix = { Text("#") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        isError = parsedAccent == null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(28.dp).background(parsedAccent?.let(::Color) ?: MaterialTheme.colorScheme.surfaceVariant, CircleShape))
+                        Text(parsedAccent?.let { "#%06X".format(0xFFFFFF and it) } ?: w.t("Enter 6 hex digits", "Нужно 6 HEX-символов", "Introdu 6 caractere HEX"))
+                    }
+                }
+            },
+            confirmButton = {
+                LessonTextButton(enabled = parsedAccent != null, onClick = {
+                    parsedAccent?.let { onChange(p.copy(accent = 0, customAccentColor = it)) }
+                    editAccentColor = false
+                }) { Text(w.t("Apply", "Применить", "Aplică")) }
+            },
+            dismissButton = { LessonTextButton(onClick = { editAccentColor = false }) { Text(w.cancel) } }
+        )
         ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={Switch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={Switch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(
@@ -231,3 +281,7 @@ import java.time.LocalDate
         Text(w.t("Development build · 0.1.0\nOne app. All features free. Offline first.","Сборка для разработки · 0.1.0\nОдно приложение. Всё бесплатно. Работает офлайн.","Versiune de dezvoltare · 0.1.0\nO singură aplicație. Totul gratuit. Funcționează offline."),color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+private fun parseAccentHex(value: String): Int? = value
+    .trim().removePrefix("#").takeIf { it.length == 6 && it.all { ch -> ch.isDigit() || ch.lowercaseChar() in 'a'..'f' } }
+    ?.let { runCatching { (0xFF000000L or it.toLong(16)).toInt() }.getOrNull() }

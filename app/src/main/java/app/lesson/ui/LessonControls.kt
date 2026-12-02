@@ -2,7 +2,6 @@ package app.lesson.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton as MaterialIconButton
 import androidx.compose.material3.Button as MaterialButton
@@ -14,17 +13,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import kotlinx.coroutines.launch
 
 /** Shared tactile icon control: dark charcoal surface, visible rim and a small release spring. */
 @Composable
@@ -32,14 +26,14 @@ fun LessonIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    neighborGap: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val motion = LocalLessonReducedMotion.current
     val colors = MaterialTheme.colorScheme
     val framed = modifier
-        .lessonElastic(source, reducedMotion = motion, enabled = enabled)
-        .lessonReleaseGlow(source, colors.primary, CircleShape, motion, enabled)
+        .lessonElastic(source, reducedMotion = motion, enabled = enabled, faceShape = CircleShape, neighborGap = neighborGap)
         .clip(CircleShape)
         .background(colors.surfaceContainer)
         .lessonControlOutline(colors.outlineVariant.copy(alpha = 0.88f))
@@ -62,11 +56,10 @@ fun LessonButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val shape: Shape = RoundedCornerShape(18.dp)
+    val shape: Shape = RoundedCornerShape(20.dp)
     MaterialButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled)
-            .lessonReleaseGlow(source, scheme.primary, shape, LocalLessonReducedMotion.current, enabled),
+        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled, faceShape = shape),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
@@ -88,14 +81,13 @@ fun LessonOutlinedButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val shape: Shape = RoundedCornerShape(18.dp)
+    val shape: Shape = RoundedCornerShape(20.dp)
     MaterialOutlinedButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled)
-            .lessonReleaseGlow(source, scheme.primary, shape, LocalLessonReducedMotion.current, enabled),
+        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled, faceShape = shape),
         enabled = enabled,
         shape = shape,
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = scheme.surfaceContainer),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = scheme.surfaceContainerHigh),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.88f)),
         contentPadding = contentPadding,
         interactionSource = source,
@@ -117,8 +109,7 @@ fun LessonTextButton(
     val shape: Shape = RoundedCornerShape(14.dp)
     MaterialTextButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled)
-            .lessonReleaseGlow(source, scheme.primary, shape, LocalLessonReducedMotion.current, enabled),
+        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled, faceShape = shape),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.textButtonColors(containerColor = scheme.surfaceContainerLow),
@@ -127,41 +118,4 @@ fun LessonTextButton(
         interactionSource = source,
         content = content,
     )
-}
-
-/** A restrained accent halo on release; the reduced-motion preference disables it. */
-@Composable
-private fun Modifier.lessonReleaseGlow(
-    source: MutableInteractionSource,
-    color: androidx.compose.ui.graphics.Color,
-    shape: Shape,
-    reducedMotion: Boolean,
-    enabled: Boolean,
-): Modifier {
-    val glow = androidx.compose.runtime.remember(source) { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(source, reducedMotion, enabled) {
-        if (reducedMotion || !enabled) {
-            glow.snapTo(0f)
-        } else {
-            source.interactions.collect { interaction ->
-                when (interaction) {
-                    is PressInteraction.Release -> scope.launch {
-                        glow.snapTo(0.82f)
-                        glow.animateTo(0f, animationSpec = tween(durationMillis = 240))
-                    }
-                    is PressInteraction.Cancel -> scope.launch {
-                        glow.animateTo(0f, animationSpec = tween(durationMillis = 100))
-                    }
-                }
-            }
-        }
-    }
-    return graphicsLayer {
-        shadowElevation = (glow.value * 10f).dp.toPx()
-        this.shape = shape
-        clip = false
-        ambientShadowColor = color.copy(alpha = glow.value * 0.72f)
-        spotShadowColor = color.copy(alpha = glow.value)
-    }
 }

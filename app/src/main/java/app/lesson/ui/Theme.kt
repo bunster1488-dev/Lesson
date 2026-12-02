@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 
 val SubjectColors = listOf(0xFFE7E7E9,0xFFBCED8F,0xFFABC5FF,0xFFFFC78E,0xFFD6B4FF,0xFFFFB3C1,0xFF91DFD2).map { Color(it) }
 val LocalLessonReducedMotion = staticCompositionLocalOf { false }
+val LocalLessonHaptics = staticCompositionLocalOf { true }
 
 // Define every surface role so dialogs, menus, pickers and sheets share Lesson's
 // neutral palette instead of inheriting the Material default purple containers.
@@ -26,13 +27,21 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
     val systemScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else null
-    // Accent 0 follows the device wallpaper on Android 12+; the remaining choices stay explicit.
-    val accent = if (preferences.accent == 0) systemScheme?.primary ?: accents.first()
+    // Auto follows Android's wallpaper palette; a custom swatch overrides the preset row.
+    val customAccent = preferences.customAccentColor?.let(::Color)
+    val usesSystemAccent = customAccent == null && preferences.accent == 0
+    val accent = customAccent ?: if (usesSystemAccent) systemScheme?.primary ?: accents.first()
         else accents[preferences.accent.coerceIn(1,accents.lastIndex)]
-    val accentOnPrimary = if (preferences.accent == 0) systemScheme?.onPrimary ?: Color(0xFF171719)
-        else if (dark) Color(0xFF171719) else Color.White
-    val accentContainer = if (preferences.accent == 0) systemScheme?.primaryContainer ?: lerp(Color(0xFF141416),accent,.10f)
-        else lerp(if(dark) Color(0xFF141416) else Color.White,accent,if(dark) .18f else .08f)
+    val accentOnPrimary = when {
+        customAccent != null -> if (accent.luminance() > 0.46f) Color(0xFF171719) else Color.White
+        usesSystemAccent -> systemScheme?.onPrimary ?: Color(0xFF171719)
+        else -> if (dark) Color(0xFF171719) else Color.White
+    }
+    val accentContainer = when {
+        customAccent != null -> lerp(if(dark) Color(0xFF141416) else Color.White, accent, if(dark) .18f else .08f)
+        usesSystemAccent -> systemScheme?.primaryContainer ?: lerp(Color(0xFF141416),accent,.10f)
+        else -> lerp(if(dark) Color(0xFF141416) else Color.White,accent,if(dark) .18f else .08f)
+    }
     // Dynamic palette pairs can be too dim on some OEM palettes. Derive foreground from the
     // actual container luminance so no selected control renders dark text on a dark fill.
     val onAccentContainer = if (accentContainer.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
@@ -51,7 +60,7 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
         surfaceContainer=Color(0xFF1D1D21),surfaceContainerHigh=Color(0xFF26262B),
         surfaceContainerHighest=Color(0xFF303036),surfaceTint=Color.Transparent,
         inverseSurface=Color(0xFFE5E5E7),inverseOnSurface=Color(0xFF202023),
-        inversePrimary=if (preferences.accent == 0) systemScheme?.inversePrimary ?: lightAccents.first() else lightAccents[preferences.accent.coerceIn(1,lightAccents.lastIndex)],
+        inversePrimary=if (usesSystemAccent) systemScheme?.inversePrimary ?: lightAccents.first() else accent,
         outline=Color(0xFF85858D),outlineVariant=Color(0xFF39393F),
         error=Color(0xFFFFB4AB),onError=Color(0xFF690005),
         errorContainer=Color(0xFF51201F),onErrorContainer=Color(0xFFFFDAD6)
@@ -70,7 +79,7 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
         surfaceContainer=Color(0xFFF0F0F3),surfaceContainerHigh=Color(0xFFEAEAED),
         surfaceContainerHighest=Color(0xFFE4E4E8),surfaceTint=Color.Transparent,
         inverseSurface=Color(0xFF2D2D31),inverseOnSurface=Color(0xFFF2F2F4),
-        inversePrimary=if(preferences.accent==0) systemScheme?.inversePrimary ?: Color(0xFFE7E7E9) else SubjectColors[preferences.accent.coerceIn(1,SubjectColors.lastIndex)],
+        inversePrimary=if(usesSystemAccent) systemScheme?.inversePrimary ?: Color(0xFFE7E7E9) else accent,
         outline=Color(0xFF75757D),outlineVariant=Color(0xFFD6D6DC),
         error=Color(0xFFBA1A1A),onError=Color.White,
         errorContainer=Color(0xFFFFDAD6),onErrorContainer=Color(0xFF410002)
@@ -83,6 +92,12 @@ val LocalLessonReducedMotion = staticCompositionLocalOf { false }
             extraLarge=RoundedCornerShape(28.dp)
         ),
         typography = LessonTypography,
-        content = { CompositionLocalProvider(LocalLessonReducedMotion provides preferences.reducedMotion, content = content) }
+        content = {
+            CompositionLocalProvider(
+                LocalLessonReducedMotion provides preferences.reducedMotion,
+                LocalLessonHaptics provides preferences.haptics,
+                content = content
+            )
+        }
     )
 }
