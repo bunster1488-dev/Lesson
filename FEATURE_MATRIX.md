@@ -308,3 +308,9 @@
 - Translation is resistance-bounded to half the control size or 60 px, viewport-clamped, and returns with a capped handoff from the last five pointer samples. The overlay remains above clipped scrolling parents until the return finishes. Vertical intent is left to scrolling.
 - The pointer observer now accepts the initial down even when a child clickable has consumed it; it waits for touch slop and leaves vertical intent unconsumed.
 - Passed 106 JVM tests; debug APK assembled. A post-fix visual drag/scroll check on the emulator could not be confirmed because the emulator disconnected during the run. Physical-device verification remains open.
+
+## 8.47 Material 3 button feedback
+
+- Removed spring-follow dragging, shape stretching, release-velocity handling, and the root lift overlay. Shared controls use a short press compression, a slight reduction in corner radius while held, the existing rim glow, and standard Material 3 indications where provided by the component.
+- Added 3 dp visual gutters around text actions so neighboring buttons do not sit flush together. Haptics and reduced-motion preference remain respected.
+- `:app:compileDebugKotlin` and `:app:assembleDebug` passed; ARM64 and x86_64 APKs are ready. Unit tests were not rerun for this visual-only block; spacing and press feel still need a device visual check.

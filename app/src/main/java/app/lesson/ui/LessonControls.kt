@@ -2,7 +2,6 @@ package app.lesson.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton as MaterialIconButton
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonDefaults
@@ -10,8 +9,8 @@ import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.TextButton as MaterialTextButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -19,7 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 
-/** Shared tactile icon control: dark charcoal surface, visible rim and a small release spring. */
+/** Shared Material icon control with a subtle press shape change and rim highlight. */
 @Composable
 fun LessonIconButton(
     onClick: () -> Unit,
@@ -30,11 +29,14 @@ fun LessonIconButton(
     val source = remember { MutableInteractionSource() }
     val motion = LocalLessonReducedMotion.current
     val colors = MaterialTheme.colorScheme
+    val corner = lessonPressedCornerRadius(source, 24.dp, motion)
+    val shape = RoundedCornerShape(corner)
     val framed = modifier
-        .lessonElastic(source, reducedMotion = motion, enabled = enabled)
-        .clip(CircleShape)
+        .lessonPressFeedback(source, reducedMotion = motion, enabled = enabled)
+        .clip(shape)
         .background(colors.surfaceContainer)
-        .lessonControlOutline(colors.outlineVariant.copy(alpha = 0.88f))
+        .lessonControlOutline(colors.outlineVariant.copy(alpha = 0.88f), cornerRadiusDp = corner.value)
+        .lessonReflectiveEdge(source, reducedMotion = motion, cornerRadiusDp = corner.value, enabled = enabled)
     MaterialIconButton(
         onClick = onClick,
         modifier = framed,
@@ -44,7 +46,7 @@ fun LessonIconButton(
     )
 }
 
-/** Primary actions use an elevated charcoal surface and an outlined edge across the app. */
+/** Primary actions use an elevated charcoal surface and a compact pressed shape. */
 @Composable
 fun LessonButton(
     onClick: () -> Unit,
@@ -54,10 +56,14 @@ fun LessonButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val shape: Shape = RoundedCornerShape(20.dp)
+    val motion = LocalLessonReducedMotion.current
+    val corner = lessonPressedCornerRadius(source, 20.dp, motion)
+    val shape = RoundedCornerShape(corner)
     MaterialButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled),
+        modifier = modifier.padding(3.dp)
+            .lessonPressFeedback(source, motion, enabled)
+            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
@@ -68,7 +74,7 @@ fun LessonButton(
     )
 }
 
-/** Secondary actions retain their outlined hierarchy, with matching fill and press response. */
+/** Secondary actions keep the outlined hierarchy and the same press response. */
 @Composable
 fun LessonOutlinedButton(
     onClick: () -> Unit,
@@ -79,10 +85,14 @@ fun LessonOutlinedButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val shape: Shape = RoundedCornerShape(20.dp)
+    val motion = LocalLessonReducedMotion.current
+    val corner = lessonPressedCornerRadius(source, 20.dp, motion)
+    val shape = RoundedCornerShape(corner)
     MaterialOutlinedButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled),
+        modifier = modifier.padding(3.dp)
+            .lessonPressFeedback(source, motion, enabled)
+            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = scheme.surfaceContainerHigh),
@@ -93,7 +103,7 @@ fun LessonOutlinedButton(
     )
 }
 
-/** Tertiary actions stay compact but still get a small rim and tactile spring. */
+/** Tertiary actions stay compact, with a short press and subtle corner change. */
 @Composable
 fun LessonTextButton(
     onClick: () -> Unit,
@@ -104,10 +114,14 @@ fun LessonTextButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val shape: Shape = RoundedCornerShape(14.dp)
+    val motion = LocalLessonReducedMotion.current
+    val corner = lessonPressedCornerRadius(source, 14.dp, motion)
+    val shape = RoundedCornerShape(corner)
     MaterialTextButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled),
+        modifier = modifier.padding(3.dp)
+            .lessonPressFeedback(source, motion, enabled)
+            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.textButtonColors(containerColor = scheme.surfaceContainerLow),

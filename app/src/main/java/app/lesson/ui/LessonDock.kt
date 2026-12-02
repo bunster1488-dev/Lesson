@@ -16,7 +16,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -148,6 +147,8 @@ internal fun LessonDock(
     val pillShape = RoundedCornerShape(38.dp)
     val collapse = collapseProgress.value.coerceIn(0f, 1f)
     val dockHeight = lerp(62.dp, 49.dp, collapse)
+    val menuCorner = lessonPressedCornerRadius(menuSource, dockHeight / 2f, reducedMotion)
+    val menuShape = RoundedCornerShape(menuCorner)
     val horizontalInset = lerp(20.dp, 18.dp, collapse)
     val gap = 12.dp
 
@@ -160,10 +161,11 @@ internal fun LessonDock(
         ) {
             Box(
                 Modifier.size(dockHeight)
-                    .lessonElastic(menuSource, reducedMotion)
-                    .clip(CircleShape)
+                    .lessonPressFeedback(menuSource, reducedMotion)
+                    .clip(menuShape)
                     .dockGlass(backdrop, panel)
-                    .dockEdge(edge, dockHeight.value / 2f)
+                    .dockEdge(edge, menuCorner.value)
+                    .lessonReflectiveEdge(menuSource, reducedMotion, cornerRadiusDp = menuCorner.value)
                     .selectable(
                         selected = menuOpen || selected == -1,
                         interactionSource = menuSource,

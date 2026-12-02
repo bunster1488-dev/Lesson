@@ -99,7 +99,7 @@ import java.util.Locale
         }
     }
     CompositionLocalProvider(LocalWords provides words) {
-        LessonTheme(preferences) { ButtonLiftOverlay { AppContent(vm, preferences) } }
+        LessonTheme(preferences) { AppContent(vm, preferences) }
     }
 }
 
