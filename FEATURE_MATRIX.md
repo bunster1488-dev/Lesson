@@ -273,3 +273,8 @@
 
 - Removed a startup dependency on Array.flatMap, which throws while loading the bundled timetable on runtimes without that method. The timetable remains available offline.
 - All 8 tests pass, including cold start with flatMap disabled. The RPK builds and passes the archive check. Whether this resolves the physical Band 9 Pro reboot is still unverified.
+
+## 8.41 scroll rendering performance
+
+- The dock shares one half-resolution input across three blur levels and composites the edge gradients at that resolution. Text and controls stay at full resolution.
+- Android unit tests pass (100), and the Android 16 emulator with host graphics retained the matte dock and bottom gradient. In a 12-swipe Planner comparison, median frame time was 28 → 27 ms and p95 stayed at 48 ms. The jank counter was 2.10% → 3.48% in that pair of runs. Redmi frame pacing remains unverified.

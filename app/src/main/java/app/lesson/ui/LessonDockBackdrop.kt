@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -50,8 +52,10 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
 
     val navigationInset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
     val page = rememberGraphicsLayer()
+    val sample = rememberGraphicsLayer()
     val soft = rememberGraphicsLayer()
     val bottom = rememberGraphicsLayer()
+    val edge = rememberGraphicsLayer()
     val strong = backdrop.glass
     return onGloballyPositioned { backdrop.pageOrigin = it.positionInRoot() }.drawWithCache {
         val width = size.width.roundToInt().coerceAtLeast(1)
@@ -59,8 +63,13 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
         val fadeHeight = (88.dp.toPx() + navigationInset).coerceAtMost(height.toFloat())
         val fadeTop = height - fadeHeight
         val sampleTop = (fadeTop - 60.dp.toPx()).coerceAtLeast(0f).roundToInt()
-        val sampleSize = IntSize(width, (height - sampleTop).coerceAtLeast(1))
-        val fadeBounds = Rect(0f, fadeTop, size.width, size.height)
+        // Keep the page and controls sharp. Each blur pass works on one quarter of the pixels.
+        val downsample = 2
+        val sampleSize = IntSize((width + 1) / downsample, (height - sampleTop + 1) / downsample)
+        val sampleScale = 1f / downsample
+        val maskStart = (fadeTop - sampleTop) * sampleScale
+        val maskEnd = (size.height - sampleTop) * sampleScale
+        val fadeBounds = Rect(0f, maskStart, sampleSize.width.toFloat(), maskEnd)
         val paint = Paint()
 
         val softMask = Brush.verticalGradient(
@@ -69,8 +78,8 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
             .54f to Color.White.copy(alpha = .68f),
             .72f to Color.White,
             1f to Color.White,
-            startY = fadeTop,
-            endY = size.height,
+            startY = maskStart,
+            endY = maskEnd,
         )
         val bottomMask = Brush.verticalGradient(
             0f to Color.Transparent,
@@ -78,44 +87,54 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
             .69f to Color.White.copy(alpha = .52f),
             .88f to Color.White,
             1f to Color.White,
-            startY = fadeTop,
-            endY = size.height,
+            startY = maskStart,
+            endY = maskEnd,
         )
-        val softRadius = 6.dp.toPx()
-        val bottomRadius = 16.dp.toPx()
-        val strongRadius = 27.dp.toPx()
-        soft.renderEffect = BlurEffect(softRadius, softRadius, TileMode.Clamp)
-        bottom.renderEffect = BlurEffect(bottomRadius, bottomRadius, TileMode.Clamp)
-        strong.renderEffect = BlurEffect(strongRadius, strongRadius, TileMode.Clamp)
-        strong.topLeft = IntOffset(0, sampleTop)
+        fun prepareBlur(layer: GraphicsLayer, radius: Float) {
+            layer.renderEffect = BlurEffect(radius * sampleScale, radius * sampleScale, TileMode.Clamp)
+        }
+        fun enlarge(layer: GraphicsLayer) {
+            layer.pivotOffset = Offset.Zero
+            layer.scaleX = downsample.toFloat()
+            layer.scaleY = downsample.toFloat()
+            layer.topLeft = IntOffset(0, sampleTop)
+        }
+        prepareBlur(soft, 6.dp.toPx())
+        prepareBlur(bottom, 16.dp.toPx())
+        prepareBlur(strong, 27.dp.toPx())
+        enlarge(strong)
+        enlarge(edge)
+        edge.compositingStrategy = CompositingStrategy.Offscreen
 
         onDrawWithContent {
             page.record { this@onDrawWithContent.drawContent() }
             drawLayer(page)
 
-            soft.record(size = sampleSize) {
-                translate(top = -sampleTop.toFloat()) { drawLayer(page) }
+            sample.record(size = sampleSize) {
+                scale(sampleScale, sampleScale, pivot = Offset.Zero) {
+                    translate(top = -sampleTop.toFloat()) { drawLayer(page) }
+                }
             }
-            bottom.record(size = sampleSize) {
-                translate(top = -sampleTop.toFloat()) { drawLayer(page) }
-            }
-            strong.record(size = sampleSize) {
-                translate(top = -sampleTop.toFloat()) { drawLayer(page) }
-            }
+            soft.record(size = sampleSize) { drawLayer(sample) }
+            bottom.record(size = sampleSize) { drawLayer(sample) }
+            strong.record(size = sampleSize) { drawLayer(sample) }
 
-            drawIntoCanvas { canvas ->
-                canvas.saveLayer(fadeBounds, paint)
-                translate(top = sampleTop.toFloat()) { drawLayer(soft) }
-                drawRect(softMask, blendMode = BlendMode.DstIn)
-                canvas.restore()
+            edge.record(size = sampleSize) {
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(fadeBounds, paint)
+                    drawLayer(soft)
+                    drawRect(softMask, blendMode = BlendMode.DstIn)
+                    canvas.restore()
 
-                // Fully replace the page near the system gesture bar, so sharp text
-                // cannot show through with a blurred halo around it.
-                canvas.saveLayer(fadeBounds, paint)
-                translate(top = sampleTop.toFloat()) { drawLayer(bottom) }
-                drawRect(bottomMask, blendMode = BlendMode.DstIn)
-                canvas.restore()
+                    // Fully replace the page near the system gesture bar, so sharp text
+                    // cannot show through with a blurred halo around it.
+                    canvas.saveLayer(fadeBounds, paint)
+                    drawLayer(bottom)
+                    drawRect(bottomMask, blendMode = BlendMode.DstIn)
+                    canvas.restore()
+                }
             }
+            drawLayer(edge)
         }
     }
 }
