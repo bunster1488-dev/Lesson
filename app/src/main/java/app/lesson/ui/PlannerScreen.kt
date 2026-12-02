@@ -105,6 +105,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onOpenHomeWidget: (String) -> Unit = {}
 ) {
     val w = LocalWords.current
+    val taskDateFormat = remember(w.locale) { DateTimeFormatter.ofPattern("d MMM", w.locale) }
     val now by clock
     val today = now.toLocalDate()
     val date = if (todayMode) today else LocalDate.ofEpochDay(selectedDate)
@@ -195,7 +196,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             if(assignmentRows.isEmpty())Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
         }
-        items(assignmentRows.take(assignmentLimit),key={"homework-${it.id}"}) { task->
+        items(assignmentRows.take(assignmentLimit), key = { "homework-${it.id}" }, contentType = { "homework" }) { task->
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
                 Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
@@ -205,7 +206,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     }
                     Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
                     val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
-                    Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    val dueLabel = remember(task.dueEpochDay, taskDateFormat) {
+                        LocalDate.ofEpochDay(task.dueEpochDay).format(taskDateFormat)
+                    }
+                    Text((subjectMap[task.subjectId]?.name?:"")+" · "+dueLabel+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
                         LessonTextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
                             Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
@@ -234,7 +238,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
                 if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons scheduled for this day.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
             }
-            items(dayLessons.take(scheduleLimit),key={"lesson-${it.id}"}) { lesson ->
+            items(dayLessons.take(scheduleLimit), key = { "lesson-${it.id}" }, contentType = { "lesson" }) { lesson ->
                 val subject=subjectFor(lesson)
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {

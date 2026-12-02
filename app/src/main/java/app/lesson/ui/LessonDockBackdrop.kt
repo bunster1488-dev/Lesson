@@ -47,11 +47,23 @@ internal fun rememberDockBackdrop(enabled: Boolean): DockBackdrop? {
 
 /** Reuse one bottom strip at rest and bypass backdrop recording during scroll. */
 @Composable
-internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
-    if (backdrop == null) return this
+internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?, visible: Boolean): Modifier {
+    if (!visible) return this
 
     val background = androidx.compose.material3.MaterialTheme.colorScheme.background
     val navigationInset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    if (backdrop == null) return drawWithCache {
+        val fadeTop = (size.height - 88.dp.toPx() - navigationInset).coerceAtLeast(0f)
+        val fadeBounds = Rect(0f, fadeTop, size.width, size.height)
+        val gradient = Brush.verticalGradient(
+            0f to Color.Transparent, 1f to background, startY = fadeTop, endY = size.height,
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRect(gradient, topLeft = fadeBounds.topLeft, size = fadeBounds.size)
+        }
+    }
+
     val page = rememberGraphicsLayer()
     val strong = backdrop.glass
     return onGloballyPositioned { backdrop.pageOrigin = it.positionInRoot() }.drawWithCache {

@@ -40,7 +40,11 @@ import java.io.File
     val exportPdf = rememberNotePdfExport()
     var filter by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = filter?.takeIf { id -> subjects.any { it.id == id } }
-    val visibleBooks = books.filter { selected == null || it.subjectId == selected }
+    val titleQuery = query.trim()
+    val visibleBooks = remember(books, selected) { books.filter { selected == null || it.subjectId == selected } }
+    val matchingBooks = remember(visibleBooks, titleQuery) { visibleBooks.filter { it.title.contains(titleQuery, true) } }
+    val matchingNotes = remember(notes, query) { notes.filter { (it.title + it.text).contains(query, true) } }
+    val subjectNames = remember(subjects) { subjects.associate { it.id to it.name } }
     var choice by rememberSaveable { mutableStateOf<String?>(null) }
     var choiceBook by rememberSaveable { mutableStateOf<Long?>(null) }
     var matches by remember { mutableStateOf(emptyList<BookTextMatch>()) }
@@ -91,14 +95,14 @@ import java.io.File
                 if (subjects.isEmpty() || selected != null) onImport(selected) else choice = "import"
             }
             if (subjects.isNotEmpty()) LessonTextButton(onClick = { choice = "filter" }) {
-                Text(subjects.firstOrNull { it.id == selected }?.name ?: w.t("All subjects", "Все предметы", "Toate disciplinele"))
+                Text(subjectNames[selected] ?: w.t("All subjects", "Все предметы", "Toate disciplinele"))
             }
             if (visibleBooks.isEmpty() && query.isBlank()) Text(
                 w.t("Import a textbook to read it and search its text.", "Импортируйте учебник, чтобы читать его и искать по тексту.", "Importă un manual pentru a-l citi și a căuta în text."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        items(visibleBooks.filter { it.title.contains(query.trim(), true) }, key = { "book-${it.id}" }) { book ->
+        items(matchingBooks, key = { "book-${it.id}" }, contentType = { "book" }) { book ->
             var actions by remember { mutableStateOf(false) }
             val index = indexById[book.id]
             ListItem(
@@ -113,7 +117,7 @@ import java.io.File
                         index?.status == BookTextIndexStatus.FAILED -> w.t("Could not index", "Не удалось индексировать", "Indexare eșuată")
                         else -> w.t("Not indexed", "Без индекса", "Neindexat")
                     }
-                    Text(listOfNotNull(subjects.firstOrNull { it.id == book.subjectId }?.name, status).joinToString(" · "))
+                    Text(listOfNotNull(subjectNames[book.subjectId], status).joinToString(" · "))
                 },
                 leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
                 trailingContent = {
@@ -134,7 +138,7 @@ import java.io.File
         }
         if (searchFailed) item { Text(w.t("Text search failed", "Ошибка поиска по тексту", "Căutarea în text a eșuat")) }
         if (matches.isNotEmpty()) item { SectionTitle(w.t("Matches in textbooks", "Совпадения в учебниках", "Rezultate în manuale")) }
-        items(matches, key = { "match-${it.bookId}-${it.pageNumber}" }) { hit ->
+        items(matches, key = { "match-${it.bookId}-${it.pageNumber}" }, contentType = { "match" }) { hit ->
             val book = bookById[hit.bookId]
             ListItem(
                 headlineContent = { Text(if (book?.mimeType == "text/plain") hit.title
@@ -145,9 +149,9 @@ import java.io.File
         }
         item{SectionTitle(w.t("Study notes","Конспекты","Notițe de studiu"),w.add,onAdd)
             if(notes.isEmpty()&&query.isBlank())EmptyPanel(w.t("Keep a thought","Сохранить мысль","Păstrează o idee"),w.t("A formula, a question for tomorrow, or a whole lesson. Your notes work offline.","Формула, вопрос на завтра или целый урок. Конспекты доступны без интернета.","O formulă, o întrebare sau o lecție întreagă. Notițele sunt disponibile offline."),w.t("Write a note","Написать конспект","Scrie o notiță"),onAdd)
-            if(query.isNotBlank()&&notes.none{(it.title+it.text).contains(query,true)}&&visibleBooks.none{it.title.contains(query,true)}&&matches.isEmpty())Text(w.t("No matching files or notes","Ничего не найдено","Niciun rezultat"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(query.isNotBlank()&&matchingNotes.isEmpty()&&matchingBooks.isEmpty()&&matches.isEmpty())Text(w.t("No matching files or notes","Ничего не найдено","Niciun rezultat"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(notes.filter{(it.title+it.text).contains(query,true)},key={"note-${it.id}"}){note->
+        items(matchingNotes, key = { "note-${it.id}" }, contentType = { if (it.imageUri == null) "note" else "photo-note" }){note->
             Surface(
                 onClick = { onEdit(note) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -160,7 +164,7 @@ import java.io.File
                         Text(note.title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         NoteMenu({onEdit(note)},{onDelete(note)},{exportPdf(note)})
                     }
-                    if (note.imageUri != null) NotePhotoPreview(note.imageUri, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 200.dp))
+                    if (note.imageUri != null) NotePhotoPreview(note.imageUri, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 200.dp), thumbnailRevision = note.updatedAt)
                     if (note.text.isNotBlank()) Text(note.text, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

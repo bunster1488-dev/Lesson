@@ -280,3 +280,9 @@
 - The floating dock uses a surface gradient during scrolling and one shared bottom blur at rest. The planner caches schedule and task filtering between unchanged inputs.
 - AI opens in chat with document attachments, separate local and API mode controls, and an authenticated model catalog. Model metadata determines the free tier and vision labels. Chat history is kept in memory.
 - Built and signed the ARM64 debug APK and compiled the Android test APK. Four targeted unit tests passed. Device frame timing and live provider requests remain unverified.
+
+## Android 8.41 Preview scrolling and thumbnails
+
+- The dock uses a cached gradient and changes height in one layout update on devices with up to 6 GiB RAM, on low-RAM Android, on API levels below 31, and with reduced motion enabled.
+- Library, planner, and grade lists reuse compatible row compositions. Library filters and timetable lookups are cached. Note lists use smaller thumbnails with an 8 MiB cache and at most two concurrent decodes.
+- Built the ARM64 Preview APK, passed four unit tests, and verified the package identity and signing certificate against Preview 8.40. Device FPS remains unmeasured.

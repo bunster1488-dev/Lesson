@@ -3,6 +3,7 @@ package app.lesson.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.provider.Settings
@@ -489,8 +490,19 @@ $recognized"""
         return
     }
     val currentDay = minuteClock.toLocalDate()
-    val currentDayLessons = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in (closedLessonDays + prefs.awayDays), temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
-    val currentLessonState = LessonTimetable.contextState(ScheduleChangeResolver.effective(currentDayLessons, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons, minuteClock.hour * 60 + minuteClock.minute)
+    val todayEpoch = currentDay.toEpochDay()
+    val todayClosed = todayEpoch in closedLessonDays || todayEpoch in prefs.awayDays
+    val todayOverride = remember(temporaryBellOverrides, todayEpoch) {
+        temporaryBellOverrides.firstOrNull { it.epochDay == todayEpoch }
+    }
+    val currentDayLessons = remember(lessons, subjects, currentDay, todayClosed, todayOverride, prefs.schoolClass, scheduleChanges) {
+        val schedule = LessonTimetable.lessonsOn(lessons, currentDay, todayClosed, todayOverride)
+        ScheduleChangeResolver.effective(schedule, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons
+    }
+    val minuteOfDay = minuteClock.hour * 60 + minuteClock.minute
+    val currentLessonState = remember(currentDayLessons, minuteOfDay) {
+        LessonTimetable.contextState(currentDayLessons, minuteOfDay)
+    }
     val activeLessonNow = (currentLessonState as? LessonContextState.Active)?.lesson
     fun openQuickLesson(lesson: LessonEntity) {
         aiLessonSubjectId = lesson.subjectId
@@ -505,17 +517,28 @@ $recognized"""
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         currentDay.toEpochDay() !in prefs.awayDays
     val showDock = !settings && !activeLessonFocus
-    val dockBackdrop = rememberDockBackdrop(showDock)
+    val budgetDevice = remember(context) {
+        val manager = context.getSystemService(ActivityManager::class.java)
+        if (manager == null) false else {
+            val memory = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memory)
+            manager.isLowRamDevice || memory.totalMem in 1L..(6L * 1024 * 1024 * 1024)
+        }
+    }
+    val lightweightDock = budgetDevice || prefs.reducedMotion || android.os.Build.VERSION.SDK_INT < 31
+    val dockBackdrop = rememberDockBackdrop(showDock && !lightweightDock)
     var compactDock by remember { mutableStateOf(false) }
     val dockProgress = animateFloatAsState(
         targetValue = if (compactDock) 1f else 0f,
-        animationSpec = if (prefs.reducedMotion) snap() else spring(dampingRatio = .78f, stiffness = 360f),
+        animationSpec = if (lightweightDock) snap() else spring(dampingRatio = .78f, stiffness = 360f),
         label = "dock-collapse",
     )
     val density = LocalDensity.current
     val dockScrollConnection = remember(tab, showDock, density, dockBackdrop) {
         object : NestedScrollConnection {
             private var distance = 0f
+            private val collapseThreshold = with(density) { 34.dp.toPx() }
+            private val expandThreshold = with(density) { 24.dp.toPx() }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (kotlin.math.abs(consumed.y) > 0.5f && dockBackdrop != null) {
@@ -531,8 +554,6 @@ $recognized"""
                     val delta = consumed.y
                     if (distance * delta < 0f) distance = 0f
                     distance += delta
-                    val collapseThreshold = with(density) { 34.dp.toPx() }
-                    val expandThreshold = with(density) { 24.dp.toPx() }
                     if (distance <= -collapseThreshold || distance >= expandThreshold) {
                         compactDock = distance < 0f
                         distance = 0f
@@ -561,7 +582,7 @@ $recognized"""
     BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)
+        modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop, showDock)
             .background(MaterialTheme.colorScheme.background),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,

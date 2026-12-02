@@ -133,7 +133,7 @@ import java.time.format.DateTimeFormatter
                 subjects.forEach{s->FilterChip(selected==s.id,{selected=s.id},label={Text(s.name)})}
             }
         }
-        items(visibleSubjects,key={"subject-${it.id}"}){subject->
+        items(visibleSubjects, key = { "subject-${it.id}" }, contentType = { "subject-summary" }){subject->
             val result=subjectMeans[subject.id]?.div(100.0)
             Column(Modifier.fillMaxWidth().padding(vertical=16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(8.dp).background(Color(subject.color),CircleShape));Spacer(Modifier.width(12.dp));Text(subject.name,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(result?.let{number(it*100)+"%"}?:"—",fontSize=20.sp,color=MaterialTheme.colorScheme.primary)}
@@ -142,7 +142,7 @@ import java.time.format.DateTimeFormatter
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
         if (grades.isNotEmpty()) item{SectionTitle(w.t("Grade journal","Журнал оценок","Catalog de note"));if(filtered.isEmpty())Text(w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        if (grades.isNotEmpty()) items(filtered,key={"grade-${it.id}"}){grade->
+        if (grades.isNotEmpty()) items(filtered, key = { "grade-${it.id}" }, contentType = { "grade" }){grade->
             val dateLabel=remember(grade.dateEpochDay,dateFormatter){LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter)}
             Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f).clickable{onEdit(EditRequest("grade",grade))}.padding(vertical=8.dp)) {
