@@ -273,3 +273,8 @@
 
 - The CN Smart Band 9 Pro build opens directly to the 35 bundled lessons, with seven lessons per weekday. The clock, countdown, and phone synchronization are absent from this preview.
 - The startup test loads the timetable and opens the page with flatMap and padStart unavailable. The Vela build and package checks passed. Physical band verification is pending.
+
+## Wear 0.3.1 live lesson dashboard
+
+- Shows the band clock, current class or break, lesson number, second-by-second countdown and progress, next class, and lessons left today. The weekly view remains available from the dashboard.
+- Passed 10 JavaScript tests and a packaged-entry check. Rendering on a physical band is pending.

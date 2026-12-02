@@ -1,8 +1,8 @@
 {
   "name": "lesson-band9pro",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
-  "description": "Offline timetable-only Vela app for Xiaomi Smart Band 9 Pro CN",
+  "description": "Offline lesson tracker and timetable for Xiaomi Smart Band 9 Pro CN",
   "scripts": {
     "build": "aiot build",
     "release": "aiot release",

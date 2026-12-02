@@ -85,6 +85,7 @@ function getScheduleState(schedule, now) {
     next,
     previous,
     lessonCount: lessons.length,
+    lessonsRemaining: lessons.filter(item => item.end * 60 > secondsOfDay).length,
     remainingSeconds,
     remainingMinutes: Math.ceil(remainingSeconds / 60),
     progress
