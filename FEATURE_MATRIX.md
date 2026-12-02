@@ -291,3 +291,8 @@
 - The drag preview draws above the screen inside a dedicated layer. It relinquishes that layer on release or cancellation. In a separate dialog window the fallback uses a local z-index.
 - A layout anchor precedes the rendering transform. Movement and every spring frame are bounded by half the control size, 60 px per axis, and the available viewport space with an 8 px margin. The translation resets to zero after settling.
 - Passed 106 JVM tests. On Android 16, a 225 px drag moved the Add button exactly 60 px over its neighbor. Cancellation and 20 alternating drags restored the same visible pixels and accessibility bounds. A vertical drag starting on a row button scrolled the Planner.
+
+## 8.44 stationary elastic buttons
+
+- Drag now drives a spring deformation about the button center. The visual center and hit target stay fixed, and the pull gets harder at the edge. A faster spring follows the finger and a softer spring settles on release. The root drag overlay is removed.
+- Passed 104 JVM tests. On Android 16, the held Add button increased its silhouette width from 126 to 130 px and reduced its height from 126 to 112 px at the same visual center. Cancellation, 20 rapid drags, and vertical scrolling from a row button passed.
