@@ -268,3 +268,8 @@
 
 - Two levels of true backdrop blur blend toward the bottom edge using the navigation inset. At the gesture area the strongest edge layer fully replaces the sharp page pixels. The matte dock remains a separate surface.
 - Compared the same populated Planner position in 8.39 and 8.40 on API 35. A timetable row visible below the dock in 8.39 is diffused in 8.40, while the system gesture indicator stays sharp. Also checked the compact dock during scrolling.
+
+## Wear 0.3.0 offline startup recovery
+
+- The CN Smart Band 9 Pro build opens directly to the 35 bundled lessons, with seven lessons per weekday. The clock, countdown, and phone synchronization are absent from this preview.
+- The startup test loads the timetable and opens the page with flatMap and padStart unavailable. The Vela build and package checks passed. Physical band verification is pending.

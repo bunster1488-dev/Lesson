@@ -1,16 +1,26 @@
-const DEFAULT_WEEKLY_SCHEDULE = [
+const WEEKLY_SUBJECTS = [
   ["Химия", "Математика", "История", "Информатика", "Румынский", "Немецкий", "Биология"],
   ["Математика", "Физра", "Русский", "Английский", "Немецкий", "Физика", "Музыка"],
   ["Русский", "Русский", "Труд", "Румынский", "География", "Гражданское воспитание", "ИКТРН"],
   ["Немецкий", "Румынский", "Английский", "Биология", "Развитие личности", "Математика", "Физра"],
   ["Русский", "Русский", "Математика", "История", "Физика", "ИЗО", "Румынский"]
-].flatMap((subjects, index) => subjects.map((subject, lessonIndex) => ({
-  day: index + 1,
-  start: [510, 565, 620, 675, 735, 800, 855][lessonIndex],
-  end: [555, 610, 665, 720, 780, 845, 900][lessonIndex],
-  subject,
-  number: lessonIndex + 1
-})))
+]
+
+const LESSON_STARTS = [510, 565, 620, 675, 735, 800, 855]
+const LESSON_ENDS = [555, 610, 665, 720, 780, 845, 900]
+const DEFAULT_WEEKLY_SCHEDULE = []
+
+WEEKLY_SUBJECTS.forEach((subjects, dayIndex) => {
+  subjects.forEach((subject, lessonIndex) => {
+    DEFAULT_WEEKLY_SCHEDULE.push({
+      day: dayIndex + 1,
+      start: LESSON_STARTS[lessonIndex],
+      end: LESSON_ENDS[lessonIndex],
+      subject,
+      number: lessonIndex + 1
+    })
+  })
+})
 
 function cleanLesson(item, fallbackNumber) {
   if (!item || !Number.isInteger(item.start) || item.start < 0 || item.start >= 1440 ||

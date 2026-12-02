@@ -1,23 +1,28 @@
 {
   "package": "app.lesson",
   "name": "Lesson",
-  "versionName": "0.2.9",
-  "versionCode": 11,
+  "versionName": "0.3.0",
+  "versionCode": 12,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
-  "deviceTypeList": ["watch"],
-  "features": [
-    { "name": "system.router" },
-    { "name": "system.configuration" },
-    { "name": "system.storage" },
-    { "name": "system.interconnect" }
+  "deviceTypeList": [
+    "watch"
   ],
-  "config": { "logLevel": "warn", "designWidth": 168 },
+  "config": {
+    "logLevel": "warn",
+    "designWidth": 168
+  },
   "router": {
     "entry": "pages/index",
     "pages": {
-      "pages/index": { "component": "index" },
-      "pages/timetable": { "component": "index" }
+      "pages/index": {
+        "component": "index"
+      }
     }
-  }
+  },
+  "features": [
+    {
+      "name": "system.router"
+    }
+  ]
 }

@@ -24,7 +24,7 @@
 
 **[Lesson 8.24 Preview](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.24)** · тройной свайп охватывает экран урока; добавлен статус «болею»/«выздоровел», живой таймер виджета главного экрана, исправлено продвижение Android 16 Live Updates и добавлены вложения в AI-чат. Это предварительная сборка; API 36 UI-прогон требует повторения.
 
-Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). В Releases приложен экспериментальный RPK 0.1.0; установка на целевую CN-прошивку и связь с телефоном не проверены.
+Lesson Wear для Xiaomi Smart Band 9 Pro разрабатывается в каталоге [`wear/lesson-band9pro`](wear/lesson-band9pro). В [предварительном выпуске 0.3.0](https://github.com/bunster1488-dev/Lesson/releases/tag/wear-v0.3.0) доступен RPK с офлайн-расписанием. Запуск на физическом браслете ещё предстоит проверить.
 
 ## Сборка из исходников
 

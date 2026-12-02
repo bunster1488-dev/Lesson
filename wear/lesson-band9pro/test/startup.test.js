@@ -2,62 +2,44 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const vm = require('node:vm')
-const schedule = require('../src/common/schedule')
+const scheduleSource = readFileSync(require.resolve('../src/common/schedule'), 'utf8')
 
-function loadPage(name, overrides = {}) {
-  const source = readFileSync(new URL('../src/pages/' + name + '/index.ux', 'file://' + __filename), 'utf8')
+function loadPage() {
+  const source = readFileSync(new URL('../src/pages/index/index.ux', 'file://' + __filename), 'utf8')
   const script = source.split('<script>')[1].split('</script>')[0]
     .replace(/^import .*$/gm, '')
     .replace('export default', 'globalThis.page =')
-  const context = {
-    ...schedule,
-    storage: { get({ fail }) { fail() } },
-    interconnect: { instance() { throw new Error('Interconnect unavailable') } },
-    router: { push() {}, back() {} },
-    setTimeout: () => 1,
-    clearTimeout() {},
-    ...overrides
-  }
-  vm.runInNewContext(script, context)
+  const context = vm.createContext({ module: { exports: {} } })
+  vm.runInContext('Array.prototype.flatMap = undefined; String.prototype.padStart = undefined', context)
+  vm.runInContext(scheduleSource, context)
+  Object.assign(context, context.module.exports)
+  vm.runInContext(script, context)
   return Object.assign(context.page, context.page.private)
 }
 
-test('first launch and resume render the clock and retain the offline timetable without calling interconnect', () => {
-  let connectionCalls = 0
-  let destination
-  const page = loadPage('index', {
-    interconnect: { instance() { connectionCalls++; throw new Error('native bridge called on startup') } },
-    router: { push({ uri }) { destination = uri } }
-  })
+test('starts offline and displays seven bundled lessons without flatMap or padStart', () => {
+  const page = loadPage()
   page.onInit()
-  page.onShow()
-  assert.match(page.clockSeconds, /^\d\d$/)
-  assert.equal(page.schedule.length, 35)
-  page.onHide()
-  assert.equal(page.timer, null)
-  page.onShow()
-  page.openTimetable()
-  assert.equal(destination, 'pages/timetable')
-  assert.equal(connectionCalls, 0)
-})
-
-test('manual sync with an unavailable bridge gives immediate feedback', () => {
-  const page = loadPage('index')
-  page.diagnoseAndSync()
-  assert.match(page.connectionLabel, /недоступен/)
-  assert.equal(page.diagnosisTimer, null)
-})
-
-test('timetable opens independently and wraps through seven rows per weekday', () => {
-  const page = loadPage('timetable')
-  page.onInit()
-  page.setDay(1)
   assert.equal(page.rows.length, 7)
-  assert.equal(page.rows[0].subject, 'Химия')
-  assert.equal(page.rows[6].time, '14:15–15:00')
+  assert.equal(page.dayLabel, ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница'][new Date().getDay() - 1] || 'Понедельник')
+  assert.equal(page.rows[0].number, 1)
+  assert.equal(page.rows[0].time, '08:30–09:15')
+})
+
+test('weekday controls wrap Monday to Friday and back', () => {
+  const page = loadPage()
+  page.setDay(1)
   page.previousDay()
-  assert.equal(page.rows[0].subject, 'Русский')
   assert.equal(page.day, 5)
+  assert.equal(page.dayLabel, 'Пятница')
   page.nextDay()
   assert.equal(page.day, 1)
+  assert.equal(page.dayLabel, 'Понедельник')
+})
+
+test('watch page and manifest contain no phone sync APIs or secondary route', () => {
+  const page = readFileSync(new URL('../src/pages/index/index.ux', 'file://' + __filename), 'utf8')
+  const manifest = readFileSync(new URL('../src/manifest.json', 'file://' + __filename), 'utf8')
+  assert.doesNotMatch(page, /interconnect|storage|diagnos|sync/i)
+  assert.doesNotMatch(manifest, /system\.interconnect|system\.storage|pages\/timetable/)
 })
