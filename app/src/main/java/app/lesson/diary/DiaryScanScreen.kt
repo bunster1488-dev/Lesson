@@ -8,6 +8,15 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import app.lesson.ai.RemoteAiConfigStore
+import app.lesson.ai.RemoteAiHttpException
+import app.lesson.ui.LocalLessonReducedMotion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +42,7 @@ import java.io.File
 import java.util.UUID
 
 enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
+private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
 
 @Composable fun DiaryScanScreen(onBack: () -> Unit, onAnalyze: (String) -> Unit, purpose: DiaryScanPurpose = DiaryScanPurpose.DIARY) {
     val context = LocalContext.current
@@ -45,14 +55,52 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
     var busy by remember { mutableStateOf(false) }
     var hasCloudKey by remember { mutableStateOf(CloudVisionOcr.hasKey(context)) }
     var cloudKeyInput by remember { mutableStateOf("") }
-    var cloudOcrEnabled by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(ScanMode.LOCAL) }
+    val reduced = LocalLessonReducedMotion.current
+    var savedProvider by remember { mutableStateOf(RemoteAiConfigStore.loadPublic(context, diary = true)) }
+    var endpoint by rememberSaveable { mutableStateOf(savedProvider?.endpoint ?: "https://openrouter.ai/api/v1") }
+    var visionModel by rememberSaveable { mutableStateOf(savedProvider?.model.orEmpty()) }
+    var providerKey by remember { mutableStateOf("") }
+    var connecting by remember { mutableStateOf(false) }
+    var connectionError by remember { mutableStateOf(false) }
+    var connectionMessage by remember { mutableStateOf<String?>(null) }
+    val configured = when (mode) {
+        ScanMode.LOCAL -> true
+        ScanMode.GOOGLE -> hasCloudKey
+        ScanMode.PROVIDER -> savedProvider?.let {
+            endpoint.trim().trimEnd('/') == it.endpoint && visionModel.trim() == it.model && providerKey.isBlank()
+        } == true
+    }
+
+    suspend fun verifyProvider() {
+        val saved = RemoteAiConfigStore.load(context, diary = true)
+        val key = providerKey.ifBlank {
+            saved?.apiKey?.takeIf { saved.endpoint.equals(endpoint.trim().trimEnd('/'), ignoreCase = false) }.orEmpty()
+        }
+        val config = RemoteAiConfigStore.validate(endpoint, visionModel, key)
+        RemoteDiaryOcr.checkConnection(config)
+        withContext(Dispatchers.IO) {
+            RemoteAiConfigStore.save(context, config.endpoint, config.model, config.apiKey, diary = true)
+        }
+        savedProvider = RemoteAiConfigStore.loadPublic(context, diary = true)
+        providerKey = ""
+    }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
 
     suspend fun scan(bitmap: Bitmap) {
-        val ocr = if (cloudOcrEnabled) {
-            check(hasCloudKey && CloudVisionOcr.hasKey(context)) { "Сохраните ключ Cloud Vision и включите облачное распознавание." }
-            CloudVisionOcr.recognize(context, bitmap)
-        } else DiaryOcr.recognize(context, bitmap)
+        val ocr = when (mode) {
+            ScanMode.LOCAL -> DiaryOcr.recognize(context, bitmap)
+            ScanMode.GOOGLE -> CloudVisionOcr.recognize(context, bitmap)
+            ScanMode.PROVIDER -> {
+                val config = RemoteAiConfigStore.load(context, diary = true)
+                    ?: error("Сначала проверьте и сохраните подключение.")
+                try {
+                    RemoteDiaryOcr.recognize(config, bitmap)
+                } catch (http: RemoteAiHttpException) {
+                    error(w.t("Vision API error ${http.status}. Check the key, model and quota.", "Ошибка Vision API ${http.status}. Проверьте ключ, модель и квоту.", "Eroare Vision API ${http.status}. Verifică cheia, modelul și cota."))
+                }
+            }
+        }
         result = ocr
         text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
     }
@@ -63,7 +111,8 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
                 val decoded = withContext(Dispatchers.IO) { decodeBounded(context, uri) }
                 bitmap = decoded
                 scan(decoded)
-            } catch (e: Exception) { problem = e.message ?: w.t("Could not read this image. Try a clearer, evenly lit photo.", "Не удалось распознать снимок. Попробуйте более чёткое фото при ровном освещении.", "Imaginea nu a putut fi citită. Încearcă o fotografie mai clară și iluminată uniform.") }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (e: Exception) { problem = e.message ?: w.t("Could not read this image. Try a clearer, evenly lit photo.", "Не удалось распознать снимок. Попробуйте более чёткое фото при ровном освещении.", "Imaginea nu a putut fi citită. Încearcă o fotografie mai clară și iluminată uniform.") }
             finally { busy = false }
         }
     }
@@ -75,7 +124,8 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
                 val decoded = withContext(Dispatchers.IO) { decodeBounded(context, uri) }
                 bitmap = decoded
                 scan(decoded)
-            } catch (e: Exception) { problem = e.message ?: w.t("Could not recognize the photo. Try importing a higher-resolution image.", "Не удалось распознать снимок. Попробуйте импортировать фото в более высоком разрешении.", "Fotografia nu a putut fi recunoscută. Încearcă o imagine cu rezoluție mai mare.") }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (e: Exception) { problem = e.message ?: w.t("Could not recognize the photo. Try importing a higher-resolution image.", "Не удалось распознать снимок. Попробуйте импортировать фото в более высоком разрешении.", "Fotografia nu a putut fi recunoscută. Încearcă o imagine cu rezoluție mai mare.") }
             finally {
                 withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(uri, null, null) } }
                 cameraUri = null
@@ -98,43 +148,116 @@ enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Scan school diary", "Сканировать дневник", "Scanează agenda școlară") else w.t("Scan substitution notice", "Сканировать расписание замен", "Scanează avizul de înlocuiri"), style = MaterialTheme.typography.headlineSmall)
         Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Choose cloud recognition for handwritten pages, or keep local OCR for offline use.", "Для рукописных страниц включите облачное распознавание; локальный OCR остаётся доступен офлайн.", "Alege recunoașterea cloud pentru scrisul de mână sau păstrează OCR local offline.") else w.t("Recognized rows become editable suggestions. Check the class, date and lesson number before saving.", "Распознанные строки станут черновиками. Проверьте класс, дату и номер урока перед сохранением.", "Rândurile recunoscute devin sugestii editabile. Verifică clasa, data și numărul lecției înainte de salvare."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(w.t("Cloud Vision handwriting OCR", "Облачный OCR почерка", "OCR cloud pentru scris de mână"), style = MaterialTheme.typography.titleMedium)
-                Text(w.t("Google Cloud Vision has 1,000 free OCR units per project each month. Lesson caps this device at 900 scans. Russian handwriting is experimental, so review every result. A Google Cloud project and API key are required.", "Google Cloud Vision даёт 1 000 бесплатных OCR-запросов на проект в месяц. Lesson ограничивает этот телефон 900 сканами. Кириллический рукописный OCR экспериментальный — проверяйте результат. Нужны проект Google Cloud и API-ключ.", "Google Cloud Vision oferă 1.000 unități OCR gratuite lunar per proiect. Lesson limitează dispozitivul la 900 scanări. Scrisul chirilic este experimental; verifică rezultatele. Este necesar un proiect Google Cloud și o cheie API."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val sources = listOf(
+                w.t("Local OCR", "Локальный OCR", "OCR local"),
+                "Google Cloud API",
+                w.t("Third-party API provider", "Сторонний API-провайдер", "Furnizor API extern"),
+            )
+            ScanMode.entries.forEach { choice ->
+                val selected = choice == mode
+                val textColor by animateColorAsState(
+                    if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    tween(if (reduced) 100 else 180), label = "scan-source-ink",
+                )
+                val fill by animateColorAsState(
+                    if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    tween(if (reduced) 100 else 180), label = "scan-source-fill",
+                )
+                Surface(shape = MaterialTheme.shapes.medium, color = fill) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected, enabled = !busy && !connecting, role = Role.RadioButton) { mode = choice; problem = null }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected, onClick = null, enabled = !busy && !connecting)
+                        Text(sources[choice.ordinal], Modifier.padding(start = 8.dp), color = textColor)
+                    }
+                }
+            }
+        }
+        Crossfade(mode, animationSpec = tween(if (reduced) 110 else 180), label = "scan-source-fields") { source ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (source) {
+                    ScanMode.LOCAL -> Text(w.t("Photos stay on this phone.", "Фотографии остаются на телефоне.", "Fotografiile rămân pe telefon."), style = MaterialTheme.typography.bodySmall)
+                    ScanMode.GOOGLE -> {
+                        Text(w.t("Use your Google Cloud Vision key.", "Укажите ключ Google Cloud Vision.", "Folosește cheia Google Cloud Vision."), style = MaterialTheme.typography.bodySmall)
                 if (!hasCloudKey || cloudKeyInput.isNotBlank()) {
-                    OutlinedTextField(value = cloudKeyInput, onValueChange = { cloudKeyInput = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Google Cloud API key", "Ключ API Google Cloud", "Cheie API Google Cloud")) }, visualTransformation = PasswordVisualTransformation(), supportingText = { Text(if (hasCloudKey) w.t("Enter a new key to replace the saved key.", "Введите новый ключ, чтобы заменить сохранённый.", "Introdu o cheie nouă pentru a o înlocui pe cea salvată.") else w.t("Encrypted with Android Keystore on this device.", "Ключ будет зашифрован Android Keystore на этом телефоне.", "Cheia va fi criptată local cu Android Keystore.")) })
+                    OutlinedTextField(value = cloudKeyInput, onValueChange = { cloudKeyInput = it }, modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text(w.t("Google Cloud API key", "Ключ API Google Cloud", "Cheie API Google Cloud")) }, visualTransformation = PasswordVisualTransformation(), supportingText = { Text(if (hasCloudKey) w.t("Enter a new key to replace the saved key.", "Введите новый ключ, чтобы заменить сохранённый.", "Introdu o cheie nouă pentru a o înlocui pe cea salvată.") else w.t("Encrypted with Android Keystore on this device.", "Ключ будет зашифрован Android Keystore на этом телефоне.", "Cheia va fi criptată local cu Android Keystore.")) })
                 } else Text(w.t("API key is saved securely on this phone.", "API-ключ сохранён в защищённом хранилище телефона.", "Cheia API este salvată securizat pe acest telefon."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (cloudKeyInput.isNotBlank()) LessonButton(onClick = {
                         runCatching { CloudVisionOcr.saveKey(context, cloudKeyInput); cloudKeyInput = ""; hasCloudKey = true; problem = null }
                             .onFailure { problem = it.message ?: "Не удалось сохранить ключ." }
                     }) { Text(w.t("Save key", "Сохранить ключ", "Salvează cheia")) }
-                    if (hasCloudKey) LessonTextButton(onClick = { CloudVisionOcr.clearKey(context); hasCloudKey = false; cloudOcrEnabled = false }) { Text(w.t("Remove key", "Удалить ключ", "Elimină cheia")) }
+                    if (hasCloudKey) LessonTextButton(onClick = { CloudVisionOcr.clearKey(context); hasCloudKey = false }) { Text(w.t("Remove key", "Удалить ключ", "Elimină cheia")) }
                     LessonTextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/apis/library/vision.googleapis.com"))) } }) { Text(w.t("Get API key", "Получить ключ", "Obține cheia")) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(w.t("Send this diary photo to Google", "Отправить фото дневника в Google", "Trimite fotografia agendei la Google"))
-                        Text(w.t("Off until enabled; a photo is sent only after you choose it.", "Выключено, пока вы не включите; фото отправится только после выбора.", "Dezactivat până îl activezi; fotografia se trimite numai după alegere."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                        if (hasCloudKey) Text(w.t(
+                            "Selected photos are sent to Google. This month: ${CloudVisionOcr.monthlyUsage(context)}/900.",
+                            "Выбранные фото отправляются в Google. За месяц: ${CloudVisionOcr.monthlyUsage(context)}/900.",
+                            "Fotografiile selectate sunt trimise la Google. Luna aceasta: ${CloudVisionOcr.monthlyUsage(context)}/900.",
+                        ), style = MaterialTheme.typography.bodySmall)
                     }
-                    Switch(checked = cloudOcrEnabled, onCheckedChange = { cloudOcrEnabled = it }, enabled = hasCloudKey)
+                    ScanMode.PROVIDER -> {
+                        val editable = !busy && !connecting
+                        Text(w.t(
+                            "Use a vision model with an OpenAI-compatible API. The connection check sends a test image. Scans go to the saved provider.",
+                            "Нужна модель с поддержкой изображений и API, совместимым с OpenAI. Проверка отправляет тестовую картинку. Фото при сканировании получит сохранённый провайдер.",
+                            "Alege un model cu suport pentru imagini și API compatibil OpenAI. Verificarea trimite o imagine de test.",
+                        ), style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(endpoint, { endpoint = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text("Base URL") })
+                        OutlinedTextField(visionModel, { visionModel = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text(w.t("Vision model ID", "ID Vision-модели", "ID model Vision")) })
+                        OutlinedTextField(providerKey, { providerKey = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true,
+                            label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(),
+                            supportingText = { if (savedProvider != null && endpoint.trim().trimEnd('/') == savedProvider?.endpoint) Text(w.t("Leave blank to keep the saved key.", "Оставьте пустым, чтобы использовать сохранённый ключ.", "Lasă gol pentru a păstra cheia salvată.")) })
+                        if (connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        LessonButton(
+                            onClick = { scope.launch {
+                                connecting = true
+                                connectionMessage = null
+                                try {
+                                    verifyProvider()
+                                    connectionError = false
+                                    connectionMessage = w.t("Vision works. Provider saved.", "Модель прочитала картинку. Провайдер сохранён.", "Modelul a citit imaginea. Furnizor salvat.")
+                                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                                catch (http: RemoteAiHttpException) {
+                                    connectionError = true
+                                    connectionMessage = w.t("Vision request failed (${http.status}). Check the key, model and quota.", "Ошибка Vision API (${http.status}). Проверьте ключ, модель и квоту.", "Eroare Vision (${http.status}). Verifică cheia, modelul și cota.")
+                                } catch (error: Exception) {
+                                    connectionError = true
+                                    connectionMessage = if (error is IllegalArgumentException || error is IllegalStateException) error.message else null
+                                    if (connectionMessage.isNullOrBlank()) connectionMessage = w.t("Connection failed. Check the address and network.", "Не удалось подключиться. Проверьте адрес и сеть.", "Conexiunea a eșuat. Verifică adresa și rețeaua.")
+                                } finally { connecting = false }
+                            } },
+                            enabled = editable && endpoint.isNotBlank() && visionModel.isNotBlank() &&
+                                (providerKey.isNotBlank() || endpoint.trim().trimEnd('/') == savedProvider?.endpoint),
+                        ) { Text(w.t("Check connection", "Проверить подключение", "Verifică conexiunea")) }
+                        savedProvider?.let { saved ->
+                            Text(w.t("Active: ${saved.model} at ${saved.endpoint}", "Активный провайдер: ${saved.model} · ${saved.endpoint}", "Furnizor activ: ${saved.model} · ${saved.endpoint}"), style = MaterialTheme.typography.bodySmall)
+                            LessonTextButton(onClick = { RemoteAiConfigStore.clearDiary(context); savedProvider = null; connectionMessage = null }, enabled = editable) {
+                                Text(w.t("Remove saved provider", "Удалить сохранённого провайдера", "Elimină furnizorul salvat"))
+                            }
+                        }
+                        connectionMessage?.let { Text(it, color = if (connectionError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+                    }
                 }
-                if (hasCloudKey) Text(w.t("This device: ${CloudVisionOcr.monthlyUsage(context)}/900 scans this month.", "Этот телефон: ${CloudVisionOcr.monthlyUsage(context)}/900 сканов в этом месяце.", "Acest dispozitiv: ${CloudVisionOcr.monthlyUsage(context)}/900 scanări luna aceasta."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
-            LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
+            LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy && !connecting && configured) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
+            LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy && !connecting && configured) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
         }
-        if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (cloudOcrEnabled) w.t("Sending the selected page securely over HTTPS for handwriting recognition…", "Передаём выбранную страницу по HTTPS для распознавания почерка…", "Pagina aleasă este trimisă prin HTTPS pentru recunoașterea scrisului…") else w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (mode != ScanMode.LOCAL) w.t("Sending the selected page securely over HTTPS for handwriting recognition…", "Передаём выбранную страницу по HTTPS для распознавания почерка…", "Pagina aleasă este trimisă prin HTTPS pentru recunoașterea scrisului…") else w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         result?.let { ocr ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${ocr.source} · ${ocr.elapsedMs} ms", style = MaterialTheme.typography.titleMedium)
                     Text(w.t("Low-confidence text is marked [?]. Review every line before using it.", "Строки с низкой уверенностью помечены [?]. Проверьте их перед использованием.", "Textul cu încredere scăzută este marcat [?]. Verifică fiecare rând."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (ocr.source.startsWith("Google Cloud Vision")) {
+                    if (ocr.source.startsWith("Google Cloud Vision") || ocr.source.startsWith("Vision ·")) {
                         Text(w.t("Cloud OCR result", "Облачный результат OCR", "Rezultat OCR cloud"), style = MaterialTheme.typography.labelLarge)
                         Text(ocr.cyrillic.joinToString("\n") { "${(it.confidence * 100).toInt()}%  ${it.text}" }.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall)
                     } else {

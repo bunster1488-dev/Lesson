@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonSwitch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -230,7 +231,7 @@ fun LessonStudyAssistantScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(words.t("Use this subject’s textbook", "Искать в учебнике предмета", "Caută în manualul disciplinei"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    Switch(useTextbooks, { useTextbooks = it })
+                    LessonSwitch(useTextbooks, { useTextbooks = it })
                 }
                 if (state.remoteEnabled) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

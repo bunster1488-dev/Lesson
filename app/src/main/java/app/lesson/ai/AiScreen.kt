@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonSwitch
 import androidx.compose.animation.AnimatedVisibility
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -282,7 +283,7 @@ import kotlinx.coroutines.withContext
                     Text(w.t("GPU acceleration", "Ускорение GPU", "Accelerare GPU"))
                     Text(w.t("Turn off if your model or device does not support GPU.", "Выключите, если модель или устройство не поддерживает GPU.", "Dezactivează dacă modelul sau dispozitivul nu acceptă GPU."), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = gpu, onCheckedChange = { gpu = it }, enabled = !state.busy)
+                LessonSwitch(checked = gpu, onCheckedChange = { gpu = it }, enabled = !state.busy)
             }
         }
         item {
@@ -291,7 +292,7 @@ import kotlinx.coroutines.withContext
                     Text(w.t("Use indexed textbooks", "Использовать учебники с индексом", "Folosește manualele indexate"))
                     Text(w.t("Search locally in textbooks you imported and indexed. Selected excerpts are sent to a remote provider only if you enable remote access and consent.", "Поиск идёт локально по импортированным учебникам. Выбранные фрагменты отправляются облачному провайдеру только при включённом API и вашем согласии.", "Căutarea este locală în manualele importate. Fragmentele selectate se trimit unui furnizor la distanță numai cu API activ și acordul tău."), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = useTextbooks, onCheckedChange = { useTextbooks = it }, enabled = !state.busy)
+                LessonSwitch(checked = useTextbooks, onCheckedChange = { useTextbooks = it }, enabled = !state.busy)
             }
         }
         item {
@@ -300,7 +301,7 @@ import kotlinx.coroutines.withContext
                     Text(w.t("Read textbook pages visually", "Читать страницы учебника визуально", "Citește vizual paginile manualului"))
                     Text(w.t("For a visual answer, send up to two relevant PDF pages to the selected remote model. Requires textbook search and your provider consent.", "Для визуального ответа выбранная облачная модель получит до двух найденных страниц PDF. Нужны поиск по учебнику и ваше согласие на передачу.", "Pentru un răspuns vizual, modelul la distanță primește până la două pagini PDF relevante. Necesită căutarea în manual și acordul tău."), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = visualBookPages, onCheckedChange = { visualBookPages = it }, enabled = !state.busy && useTextbooks)
+                LessonSwitch(checked = visualBookPages, onCheckedChange = { visualBookPages = it }, enabled = !state.busy && useTextbooks)
             }
         }
         item {
@@ -309,7 +310,7 @@ import kotlinx.coroutines.withContext
                     Text(w.t("Use my study notes", "Использовать мои конспекты", "Folosește notițele mele"))
                     Text(w.t("Add matching excerpts from recent notes to this question. They remain on this device.", "Добавить подходящие фрагменты недавних конспектов к вопросу. Они останутся на устройстве.", "Adaugă la întrebare fragmente relevante din notițele recente. Acestea rămân pe dispozitiv."), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = useNotes, onCheckedChange = { useNotes = it }, enabled = !state.busy)
+                LessonSwitch(checked = useNotes, onCheckedChange = { useNotes = it }, enabled = !state.busy)
             }
         }
         item {

@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -30,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -96,7 +99,7 @@ import java.util.Locale
         }
     }
     CompositionLocalProvider(LocalWords provides words) {
-        LessonTheme(preferences) { AppContent(vm,preferences) }
+        LessonTheme(preferences) { ButtonLiftOverlay { AppContent(vm, preferences) } }
     }
 }
 
@@ -543,8 +546,43 @@ $recognized"""
         }
     }
     LaunchedEffect(tab, showDock) { compactDock = false }
-    BackHandler(settings||tab!=0) { if(settings)settings=false else tab=0 }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val backOffset = remember { Animatable(0f) }
+    var fingerBackOffset by remember { mutableFloatStateOf(0f) }
+    var trackingBack by remember { mutableStateOf(false) }
+    var backReturn by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val rtlNavigation = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val tabEase = CubicBezierEasing(.25f, 1f, .5f, 1f)
+    val dayEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
+    PredictiveBackHandler(enabled = settings || tab != 0) { events ->
+        val heldPosition = if (trackingBack) fingerBackOffset else backOffset.value
+        backReturn?.cancel()
+        backOffset.stop()
+        fingerBackOffset = heldPosition
+        var start: Float? = null
+        trackingBack = true
+        try {
+            events.collect { event ->
+                val initial = start ?: event.touchX.also { start = it }
+                fingerBackOffset = if (prefs.reducedMotion) 0f else heldPosition + event.touchX - initial
+            }
+            fingerBackOffset = 0f
+            backOffset.snapTo(0f)
+            if (settings) settings = false else tab = 0
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            val position = fingerBackOffset
+            if (position != 0f) backReturn = scope.launch {
+                backOffset.snapTo(position)
+                trackingBack = false
+                backOffset.animateTo(0f, spring(dampingRatio = .91f, stiffness = 420f))
+            } else trackingBack = false
+            throw cancelled
+        } finally {
+            if (fingerBackOffset == 0f) trackingBack = false
+        }
+    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).graphicsLayer {
+        translationX = if (trackingBack) fingerBackOffset else backOffset.value
+    }) {
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)
             .background(MaterialTheme.colorScheme.background),
@@ -573,21 +611,24 @@ $recognized"""
                     Text(if(settings)"Lesson" else today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",w.locale)).replaceFirstChar{it.titlecase(w.locale)},fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if(settings)w.settings else listOf(w.today,w.planner,w.progress,w.library)[tab],style = MaterialTheme.typography.headlineMedium, fontSize=30.sp,letterSpacing=(-1).sp)
                 }
-                if(!settings && tab==0) LessonIconButton(neighborGap = 12.dp, onClick = { homeWidgetsOpen = true }) {
+                if(!settings && tab==0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
                     Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
                 }
-                if(!settings) LessonIconButton(neighborGap = 12.dp, onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
-                if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(neighborGap = 12.dp, onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
-                LessonIconButton(neighborGap = 12.dp, onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
+                if(!settings) LessonIconButton(onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
+                if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
+                LessonIconButton(onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
             }
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             AnimatedContent(
                 targetState = settings,
                 transitionSpec = {
-                    if (prefs.reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                    else (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { if (targetState) -it / 14 else it / 14 }) togetherWith
-                        (fadeOut(tween(120)) + slideOutHorizontally(tween(220)) { if (targetState) it / 18 else -it / 18 })
+                    if (prefs.reducedMotion) fadeIn(tween(110)) togetherWith fadeOut(tween(110))
+                    else {
+                        val direction = if (rtlNavigation) -1 else 1
+                        (fadeIn(tween(260, easing = tabEase)) + slideInHorizontally(tween(260, easing = tabEase)) { if (targetState) direction * it / 14 else -direction * it / 14 }) togetherWith
+                            (fadeOut(tween(180, easing = tabEase)) + slideOutHorizontally(tween(260, easing = tabEase)) { if (targetState) -direction * it / 14 else direction * it / 14 })
+                    }
                 },
                 label = "settings-screen-transition"
             ) { showSettings ->
@@ -612,20 +653,36 @@ $recognized"""
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        if (prefs.reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                        else (fadeIn(tween(170)) + slideInHorizontally(tween(210)) { if (targetState > initialState) it / 14 else -it / 14 }) togetherWith
-                            (fadeOut(tween(110)) + slideOutHorizontally(tween(210)) { if (targetState > initialState) -it / 16 else it / 16 })
+                        if (prefs.reducedMotion) fadeIn(tween(110)) togetherWith fadeOut(tween(110))
+                        else {
+                            val direction = (if (targetState > initialState) 1 else -1) * if (rtlNavigation) -1 else 1
+                            (fadeIn(tween(270, easing = tabEase)) + slideInHorizontally(tween(270, easing = tabEase)) { direction * it / 16 }) togetherWith
+                                (fadeOut(tween(180, easing = tabEase)) + slideOutHorizontally(tween(270, easing = tabEase)) { -direction * it / 16 })
+                        }
                     },
                     label = "main-tab-transition"
                 ) { destinationTab ->
                 // AnimatedContent keeps both tabs composed during the crossfade; each destination
                 // therefore needs its own saveable-state key even though Today and Planner share UI.
                 destinationStates.SaveableStateProvider(destinationTab.toString()) { when(destinationTab) {
-                    0, 1 -> PlannerScreen(
-                        subjects, lessons, homework, selectedDate,
+                    0, 1 -> AnimatedContent(
+                        targetState = if (destinationTab == 1) plannerDate else today.toEpochDay(),
+                        transitionSpec = {
+                            if (prefs.reducedMotion) fadeIn(tween(110)) togetherWith fadeOut(tween(110))
+                            else {
+                                val direction = (if (targetState > initialState) 1 else -1) * if (rtlNavigation) -1 else 1
+                                (fadeIn(tween(310, easing = dayEase)) + slideInHorizontally(tween(320, easing = dayEase)) { direction * it / 5 }) togetherWith
+                                    (fadeOut(tween(210, easing = dayEase)) + slideOutHorizontally(tween(320, easing = dayEase)) { -direction * it / 5 })
+                            }
+                        },
+                        label = "planner-day-transition",
+                    ) { displayedDay ->
+                        PlannerScreen(
+                        subjects, lessons, homework, displayedDay,
                         temporaryBellOverrides = temporaryBellOverrides.associateBy { it.epochDay },
                         onDate = { plannerDate = it; if (tab == 0) tab = 1 },
-                        todayMode = tab == 0,
+                        todayMode = destinationTab == 0,
+                        daySwipeEnabled = destinationTab == 1 && displayedDay == plannerDate,
                         onAdd = { add(it) }, onEdit = { form = it }, onDelete = { remove(it) },
                         onToggle = { toggle(it) }, clock = clock, closedLessonDays = closedLessonDays,
                         onSetLessonDayClosed = vm::setLessonDayClosed,
@@ -678,6 +735,7 @@ $recognized"""
                             }
                         } }
                     )
+                    }
                     2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
                     3 -> LibraryScreen(
                         notes, books, subjects, query, { query = it },

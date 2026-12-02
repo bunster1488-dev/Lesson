@@ -20,8 +20,8 @@ object RemoteAiConfigStore {
     fun isConfigured(context: Context): Boolean = runCatching { load(context) != null }.getOrDefault(false)
     fun isEnabled(context: Context) = preferences(context).getBoolean("enabled", false)
 
-    fun load(context: Context): RemoteAiConfig? {
-        val prefs = preferences(context)
+    fun load(context: Context, diary: Boolean = false): RemoteAiConfig? {
+        val prefs = preferences(context, diary)
         val endpoint = prefs.getString("endpoint", null) ?: return null
         val model = prefs.getString("model", null) ?: return null
         val encoded = prefs.getString("secret", null) ?: return null
@@ -29,31 +29,43 @@ object RemoteAiConfigStore {
     }
 
     /** Returns editable provider identity without decrypting or exposing the stored secret. */
-    fun loadPublic(context: Context): RemoteAiPublicConfig? {
-        val prefs = preferences(context)
+    fun loadPublic(context: Context, diary: Boolean = false): RemoteAiPublicConfig? {
+        val prefs = preferences(context, diary)
         val endpoint = prefs.getString("endpoint", null) ?: return null
         val model = prefs.getString("model", null) ?: return null
         if (prefs.getString("secret", null).isNullOrBlank()) return null
         return RemoteAiPublicConfig(endpoint, model)
     }
 
-    fun save(context: Context, endpointInput: String, modelInput: String, apiKeyInput: String) {
-        val endpoint = endpointInput.trim().trimEnd('/')
-        val model = modelInput.trim()
-        val key = apiKeyInput.trim()
-        val uri = java.net.URI(endpoint)
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() && uri.userInfo == null) {
-            "Укажите HTTPS-адрес провайдера без логина и пароля в URL."
-        }
-        require(endpoint.length <= 500 && model.length in 1..200 && (key == "free" || key.length in 8..512)) { "Проверьте адрес, модель и API-ключ." }
+    fun save(context: Context, endpointInput: String, modelInput: String, apiKeyInput: String, diary: Boolean = false) {
+        val (endpoint, model, key) = validate(endpointInput, modelInput, apiKeyInput)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val encrypted = cipher.iv + cipher.doFinal(key.toByteArray(Charsets.UTF_8))
-        check(preferences(context).edit()
+        check(preferences(context, diary).edit()
             .putString("endpoint", endpoint)
             .putString("model", model)
             .putString("secret", Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .commit()) { "Не удалось сохранить настройки API." }
+    }
+
+    internal fun validate(endpointInput: String, modelInput: String, apiKeyInput: String): RemoteAiConfig {
+        val endpoint = endpointInput.trim().trimEnd('/')
+        val model = modelInput.trim()
+        val key = apiKeyInput.trim()
+        val uri = java.net.URI(endpoint)
+        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
+            uri.userInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+            "Укажите HTTPS-адрес провайдера без параметров и учётных данных."
+        }
+        require(endpoint.length <= 500 && model.length in 1..200 && (key == "free" || key.length in 8..512)) {
+            "Проверьте адрес, модель и API-ключ."
+        }
+        return RemoteAiConfig(endpoint, model, key)
+    }
+
+    fun clearDiary(context: Context) {
+        preferences(context, diary = true).edit().clear().apply()
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -85,5 +97,6 @@ object RemoteAiConfigStore {
         }.generateKey()
     }
 
-    private fun preferences(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun preferences(context: Context, diary: Boolean = false) =
+        context.applicationContext.getSharedPreferences(if (diary) "${PREFS}_diary" else PREFS, Context.MODE_PRIVATE)
 }

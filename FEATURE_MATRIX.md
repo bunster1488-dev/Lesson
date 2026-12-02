@@ -278,3 +278,10 @@
 
 - The dock shares one half-resolution input across three blur levels and composites the edge gradients at that resolution. Text and controls stay at full resolution.
 - Android unit tests pass (100), and the Android 16 emulator with host graphics retained the matte dock and bottom gradient. In a 12-swipe Planner comparison, median frame time was 28 → 27 ms and p95 stayed at 48 ms. The jank counter was 2.10% → 3.48% in that pair of runs. Redmi frame pacing remains unverified.
+
+## 8.42 fluid controls and diary providers
+
+- Shared controls respond on touch down, take horizontal drags after an axis check, and use a bounded spring return. A shared overlay draws the active button outside the scroller clip. Vertical motion stays with the list.
+- Toggles support both tapping and horizontal dragging. Planner days and root tabs transition in the navigation direction, with short fades under Reduce motion. The root uses Android predictive back for Settings and tabs.
+- Diary and substitution scanning offer local OCR, Google Cloud Vision, and a user supplied OpenAI-compatible Vision provider. The connection check sends a generated image and stores verified settings with Android Keystore.
+- Verified 103 JVM tests and a debug APK build on Android 16. Manual checks covered the three OCR sources, weekday swipes, and a toggle changed by drag and tap. A live provider key and physical-device motion were outside the emulator check.

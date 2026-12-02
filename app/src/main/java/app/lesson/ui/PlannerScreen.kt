@@ -4,6 +4,9 @@ package app.lesson.ui
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
@@ -25,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle as ComposeTextStyle
@@ -102,7 +107,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     homeWidgetSizes: Map<String, Int> = emptyMap(),
     awayDays: Set<Long> = emptySet(),
     onToggleAway: (Long) -> Unit = {},
-    onOpenHomeWidget: (String) -> Unit = {}
+    onOpenHomeWidget: (String) -> Unit = {},
+    daySwipeEnabled: Boolean = false
 ) {
     val w = LocalWords.current
     val now by clock
@@ -249,7 +255,24 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+    val scrollDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val swipeDistance = remember { mutableFloatStateOf(0f) }
+    val swipeThreshold = with(LocalDensity.current) { 46.dp.toPx() }
+    val dayDrag = rememberDraggableState { swipeDistance.floatValue += it }
+    val swipeDays = Modifier.draggable(
+        state = dayDrag,
+        orientation = Orientation.Horizontal,
+        enabled = daySwipeEnabled,
+        onDragStarted = { swipeDistance.floatValue = 0f },
+        onDragStopped = {
+            val distance = swipeDistance.floatValue
+            swipeDistance.floatValue = 0f
+            if (kotlin.math.abs(distance) >= swipeThreshold) {
+                onDate(selectedDate + if (distance * scrollDirection < 0f) 1 else -1)
+            }
+        },
+    )
+    LazyColumn(Modifier.fillMaxSize().then(swipeDays),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
         if (todayMode) item {
             if (today.toEpochDay() in awayDays) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {

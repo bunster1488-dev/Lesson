@@ -160,7 +160,7 @@ internal fun LessonDock(
         ) {
             Box(
                 Modifier.size(dockHeight)
-                    .lessonElastic(menuSource, reducedMotion, faceShape = CircleShape, neighborGap = gap)
+                    .lessonElastic(menuSource, reducedMotion)
                     .clip(CircleShape)
                     .dockGlass(backdrop, panel)
                     .dockEdge(edge, dockHeight.value / 2f)

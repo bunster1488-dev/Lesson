@@ -4,13 +4,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -19,16 +18,19 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,14 +38,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -56,211 +55,131 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.exp
-import kotlin.math.hypot
 
-/**
- * Bounded jelly motion for existing native controls. Pointer movement is observed in the Initial
- * pass and never consumed, so scrolling, click, keyboard, and accessibility handling remain native.
- * The visual follows by spring while the original 48dp+ hit target stays fixed.
- */
+/** Touch motion is applied after hit testing, keeping the clickable bounds in place. */
 @Composable
 fun Modifier.lessonElastic(
     interactionSource: MutableInteractionSource,
     reducedMotion: Boolean = false,
     enabled: Boolean = true,
-    faceShape: Shape = RoundedCornerShape(20.dp),
-    neighborGap: Dp = 0.dp,
 ): Modifier {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val hapticsEnabled = LocalLessonHaptics.current
+    val haptics = LocalLessonHaptics.current
     val view = LocalView.current
-    val words = LocalWords.current
-    val density = LocalDensity.current
-    val viewConfiguration = LocalViewConfiguration.current
-    val pressPoint = remember(interactionSource) { mutableStateOf(Offset.Zero) }
-    val releaseGhost = remember(interactionSource) { Animatable(0f) }
-    val releaseVector = remember(interactionSource) { mutableStateOf(Offset.Zero) }
-    val followerX = remember(interactionSource) { Animatable(0f) }
-    val followerY = remember(interactionSource) { Animatable(0f) }
-    val measuredSize = remember(interactionSource) { mutableStateOf(Size.Zero) }
-    val isDragging = remember(interactionSource) { mutableStateOf(false) }
-    val justReleased = remember(interactionSource) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val primary = MaterialTheme.colorScheme.primary
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val glowAlpha = animateFloatAsState(
-        targetValue = if (pressed && enabled && !reducedMotion) 1f else 0f,
-        animationSpec = if (reducedMotion || !enabled) snap() else spring(dampingRatio = 0.42f, stiffness = 240f),
-        label = "lesson-jelly-glow",
+    val words = LocalWords.current
+    var down by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    var pivot by remember { mutableStateOf(TransformOrigin.Center) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val host = LocalButtonLiftHost.current
+    val liftId = remember { Any() }
+    var layoutOrigin by remember { mutableStateOf(Offset.Zero) }
+    DisposableEffect(host, liftId) { onDispose { host?.release(liftId) } }
+    var returning by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val pressRelease = animateFloatAsState(
+        if (down && enabled && !reducedMotion) .975f else 1f,
+        if (down || reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 500f),
+        label = "button-press",
     )
-    val pressure = animateFloatAsState(
-        targetValue = if (pressed && enabled && !reducedMotion) 1f else 0f,
-        animationSpec = if (reducedMotion || !enabled) snap() else spring(
-            dampingRatio = 0.35f,
-            stiffness = 400f,
-            visibilityThreshold = 0.001f,
-        ),
-        label = "lesson-elastic-pressure",
-    )
-    LaunchedEffect(interactionSource, enabled, reducedMotion, hapticsEnabled) {
-        interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is PressInteraction.Press -> {
-                    pressPoint.value = interaction.pressPosition
-                    releaseGhost.snapTo(0f)
-                    releaseVector.value = Offset.Zero
-                    if (enabled && hapticsEnabled) {
-                        view.performHapticFeedback(
-                            if (android.os.Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
-                            else HapticFeedbackConstants.KEYBOARD_TAP
-                        )
-                    }
-                }
-                is PressInteraction.Cancel -> releaseGhost.snapTo(0f)
-            }
-        }
-    }
-
-    val matteOpacity = animateFloatAsState(
-        targetValue = if (pressed && enabled && !reducedMotion) .10f else 0f,
-        animationSpec = if (!enabled || reducedMotion) snap() else tween(if (pressed) 65 else 80),
-        label = "button-matte",
-    )
-    val dragReturn = spring<Float>(dampingRatio = 0.6f, stiffness = 380f)
-    val springReturn = spring<Float>(dampingRatio = 0.35f, stiffness = 400f)
-    val maxFollowPx = with(density) { 4.dp.toPx() }
-    val detector = Modifier.pointerInput(interactionSource, enabled, reducedMotion, measuredSize.value) {
-        if (!enabled || reducedMotion) return@pointerInput
+    return pointerInput(interactionSource, enabled, reducedMotion, haptics, host) {
+        if (!enabled) return@pointerInput
+        val allowance = 22.dp.toPx()
+        val maxVelocity = 320.dp.toPx()
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val origin = down.position
-            val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
-            var dragged = false
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (first.isConsumed) return@awaitEachGesture
+            returning?.cancel()
+            val rest = offset
+            val start = first.position
+            pivot = TransformOrigin(
+                (start.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                (start.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+            )
+            down = true
+            if (haptics) view.performHapticFeedback(
+                if (android.os.Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
+                else HapticFeedbackConstants.KEYBOARD_TAP
+            )
+            val tracker = VelocityTracker().apply { addPosition(first.uptimeMillis, start) }
             var released = false
             try {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    velocity.addPosition(change.uptimeMillis, change.position)
+                    val change = event.changes.firstOrNull { it.id == first.id } ?: break
+                    if (event.changes.any { it.id != first.id && it.pressed }) break
+                    tracker.addPosition(change.uptimeMillis, change.position)
                     if (!change.pressed) {
                         released = change.changedToUpIgnoreConsumed()
+                        if (dragging) change.consume()
                         break
                     }
-                    val dx = change.position.x - origin.x
-                    val dy = change.position.y - origin.y
-                    if (!dragged && hypot(dx, dy) > viewConfiguration.touchSlop) dragged = true
-                    if (dragged) {
-                        isDragging.value = true
-                        pressPoint.value = change.position
-                        val width = measuredSize.value.width.coerceAtLeast(1f)
-                        val height = measuredSize.value.height.coerceAtLeast(1f)
-                        val targetX = rubberBandDelta(dx, width, .78f) * width
-                        val targetY = rubberBandDelta(dy, height, .78f) * height
-                        scope.launch { followerX.animateTo(targetX, dragReturn) }
-                        scope.launch { followerY.animateTo(targetY, dragReturn) }
+                    val delta = change.position - start
+                    if (!dragging && maxOf(kotlin.math.abs(delta.x), kotlin.math.abs(delta.y)) >= viewConfiguration.touchSlop) {
+                        if (reducedMotion || kotlin.math.abs(delta.y) >= kotlin.math.abs(delta.x)) break
+                        dragging = true
+                        host?.lift(liftId) { layoutOrigin + offset }
                     }
-                }
-                if (dragged && released) {
-                    val measuredVelocity = velocity.calculateVelocity()
-                    releaseVector.value = Offset(
-                        (measuredVelocity.x / 900f).coerceIn(-maxFollowPx * 1.5f, maxFollowPx * 1.5f),
-                        (measuredVelocity.y / 900f).coerceIn(-maxFollowPx * 1.5f, maxFollowPx * 1.5f),
-                    )
-                    scope.launch {
-                        releaseGhost.snapTo(1f)
-                        releaseGhost.animateTo(0f, tween(120))
-                    }
-                }
-                if (released) {
-                    justReleased.value = true
-                    scope.launch {
-                        kotlinx.coroutines.delay(120)
-                        justReleased.value = false
+                    if (dragging) {
+                        offset = rest + Offset(
+                            boundedButtonOffset(change.position.x, start.x, size.width.toFloat(), allowance),
+                            boundedButtonOffset(change.position.y, start.y, size.height.toFloat(), allowance),
+                        )
+                        change.consume()
+                    } else if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == first.id && it.isConsumed }) {
+                        break
                     }
                 }
             } finally {
-                isDragging.value = false
-                scope.launch { followerX.animateTo(0f, springReturn) }
-                scope.launch { followerY.animateTo(0f, springReturn) }
-            }
-        }
-    }
-    return this.then(detector)
-        .onSizeChanged { measuredSize.value = Size(it.width.toFloat(), it.height.toFloat()) }
-        .semantics {
-            stateDescription = when {
-                !enabled -> words.t("Disabled", "Отключено", "Dezactivat")
-                isDragging.value -> words.t("Dragged", "Перетаскивается", "Mutat")
-                pressed -> words.t("Pressed", "Нажато", "Apăsat")
-                justReleased.value -> words.t("Released", "Отпущено", "Eliberat")
-                else -> words.t("Ready", "Готово", "Pregătit")
-            }
-        }
-        // Keep the contact glow and release ghost outside the deformation layer, so the glow
-        // keeps its fixed 64dp radius while only the button face follows the spring.
-        .drawWithCache {
-            val glowRadius = with(density) { (neighborGap / 2).coerceIn(0.dp, 64.dp).toPx() }
-            val center = pressPoint.value
-            val glow = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = .24f), primary.copy(alpha = .08f), Color.Transparent),
-                center = center,
-                radius = glowRadius.coerceAtLeast(1f),
-            )
-            val ghostRadius = CornerRadius(size.minDimension * .42f)
-            onDrawWithContent {
-                drawContent()
-                if (glowRadius > 0f && glowAlpha.value > .001f && enabled && !reducedMotion) {
-                    clipRect { drawCircle(glow, glowRadius, center, alpha = glowAlpha.value) }
-                }
-                // A velocity-directed ghost is shown only after release, never during drag.
-                if (releaseGhost.value > 0f && enabled && !reducedMotion) {
-                    clipRect {
-                        drawRoundRect(
-                            color = onSurface.copy(alpha = .40f * releaseGhost.value),
-                            topLeft = releaseVector.value * releaseGhost.value,
-                            size = size,
-                            cornerRadius = ghostRadius,
-                        )
+                val velocity = if (released && dragging) tracker.calculateVelocity() else androidx.compose.ui.unit.Velocity.Zero
+                dragging = false
+                down = false
+                val from = offset
+                if (from != Offset.Zero) {
+                    returning = scope.launch {
+                        if (reducedMotion) offset = Offset.Zero
+                        else {
+                            val returnMotion = Animatable(from, Offset.VectorConverter)
+                            returnMotion.animateTo(
+                                Offset.Zero, spring(dampingRatio = .87f, stiffness = 380f),
+                                initialVelocity = Offset(
+                                    velocity.x.coerceIn(-maxVelocity, maxVelocity),
+                                    velocity.y.coerceIn(-maxVelocity, maxVelocity),
+                                ),
+                            ) { offset = value }
+                        }
+                        host?.release(liftId)
                     }
+                } else {
+                    host?.release(liftId)
                 }
             }
         }
-        .clip(androidx.compose.ui.graphics.RectangleShape)
-        .graphicsLayer {
-            val pressureAmount = if (enabled && !reducedMotion) pressure.value.coerceIn(-.2f, 1f) else 0f
-            val width = measuredSize.value.width.coerceAtLeast(1f)
-            val height = measuredSize.value.height.coerceAtLeast(1f)
-            val horizontal = (followerX.value / width).coerceIn(-.15f, .25f)
-            val vertical = (followerY.value / height).coerceIn(-.15f, .25f)
-            scaleX = (1f - .05f * pressureAmount + horizontal).coerceIn(.85f, 1.25f)
-            scaleY = (1f + .05f * pressureAmount - vertical).coerceIn(.85f, 1.25f)
-            translationX = followerX.value.coerceIn(-maxFollowPx, maxFollowPx)
-            translationY = followerY.value.coerceIn(-maxFollowPx, maxFollowPx)
+    }.onGloballyPositioned { layoutOrigin = it.positionInRoot() }
+    .semantics {
+        if (dragging) stateDescription = words.t("Dragged", "Перетаскивается", "Mutat")
+    }.graphicsLayer {
+        if (enabled && !reducedMotion) {
+            scaleX = if (down) .975f else pressRelease.value
+            scaleY = scaleX
+            transformOrigin = pivot
+            val floated = host?.owner === liftId
+            translationX = if (floated) 0f else offset.x
+            translationY = if (floated) 0f else offset.y
         }
-        .drawWithCache {
-            val face = faceShape.createOutline(size, layoutDirection, this)
-            onDrawWithContent {
-                drawContent()
-                val matte = matteOpacity.value
-                if (matte > 0f && enabled && !reducedMotion) {
-                    drawOutline(face, onSurface.copy(alpha = matte))
-                }
-            }
-        }
+    }.drawWithContent {
+        if (host?.owner === liftId) {
+            host.layer.record { this@drawWithContent.drawContent() }
+        } else drawContent()
+    }
 }
 
-
-/** Bounded elastic response: the final tenth of travel gains exponential resistance. */
-private fun rubberBandDelta(deltaPx: Float, dimensionPx: Float, factor: Float): Float {
-    if (dimensionPx <= 0f) return 0f
-    val raw = deltaPx / dimensionPx * factor
-    val maximum = if (raw >= 0f) .25f else .15f
-    val limit = if (raw >= 0f) maximum else -maximum
-    val knee = limit * .9f
-    if ((raw - knee) * limit <= 0f) return raw.coerceIn(-.15f, .25f)
-    val excess = kotlin.math.abs(raw - knee)
-    val resisted = (maximum - maximum * .9f) * (1f - exp(-excess / (maximum * .035f)))
-    return if (limit > 0f) (knee + resisted).coerceAtMost(maximum) else (knee - resisted).coerceAtLeast(-maximum)
+internal fun boundedButtonOffset(position: Float, start: Float, extent: Float, allowance: Float): Float {
+    if (position in 0f..extent) return position - start
+    if (allowance <= 0f) return position.coerceIn(0f, extent) - start
+    val edge = if (position < 0f) 0f else extent
+    val overshoot = position - edge
+    val resistance = allowance * (1f - exp(-kotlin.math.abs(overshoot) / allowance))
+    return edge - start + if (overshoot < 0f) -resistance else resistance
 }
 
 /**

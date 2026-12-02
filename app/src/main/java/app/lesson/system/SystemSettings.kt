@@ -1,5 +1,6 @@
 package app.lesson.system
 
+import app.lesson.ui.LessonSwitch
 import android.Manifest
 import android.content.Intent
 import android.app.NotificationManager
@@ -57,7 +58,7 @@ import app.lesson.ui.SectionTitle
         if(!batteryUnrestricted) LessonOutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:${context.packageName}"))) }},modifier=androidx.compose.ui.Modifier.fillMaxWidth()){Text(w.t("Review app battery settings", "Проверить настройки батареи", "Verifică setările bateriei"))}
         ListItem(headlineContent={Text(w.t("Timetable data", "Данные расписания", "Datele orarului"))},supportingContent={Text(if(hasTimetableData)w.t("Ready", "Готово", "Pregătit") else w.t("No lessons are saved yet; Live Updates will start after you add a timetable.", "Уроки ещё не добавлены; Live Updates начнутся после сохранения расписания.", "Nu există lecții salvate; Live Updates vor începe după adăugarea orarului."))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         SectionTitle(w.t("School reminders","Учебные напоминания","Mementouri școlare"))
-        ListItem(headlineContent={Text(w.t("Homework reminder","Напомнить о заданиях","Memento pentru teme"))},supportingContent={Text(w.t("Once a day, around 18:00. Android may delay delivery to save battery. No internet required.","Раз в день, примерно в 18:00. Android может задержать напоминание для экономии заряда. Интернет не нужен.","O dată pe zi, în jurul orei 18:00. Android poate întârzia livrarea pentru a economisi bateria. Fără internet."))},trailingContent={Switch(checked=enabled,onCheckedChange={value->
+        ListItem(headlineContent={Text(w.t("Homework reminder","Напомнить о заданиях","Memento pentru teme"))},supportingContent={Text(w.t("Once a day, around 18:00. Android may delay delivery to save battery. No internet required.","Раз в день, примерно в 18:00. Android может задержать напоминание для экономии заряда. Интернет не нужен.","O dată pe zi, în jurul orei 18:00. Android poate întârzia livrarea pentru a economisi bateria. Fără internet."))},trailingContent={LessonSwitch(checked=enabled,onCheckedChange={value->
             if(!value)change(false)
             else if(Build.VERSION.SDK_INT>=33&&!allowed)permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else if(allowed)change(true)

@@ -162,18 +162,18 @@ import java.time.LocalDate
             },
             dismissButton = { LessonTextButton(onClick = { editAccentColor = false }) { Text(w.cancel) } }
         )
-        ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={Switch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
-        ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={Switch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+        ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={LessonSwitch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
+        ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={LessonSwitch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(
             headlineContent={Text(w.t("Quick access during an active lesson","Быстрый доступ во время урока","Acces rapid în timpul lecției"))},
             supportingContent={Text(w.t("Three upward swipes within 3 seconds during an active lesson open quick access.", "Три свайпа вверх за 3 секунды во время урока открывают быстрый доступ.", "Trei glisări în sus în 3 secunde, în timpul lecției, deschid accesul rapid."))},
-            trailingContent={Switch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
+            trailingContent={LessonSwitch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         ListItem(
             headlineContent={Text(w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor"))},
             supportingContent={Text(w.t("Silences calls and notifications during class; alarms remain available.", "Во время урока приглушает звонки и уведомления; будильники остаются доступны.", "Reduce la tăcere apelurile și notificările în timpul orei; alarmele rămân active."))},
-            trailingContent={Switch(p.silenceDuringLessons,{enabled ->
+            trailingContent={LessonSwitch(p.silenceDuringLessons,{enabled ->
                 onChange(p.copy(silenceDuringLessons=enabled))
                 if (enabled && !dndAccessGranted) onRequestDndAccess()
             },modifier=Modifier.semantics{contentDescription=w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor")})},
@@ -189,7 +189,7 @@ import java.time.LocalDate
             headlineContent = { Text(w.t("Pause lessons today", "Я болею сегодня", "Pauză de la lecții azi")) },
             supportingContent = { Text(w.t("Pause lesson focus, Live Updates and lesson quieting until you recover.", "Приостановить режим урока, Live Updates и тихий режим до выздоровления.", "Oprește modul lecție, Live Updates și silențierea până te însănătoșești.")) },
             trailingContent = {
-                Switch(
+                LessonSwitch(
                     checked = isSickToday,
                     onCheckedChange = { enabled -> onChange(p.copy(awayDays = if (enabled) p.awayDays + todayEpoch else p.awayDays - todayEpoch)) },
                     modifier = Modifier.semantics { contentDescription = w.t("Pause lessons today", "Я болею сегодня", "Pauză de la lecții azi") }
@@ -202,18 +202,18 @@ import java.time.LocalDate
         ListItem(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
             supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
-            trailingContent={Switch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
+            trailingContent={LessonSwitch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         ListItem(
             headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
-            trailingContent={Switch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
+            trailingContent={LessonSwitch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         ListItem(
             headlineContent={Text(w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului"))},
             supportingContent={Text(w.t("Choose the order of the two Home screen sections.","Измените порядок двух блоков на главном экране.","Alege ordinea celor două secțiuni de pe ecranul principal."))},
-            trailingContent={Switch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})},
+            trailingContent={LessonSwitch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
         SectionTitle(w.t("Background Live Updates", "Фоновые Live Updates", "Live Updates în fundal"))

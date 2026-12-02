@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -26,14 +25,13 @@ fun LessonIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    neighborGap: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val motion = LocalLessonReducedMotion.current
     val colors = MaterialTheme.colorScheme
     val framed = modifier
-        .lessonElastic(source, reducedMotion = motion, enabled = enabled, faceShape = CircleShape, neighborGap = neighborGap)
+        .lessonElastic(source, reducedMotion = motion, enabled = enabled)
         .clip(CircleShape)
         .background(colors.surfaceContainer)
         .lessonControlOutline(colors.outlineVariant.copy(alpha = 0.88f))
@@ -59,7 +57,7 @@ fun LessonButton(
     val shape: Shape = RoundedCornerShape(20.dp)
     MaterialButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled, faceShape = shape),
+        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
@@ -84,7 +82,7 @@ fun LessonOutlinedButton(
     val shape: Shape = RoundedCornerShape(20.dp)
     MaterialOutlinedButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled, faceShape = shape),
+        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = scheme.surfaceContainerHigh),
@@ -109,7 +107,7 @@ fun LessonTextButton(
     val shape: Shape = RoundedCornerShape(14.dp)
     MaterialTextButton(
         onClick = onClick,
-        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled, faceShape = shape),
+        modifier = modifier.lessonElastic(source, LocalLessonReducedMotion.current, enabled),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.textButtonColors(containerColor = scheme.surfaceContainerLow),

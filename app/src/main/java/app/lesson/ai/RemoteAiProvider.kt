@@ -15,7 +15,10 @@ internal class RemoteAiProvider(
     private val cancelled: AtomicBoolean,
     private val pageImages: List<RemoteBookPageImage> = emptyList(),
     private val chatImages: List<RemoteChatImage> = emptyList(),
-    private val onRetry: (Int, Long) -> Unit = { _, _ -> }
+    private val singleRequest: Boolean = false,
+    private val rawPrompt: Boolean = false,
+    private val responseTokenLimit: Int = 1024,
+    private val onRetry: (Int, Long) -> Unit = { _, _ -> },
 ) : AiProvider {
     @Volatile private var connection: HttpURLConnection? = null
 
@@ -23,7 +26,7 @@ internal class RemoteAiProvider(
         if (cancelled.get()) throw CancellationException()
         val selected = snippets.take(NotesRetriever.MAX_SOURCES)
         onContext(selected)
-        val fullPrompt = NotesRetriever.prompt(prompt, selected)
+        val fullPrompt = if (rawPrompt) prompt else NotesRetriever.prompt(prompt, selected)
         val base = config.endpoint.trimEnd('/')
         val endpoint = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
         val content = if (pageImages.isEmpty() && chatImages.isEmpty()) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
@@ -38,8 +41,8 @@ internal class RemoteAiProvider(
         }
         fun payload(messageContent: Any) = JSONObject()
             .put("model", config.model)
-            .put("temperature", 0.4)
-            .put("max_tokens", 1024)
+            .put("temperature", if (rawPrompt) 0.0 else 0.4)
+            .put("max_tokens", responseTokenLimit)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", messageContent)))
             .toString()
         var requestPayload = payload(content)
@@ -52,8 +55,9 @@ internal class RemoteAiProvider(
                 request = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     connection = this
                     requestMethod = "POST"
+                    if (singleRequest) instanceFollowRedirects = false
                     connectTimeout = 15_000
-                    readTimeout = 90_000
+                    readTimeout = if (singleRequest) 45_000 else 90_000
                     doOutput = true
                     setRequestProperty("Authorization", "Bearer ${config.apiKey}")
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -67,6 +71,7 @@ internal class RemoteAiProvider(
                 if (status !in 200..299) {
                     val message = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
                     val failure = RemoteAiHttpException(status, "AI API ($status): ${message.ifBlank { "проверьте ключ, модель и квоту" }.take(180)}")
+                    if (singleRequest) throw failure
                     if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
                         visionFallbackTried = true
                         requestPayload = payload(fullPrompt)
@@ -101,13 +106,15 @@ internal class RemoteAiProvider(
                 throw cancel
             } catch (error: RemoteAiHttpException) {
                 throw error
-            } catch (_: RemoteAiResponseException) {
+            } catch (error: RemoteAiResponseException) {
+                if (singleRequest) throw error
                 if (cancelled.get()) throw CancellationException()
                 attempt++
                 val delay = RetryPolicy.delayMillis(attempt, null)
                 onRetry(attempt, delay)
                 cancellableDelay(delay)
             } catch (error: IOException) {
+                if (singleRequest) throw error
                 if (cancelled.get()) throw CancellationException()
                 attempt++
                 val delay = RetryPolicy.delayMillis(attempt, null)
