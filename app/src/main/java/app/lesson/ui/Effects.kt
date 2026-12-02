@@ -29,8 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +57,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import kotlin.math.exp
 
@@ -71,11 +76,17 @@ fun Modifier.lessonElastic(
     var dragging by remember { mutableStateOf(false) }
     var pivot by remember { mutableStateOf(TransformOrigin.Center) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    val host = LocalButtonLiftHost.current
+    val host = LocalButtonLiftHost.current?.takeIf { it.windowView === view }
     val liftId = remember { Any() }
-    var layoutOrigin by remember { mutableStateOf(Offset.Zero) }
-    DisposableEffect(host, liftId) { onDispose { host?.release(liftId) } }
+    val anchor = remember { ButtonLayoutAnchor() }
     var returning by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(host, liftId, enabled, reducedMotion) {
+        onDispose {
+            returning?.cancel()
+            host?.release(liftId)
+            offset = Offset.Zero
+        }
+    }
     val pressRelease = animateFloatAsState(
         if (down && enabled && !reducedMotion) .975f else 1f,
         if (down || reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 500f),
@@ -89,7 +100,8 @@ fun Modifier.lessonElastic(
             val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (first.isConsumed) return@awaitEachGesture
             returning?.cancel()
-            val rest = offset
+            val bounds = anchor.bounds() ?: return@awaitEachGesture
+            val rest = bounds.clamp(offset)
             val start = first.position
             pivot = TransformOrigin(
                 (start.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
@@ -117,13 +129,16 @@ fun Modifier.lessonElastic(
                     if (!dragging && maxOf(kotlin.math.abs(delta.x), kotlin.math.abs(delta.y)) >= viewConfiguration.touchSlop) {
                         if (reducedMotion || kotlin.math.abs(delta.y) >= kotlin.math.abs(delta.x)) break
                         dragging = true
-                        host?.lift(liftId) { layoutOrigin + offset }
+                        host?.lift(liftId) {
+                            bounds.origin + offset
+                        }
                     }
                     if (dragging) {
-                        offset = rest + Offset(
-                            boundedButtonOffset(change.position.x, start.x, size.width.toFloat(), allowance),
-                            boundedButtonOffset(change.position.y, start.y, size.height.toFloat(), allowance),
+                        val movement = Offset(
+                            boundedButtonOffset(change.position.x, start.x, bounds.size.width.toFloat(), allowance),
+                            boundedButtonOffset(change.position.y, start.y, bounds.size.height.toFloat(), allowance),
                         )
+                        offset = bounds.clamp(rest + movement)
                         change.consume()
                     } else if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == first.id && it.isConsumed }) {
                         break
@@ -133,7 +148,8 @@ fun Modifier.lessonElastic(
                 val velocity = if (released && dragging) tracker.calculateVelocity() else androidx.compose.ui.unit.Velocity.Zero
                 dragging = false
                 down = false
-                val from = offset
+                host?.release(liftId)
+                val from = bounds.clamp(offset)
                 if (from != Offset.Zero) {
                     returning = scope.launch {
                         if (reducedMotion) offset = Offset.Zero
@@ -145,17 +161,21 @@ fun Modifier.lessonElastic(
                                     velocity.x.coerceIn(-maxVelocity, maxVelocity),
                                     velocity.y.coerceIn(-maxVelocity, maxVelocity),
                                 ),
-                            ) { offset = value }
+                            ) { offset = bounds.clamp(value) }
+                            offset = Offset.Zero
                         }
-                        host?.release(liftId)
                     }
                 } else {
-                    host?.release(liftId)
+                    offset = Offset.Zero
                 }
             }
         }
-    }.onGloballyPositioned { layoutOrigin = it.positionInRoot() }
-    .semantics {
+    }.fallbackDragDepth(host == null, dragging).onPlaced { anchor.coordinates = it }
+    // A layout boundary keeps the measured anchor outside the visual layer below.
+    .layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        layout(child.width, child.height) { child.place(0, 0) }
+    }.semantics {
         if (dragging) stateDescription = words.t("Dragged", "Перетаскивается", "Mutat")
     }.graphicsLayer {
         if (enabled && !reducedMotion) {
@@ -170,6 +190,34 @@ fun Modifier.lessonElastic(
         if (host?.owner === liftId) {
             host.layer.record { this@drawWithContent.drawContent() }
         } else drawContent()
+    }
+}
+
+private fun Modifier.fallbackDragDepth(localOnly: Boolean, dragging: Boolean): Modifier =
+    if (localOnly) zIndex(if (dragging) 1000f else 0f) else this
+
+private class ButtonLayoutAnchor {
+    var coordinates: LayoutCoordinates? = null
+
+    fun bounds(): ButtonDragBounds? {
+        val layout = coordinates?.takeIf { it.isAttached } ?: return null
+        return ButtonDragBounds(layout.positionInRoot(), layout.size, layout.findRootCoordinates().size)
+    }
+}
+
+internal data class ButtonDragBounds(val origin: Offset, val size: IntSize, val viewport: IntSize) {
+    fun clamp(offset: Offset): Offset = Offset(
+        clampAxis(offset.x, origin.x, size.width, viewport.width),
+        clampAxis(offset.y, origin.y, size.height, viewport.height),
+    )
+
+    private fun clampAxis(delta: Float, start: Float, extent: Int, screenExtent: Int): Float {
+        val maximum = minOf(60f, extent * .5f)
+        // Never displace the resting button. A control already inside the 8 px
+        // edge margin may move inward but may not move further toward that edge.
+        val minimum = (8f - start).coerceAtMost(0f).coerceAtLeast(-maximum)
+        val maximumInViewport = (screenExtent - extent - 8f - start).coerceAtLeast(0f).coerceAtMost(maximum)
+        return delta.coerceIn(minimum, maximumInViewport)
     }
 }
 

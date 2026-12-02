@@ -285,3 +285,9 @@
 - Toggles support both tapping and horizontal dragging. Planner days and root tabs transition in the navigation direction, with short fades under Reduce motion. The root uses Android predictive back for Settings and tabs.
 - Diary and substitution scanning offer local OCR, Google Cloud Vision, and a user supplied OpenAI-compatible Vision provider. The connection check sends a generated image and stores verified settings with Android Keystore.
 - Verified 103 JVM tests and a debug APK build on Android 16. Manual checks covered the three OCR sources, weekday swipes, and a toggle changed by drag and tap. A live provider key and physical-device motion were outside the emulator check.
+
+## 8.43 bounded button drag
+
+- The drag preview draws above the screen inside a dedicated layer. It relinquishes that layer on release or cancellation. In a separate dialog window the fallback uses a local z-index.
+- A layout anchor precedes the rendering transform. Movement and every spring frame are bounded by half the control size, 60 px per axis, and the available viewport space with an 8 px margin. The translation resets to zero after settling.
+- Passed 106 JVM tests. On Android 16, a 225 px drag moved the Add button exactly 60 px over its neighbor. Cancellation and 20 alternating drags restored the same visible pixels and accessibility bounds. A vertical drag starting on a row button scrolled the Planner.
