@@ -313,3 +313,8 @@
 
 - The countdown has a full-width line and its label sits below it. Hour-long countdowns use a compact font.
 - Passed 15 tests, including the hour and minute rollovers, and verified the RPK archive. Physical-band rendering is pending.
+
+## Wear 0.3.9 navigation and reminders
+
+- System Back returns from Timetable to Now. Reminders use the supported long vibration mode with wider spacing.
+- Passed 16 JavaScript tests and verified Back and vibration calls from the packaged page. Device gestures and vibration feel require a physical-band check.

@@ -111,6 +111,18 @@ test('dashboard keeps one timer and switches to the existing timetable', () => {
   assert.equal(jobs.size, 0)
 })
 
+test('system Back closes the timetable before the app', () => {
+  const page = loadPage()
+  page.onInit()
+  assert.equal(page.onBackPress(), false)
+  page.toggleTimetable()
+  assert.equal(page.screenTitle, 'РАСПИСАНИЕ')
+  assert.equal(page.onBackPress(), true)
+  assert.equal(page.showTimetable, false)
+  assert.equal(page.screenTitle, 'СЕЙЧАС')
+  assert.equal(page.onBackPress(), false)
+})
+
 test('reminders match the school schedule and separated groups survive a shared boundary', () => {
   const { getVibrationPatterns } = require('../src/common/schedule')
   const friday = (hour, minute, second = 0) => new Date(2026, 11, 4, hour, minute, second)
@@ -130,7 +142,7 @@ test('a five-pulse reminder runs while the page is hidden, once per boundary', (
   const page = loadPage({
     require(name) {
       assert.equal(name, '@system.vibrator')
-      return { vibrate({ mode }) { assert.equal(mode, 'short'); pulses += 1 } }
+      return { vibrate({ mode }) { assert.equal(mode, 'long'); pulses += 1 } }
     },
     setTimeout(callback, delay) { delays.set(delay, callback); return delay },
     clearTimeout(handle) { delays.delete(handle) }
@@ -139,7 +151,7 @@ test('a five-pulse reminder runs while the page is hidden, once per boundary', (
   page.remind(new Date(2026, 11, 4, 9, 23))
   page.remind(new Date(2026, 11, 4, 9, 23, 1))
   assert.equal(pulses, 1)
-  assert.deepEqual([...delays.keys()], [450, 900, 1350, 1800])
+  assert.deepEqual([...delays.keys()], [1100, 2200, 3300, 4400])
   delays.forEach(callback => callback())
   assert.equal(pulses, 5)
   page.onDestroy()

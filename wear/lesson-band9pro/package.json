@@ -1,6 +1,6 @@
 {
   "name": "lesson-band9pro",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "description": "Offline lesson tracker and timetable for Xiaomi Smart Band 9 Pro CN",
   "scripts": {

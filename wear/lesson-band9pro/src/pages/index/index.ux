@@ -128,11 +128,11 @@ export default {
       let delay = 0
       patterns.forEach(count => {
         for (let pulse = 0; pulse < count; pulse += 1) {
-          if (delay === 0) vibrator.vibrate({ mode: 'short' })
+          if (delay === 0) vibrator.vibrate({ mode: 'long' })
           else vibrationTimers.push(setTimeout(() => {
-            try { vibrator.vibrate({ mode: 'short' }) } catch (_) {}
+            try { vibrator.vibrate({ mode: 'long' }) } catch (_) {}
           }, delay))
-          delay += 450
+          delay += 1100
         }
         delay += 700
       })
@@ -196,6 +196,11 @@ export default {
     this.nextLabel = state.next
       ? 'ДАЛЕЕ · ' + next.number + '-Й УРОК · ' + nextTime
       : next ? days[nextDay - 1] + ' · ' + nextTime : 'ДАЛЕЕ'
+  },
+  onBackPress() {
+    if (!this.showTimetable) return false
+    this.toggleTimetable()
+    return true
   },
   toggleTimetable() {
     this.showTimetable = !this.showTimetable
