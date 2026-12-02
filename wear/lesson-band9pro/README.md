@@ -8,7 +8,7 @@ Tap **Цвет** to cycle through six saved accent colors. Short vibration remin
 
 ## Install and build
 
-Remove the previous Lesson RPK from the band, then install the `Lesson-Wear-0.3.6-offline.rpk` artifact from the 0.3.6 release.
+Remove the previous Lesson RPK from the band, then install the `Lesson-Wear-0.3.7-offline.rpk` artifact from the 0.3.7 release.
 
 To build locally:
 
@@ -18,7 +18,7 @@ npm test
 npm run build
 ```
 
-The build creates a development `.rpk` under `dist/`. Build and unit-test success do not substitute for launching it on the target physical band. The 0.3.6 CN firmware startup still requires owner verification.
+The build creates a development `.rpk` under `dist/`. Build and unit-test success do not substitute for launching it on the target physical band. The 0.3.7 CN firmware startup still requires owner verification.
 
 ## Timetable
 

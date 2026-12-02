@@ -303,3 +303,8 @@
 
 - The large countdown animates by moving the digit containers vertically. Text color and opacity remain constant throughout the transition.
 - Passed 15 tests and verified the transform-only keyframes in the Vela build. The reported artifact needs a physical-band check.
+
+## Wear 0.3.7 countdown rollback
+
+- Restored the single-text countdown from 0.3.3 after on-device animation and rendering complaints.
+- Passed 14 tests and verified the packaged lesson-to-break transition and seventh lesson time. Physical-band verification is pending.
