@@ -1,16 +1,32 @@
-const DEFAULT_WEEKLY_SCHEDULE = [
+const WEEKDAY_SUBJECTS = [
   ["Химия", "Математика", "История", "Информатика", "Румынский", "Немецкий", "Биология"],
   ["Математика", "Физра", "Русский", "Английский", "Немецкий", "Физика", "Музыка"],
   ["Русский", "Русский", "Труд", "Румынский", "География", "Гражданское воспитание", "ИКТРН"],
   ["Немецкий", "Румынский", "Английский", "Биология", "Развитие личности", "Математика", "Физра"],
   ["Русский", "Русский", "Математика", "История", "Физика", "ИЗО", "Румынский"]
-].flatMap((subjects, index) => subjects.map((subject, lessonIndex) => ({
-  day: index + 1,
-  start: [510, 565, 620, 675, 735, 800, 855][lessonIndex],
-  end: [555, 610, 665, 720, 780, 845, 900][lessonIndex],
-  subject,
-  number: lessonIndex + 1
-})))
+]
+
+const STARTS = [510, 565, 620, 675, 735, 800, 855]
+const ENDS = [555, 610, 665, 720, 780, 845, 900]
+
+function buildWeeklySchedule() {
+  const lessons = []
+  for (let day = 0; day < WEEKDAY_SUBJECTS.length; day++) {
+    const subjects = WEEKDAY_SUBJECTS[day]
+    for (let slot = 0; slot < subjects.length; slot++) {
+      lessons.push({
+        day: day + 1,
+        start: STARTS[slot],
+        end: ENDS[slot],
+        subject: subjects[slot],
+        number: slot + 1
+      })
+    }
+  }
+  return lessons
+}
+
+const DEFAULT_WEEKLY_SCHEDULE = buildWeeklySchedule()
 
 function cleanLesson(item, fallbackNumber) {
   if (!item || !Number.isInteger(item.start) || item.start < 0 || item.start >= 1440 ||
@@ -52,9 +68,11 @@ function dateKey(now) {
 function getScheduleState(schedule, now) {
   const secondsOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
   const dated = Array.isArray(schedule) && schedule.some(item => item && typeof item.date === 'string')
+  const datedDay = dated ? validateDatedSchedule(schedule).find(item => item.date === dateKey(now)) : null
   const lessons = dated
-    ? (validateDatedSchedule(schedule).find(item => item.date === dateKey(now))?.lessons || [])
-    : validateSchedule(schedule).filter(item => item.day === now.getDay())
+    ? (datedDay ? datedDay.lessons : [])
+    : (schedule === DEFAULT_WEEKLY_SCHEDULE ? schedule : validateSchedule(schedule))
+      .filter(item => item.day === now.getDay())
   const active = lessons.find(item => secondsOfDay >= item.start * 60 && secondsOfDay < item.end * 60) || null
   const next = active
     ? lessons.find(item => item.start >= active.end) || null

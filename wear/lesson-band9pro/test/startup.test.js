@@ -2,7 +2,14 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const vm = require('node:vm')
-const schedule = require('../src/common/schedule')
+const { join } = require('node:path')
+
+function loadScheduleWithoutFlatMap() {
+  const source = readFileSync(join(__dirname, '../src/common/schedule.js'), 'utf8')
+  const context = { module: { exports: {} } }
+  vm.runInNewContext('Array.prototype.flatMap = undefined;\n' + source, context)
+  return context.module.exports
+}
 
 function loadPage(name, overrides = {}) {
   const source = readFileSync(new URL('../src/pages/' + name + '/index.ux', 'file://' + __filename), 'utf8')
@@ -10,8 +17,8 @@ function loadPage(name, overrides = {}) {
     .replace(/^import .*$/gm, '')
     .replace('export default', 'globalThis.page =')
   const context = {
-    ...schedule,
-    storage: { get({ fail }) { fail() } },
+    ...loadScheduleWithoutFlatMap(),
+    storage: { get({ fail }) { if (fail) fail() } },
     interconnect: { instance() { throw new Error('Interconnect unavailable') } },
     router: { push() {}, back() {} },
     setTimeout: () => 1,
@@ -22,7 +29,7 @@ function loadPage(name, overrides = {}) {
   return Object.assign(context.page, context.page.private)
 }
 
-test('first launch and resume render the clock and retain the offline timetable without calling interconnect', () => {
+test('first launch and resume work without flatMap or interconnect', () => {
   let connectionCalls = 0
   let destination
   const page = loadPage('index', {
@@ -32,7 +39,8 @@ test('first launch and resume render the clock and retain the offline timetable 
   page.onInit()
   page.onShow()
   assert.match(page.clockSeconds, /^\d\d$/)
-  assert.equal(page.schedule.length, 35)
+  assert.equal(page.schedule.length, 0)
+  assert.equal(loadScheduleWithoutFlatMap().DEFAULT_WEEKLY_SCHEDULE.length, 35)
   page.onHide()
   assert.equal(page.timer, null)
   page.onShow()

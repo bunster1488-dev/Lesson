@@ -77,7 +77,7 @@ export default {
     clockOffsetMs: 0,
     lastClockSecond: -1,
     dateLabel: '',
-    schedule: DEFAULT_WEEKLY_SCHEDULE,
+    schedule: [],
     phase: 'empty',
     lesson: null,
     progress: 0,
@@ -111,16 +111,14 @@ export default {
             this.clockOffsetMs = Number.isFinite(saved.clockOffsetMs) ? saved.clockOffsetMs : 0
           }
           else this.schedule = validateSchedule(saved)
-          if (!this.schedule.length) this.schedule = DEFAULT_WEEKLY_SCHEDULE
           this.connectionLabel = this.hasSchedule()
             ? 'Расписание сохранено на часах · работает без телефона'
             : this.connectionLabel
         } catch (_) {
-          this.schedule = DEFAULT_WEEKLY_SCHEDULE
+          this.schedule = []
         }
-        this.tick()
-      },
-      fail: () => { this.schedule = DEFAULT_WEEKLY_SCHEDULE }
+        if (this.visible) this.tick()
+      }
     })
   },
   openConnection() {

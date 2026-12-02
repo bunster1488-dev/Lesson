@@ -268,3 +268,8 @@
 
 - Two levels of true backdrop blur blend toward the bottom edge using the navigation inset. At the gesture area the strongest edge layer fully replaces the sharp page pixels. The matte dock remains a separate surface.
 - Compared the same populated Planner position in 8.39 and 8.40 on API 35. A timetable row visible below the dock in 8.39 is diffused in 8.40, while the system gesture indicator stays sharp. Also checked the compact dock during scrolling.
+
+## Wear 0.2.10 startup compatibility
+
+- Removed a startup dependency on Array.flatMap, which throws while loading the bundled timetable on runtimes without that method. The timetable remains available offline.
+- All 8 tests pass, including cold start with flatMap disabled. The RPK builds and passes the archive check. Whether this resolves the physical Band 9 Pro reboot is still unverified.
