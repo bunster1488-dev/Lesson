@@ -73,6 +73,7 @@ private fun drawerBlurFeatherWidth(screenWidth: Float, drawerWidth: Float, progr
 internal class DrawerBackdrop(
     val page: GraphicsLayer,
     val sample: GraphicsLayer,
+    val panelMatte: GraphicsLayer,
     val strong: GraphicsLayer,
     val soft: GraphicsLayer,
     val composite: GraphicsLayer,
@@ -83,10 +84,11 @@ internal fun rememberDrawerBackdrop(enabled: Boolean): DrawerBackdrop? {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val page = rememberGraphicsLayer()
     val sample = rememberGraphicsLayer()
+    val panelMatte = rememberGraphicsLayer()
     val strong = rememberGraphicsLayer()
     val soft = rememberGraphicsLayer()
     val composite = rememberGraphicsLayer()
-    return remember(page, sample, strong, soft, composite) { DrawerBackdrop(page, sample, strong, soft, composite) }
+    return remember(page, sample, panelMatte, strong, soft, composite) { DrawerBackdrop(page, sample, panelMatte, strong, soft, composite) }
 }
 
 /** Capture the whole screen in its own coordinates, before the page translation. */
@@ -94,6 +96,8 @@ internal fun Modifier.lessonDrawerBackdrop(backdrop: DrawerBackdrop?): Modifier 
     if (backdrop == null) return this
     return drawWithCache {
         val sampleSize = drawerSampleSize(size)
+        val matteRadius = 52.dp.toPx() / DrawerSampleFactor
+        backdrop.panelMatte.renderEffect = BlurEffect(matteRadius, matteRadius, TileMode.Clamp)
         onDrawWithContent {
             backdrop.page.record { this@onDrawWithContent.drawContent() }
             clipRect(0f, 0f, size.width, size.height) { drawLayer(backdrop.page) }
@@ -103,6 +107,7 @@ internal fun Modifier.lessonDrawerBackdrop(backdrop: DrawerBackdrop?): Modifier 
                     scale(scale, scale, pivot = Offset.Zero) { drawLayer(backdrop.page) }
                 }
             }
+            backdrop.panelMatte.record(size = sampleSize) { drawLayer(backdrop.sample) }
             backdrop.strong.record(size = sampleSize) { drawLayer(backdrop.sample) }
             if (Build.VERSION.SDK_INT < 33) {
                 backdrop.soft.record(size = sampleSize) { drawLayer(backdrop.sample) }
@@ -302,6 +307,7 @@ internal fun LessonMenu(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = minOf(maxWidth * .80f, 390.dp)
+        val viewportWidth = with(density) { maxWidth.toPx() }
         val widthPx = with(density) { width.toPx() }.coerceAtLeast(1f)
         val direction = if (rtl) -1f else 1f
         val shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
@@ -335,6 +341,19 @@ internal fun LessonMenu(
                 .align(Alignment.CenterStart)
                 .graphicsLayer { translationX = drawerTranslation(progress()) }
                 .clip(shape)
+                .drawBehind {
+                    if (backdrop != null) {
+                        val value = progress()
+                        val panelOrigin = (if (rtl) viewportWidth - widthPx else 0f) + drawerTranslation(value)
+                        val sampleOffset = drawerPageShift(viewportWidth, value, rtl) - panelOrigin
+                        drawRect(scheme.background)
+                        translate(left = sampleOffset) {
+                            scale(DrawerSampleFactor, DrawerSampleFactor, pivot = Offset.Zero) {
+                                drawLayer(backdrop.panelMatte)
+                            }
+                        }
+                    }
+                }
                 .background(panelBrush)
                 .draggable(
                     state = dragState,
