@@ -70,7 +70,9 @@ half4 main(float2 pos) {
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
     // Move and narrow the feather while retaining a constant blur under the drawer.
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
-    float fade = 1.0 - smoothstep(0.0, 1.0, exposed);
+    // Hold the exposed glass at 85% through the inner section, then ease to clear.
+    float fade = 1.0 - 0.15 * smoothstep(0.0, 0.17, exposed)
+                     - 0.85 * smoothstep(0.48, 1.0, exposed);
     float radius = mix(radii.y, radii.x, inner) * fade;
     half opacity = half(mix(1.0, fade, maskOutput));
     if (radius < 0.05) {

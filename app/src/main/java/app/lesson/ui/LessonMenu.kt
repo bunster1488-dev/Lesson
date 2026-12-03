@@ -128,12 +128,22 @@ private fun Modifier.drawerBlurGradient(
             startX = 0f,
             endX = 1f,
         )
+        fun exteriorMask(opacity: Float) = Brush.horizontalGradient(
+            0f to Color.White.copy(alpha = opacity),
+            .17f to Color.White.copy(alpha = opacity * .85f),
+            .48f to Color.White.copy(alpha = opacity * .85f),
+            .70f to Color.White.copy(alpha = opacity * .52f),
+            .85f to Color.White.copy(alpha = opacity * .17f),
+            1f to Color.Transparent,
+            startX = 0f,
+            endX = 1f,
+        )
         val softInside = gradient(1f, .86f)
-        val softOutside = gradient(.86f, 0f)
+        val softOutside = exteriorMask(.86f)
         val strongInside = gradient(1f, .68f)
-        val strongOutside = gradient(.68f, 0f)
+        val strongOutside = exteriorMask(.68f)
         val strong = 44.dp.toPx() / DrawerSampleFactor
-        val soft = 17.dp.toPx() / DrawerSampleFactor
+        val soft = 21.dp.toPx() / DrawerSampleFactor
         backdrop.strong.renderEffect = BlurEffect(strong, strong, TileMode.Clamp)
         backdrop.soft.renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
 
@@ -194,7 +204,7 @@ private fun Modifier.progressiveDrawerBlur(
         height = dimensions.height.toFloat(),
         rtl = rtl,
         strongRadius = 54.dp.toPx() / DrawerSampleFactor,
-        edgeRadius = 18.dp.toPx() / DrawerSampleFactor,
+        edgeRadius = 23.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 8.dp.toPx() / DrawerSampleFactor,
     )
@@ -253,9 +263,10 @@ internal fun LessonMenu(
     val scrimBrush = remember(graphite) {
         Brush.horizontalGradient(
             0f to graphite.copy(alpha = .12f),
-            .25f to graphite.copy(alpha = .105f),
-            .50f to graphite.copy(alpha = .06f),
-            .75f to graphite.copy(alpha = .02f),
+            .18f to graphite.copy(alpha = .11f),
+            .48f to graphite.copy(alpha = .10f),
+            .70f to graphite.copy(alpha = .06f),
+            .85f to graphite.copy(alpha = .02f),
             1f to Color.Transparent,
             startX = 0f,
             endX = 1f,
