@@ -277,6 +277,13 @@ import java.util.Locale
     fun finishForm(){form?.let{editorStates.removeState(editorKey(it))};form=parentForm;parentForm=null}
      var addMenu by rememberSaveable { mutableStateOf(false) }
     var mainMenu by rememberSaveable{mutableStateOf(false)}
+    val drawerProgress = remember { Animatable(0f) }
+    val drawerBackdrop = rememberDrawerBackdrop(mainMenu || drawerProgress.value > .001f)
+    LaunchedEffect(mainMenu, prefs.reducedMotion) {
+        val target = if (mainMenu) 1f else 0f
+        if (prefs.reducedMotion) drawerProgress.snapTo(target)
+        else drawerProgress.animateTo(target, spring(dampingRatio = .84f, stiffness = 360f))
+    }
     val bookIndexes by vm.dao.observeBookTextIndexes().collectAsStateWithLifecycle(initialValue = emptyList())
     var indexingIds by remember { mutableStateOf(emptySet<Long>()) }
     var readingPage by rememberSaveable { mutableIntStateOf(0) }
@@ -595,7 +602,7 @@ $recognized"""
     val rtlNavigation = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tabEase = CubicBezierEasing(.25f, 1f, .5f, 1f)
     val dayEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
-    PredictiveBackHandler(enabled = settings || tab != 0) { events ->
+    PredictiveBackHandler(enabled = !mainMenu && (settings || tab != 0)) { events ->
         val heldPosition = if (trackingBack) fingerBackOffset else backOffset.value
         backReturn?.cancel()
         backOffset.stop()
@@ -622,11 +629,14 @@ $recognized"""
             if (fingerBackOffset == 0f) trackingBack = false
         }
     }
+    BackHandler(enabled = mainMenu) { mainMenu = false }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).graphicsLayer {
-        translationX = if (trackingBack) fingerBackOffset else backOffset.value
+        val backTranslation = if (trackingBack) fingerBackOffset else backOffset.value
+        translationX = backTranslation + drawerProgress.value * size.width * .54f
     }) {
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)
+            .lessonDrawerBackdrop(drawerBackdrop)
             .background(MaterialTheme.colorScheme.background),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -868,7 +878,7 @@ $recognized"""
         )
     }
     }
-    if (mainMenu) LessonMenu(
+    if (mainMenu || drawerProgress.value > .001f) LessonMenu(
         options = listOf(
             LessonMenuOption(
                 w.t(if (today.toEpochDay() in prefs.awayDays) "I'm recovered" else "Pause lessons · I'm sick", if (today.toEpochDay() in prefs.awayDays) "Я выздоровел" else "Я болею сегодня", if (today.toEpochDay() in prefs.awayDays) "M-am însănătoșit" else "Pauză · sunt bolnav"),
@@ -887,7 +897,7 @@ $recognized"""
                 }
                 mainMenu = false
             },
-            LessonMenuOption(w.library, Icons.Outlined.AutoStories) { tab = 3 },
+            LessonMenuOption(w.library, Icons.Outlined.AutoStories, selected = tab == 3) { tab = 3 },
             LessonMenuOption("LessCards", Icons.Outlined.Style) { lessCardsOpen = true },
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
             LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true },
@@ -895,9 +905,11 @@ $recognized"""
             LessonMenuOption(w.t("App guide", "Обучение", "Ghidul aplicației"), Icons.Outlined.MenuBook) { onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true },
             LessonMenuOption(w.t("Substitutions", "Замены уроков", "Înlocuiri de orar"), Icons.Outlined.Schedule) { scheduleChangesOpen = true },
             LessonMenuOption(w.t("Arrange home widgets", "Настроить виджеты главной", "Configurează widgeturile"), Icons.Outlined.Widgets) { homeWidgetsOpen = true },
-            LessonMenuOption(w.settings, Icons.Outlined.Tune) { settings = true },
+            LessonMenuOption(w.settings, Icons.Outlined.Tune, selected = settings) { settings = true },
             LessonMenuOption(w.add, Icons.Outlined.Add) { addMenu = true }
         ),
+        progress = drawerProgress,
+        backdrop = drawerBackdrop,
         reducedMotion = prefs.reducedMotion,
         onDismiss = { mainMenu = false }
     )

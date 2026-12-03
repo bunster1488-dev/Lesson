@@ -440,7 +440,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                             if (startsNow) w.t("Current lesson", "Сейчас идёт", "Lecția curentă") else w.t("Next lesson", "Следующий урок", "Următoarea lecție"),
                             "${subjectFor(active)?.name.orEmpty()} · ${time(active.startMinute)}–${time(active.startMinute + active.durationMinutes)}" + (dayLessons.firstOrNull { it.startMinute > active.startMinute }?.let { " · ${w.t("Next", "Далее", "Urmează")}: ${subjectFor(it)?.name.orEmpty()}" } ?: ""),
                             w.t("Study with AI", "Учиться с AI", "Studiază cu AI"),
-                            sizeOf(id)
+                            sizeOf(id),
+                            contrastSurface = true
                         ) { onStudyLesson(active) }
                     }
                     "schedule" -> scheduleContent()
@@ -501,7 +502,14 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
 }
 
 @Composable
-private fun HomeWidgetTile(title: String, summary: String, action: String, size: Int = HomeWidgetSize.STANDARD, onClick: () -> Unit) {
+private fun HomeWidgetTile(
+    title: String,
+    summary: String,
+    action: String,
+    size: Int = HomeWidgetSize.STANDARD,
+    contrastSurface: Boolean = false,
+    onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val compact = size == HomeWidgetSize.COMPACT
     val expanded = size == HomeWidgetSize.EXPANDED
@@ -510,13 +518,14 @@ private fun HomeWidgetTile(title: String, summary: String, action: String, size:
         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
             .lessonTopRim(scheme.onSurface, 22f),
         shape = RoundedCornerShape(22.dp),
-        color = (if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer).copy(alpha = .90f),
+        color = if (contrastSurface) scheme.surfaceContainerHigh.copy(alpha = .98f)
+            else (if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer).copy(alpha = .90f),
         border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .82f)),
         shadowElevation = 2.dp
     ) {
         Column(Modifier.fillMaxWidth().padding(if (compact) 12.dp else if (expanded) 22.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(summary, style = if (expanded) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = if (compact) 1 else if (expanded) 6 else 3)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+            Text(summary, style = if (expanded) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = if (contrastSurface) scheme.onSurface else scheme.onSurfaceVariant, maxLines = if (compact) 1 else if (expanded) 6 else 3)
             Text(action, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
         }
     }
