@@ -1,1 +1,9 @@
-<resources><string name="lesson_widget_schedule">Lesson · orar</string><string name="lesson_widget_timer">Lesson · cronometru</string></resources>
+<resources>
+  <string name="lesson_widget_schedule">Lesson · orar</string>
+  <string name="lesson_widget_timer">Lesson · cronometru</string>
+  <string name="lesson_widget_sample_subject">Matematică</string>
+  <string name="lesson_widget_sample_status">Lecție în curs</string>
+  <string name="lesson_widget_sample_next">Urmează: Biologie</string>
+  <string name="lesson_widget_sample_end">Până la final</string>
+  <string name="lesson_widget_sample_room">Sala 204</string>
+</resources>

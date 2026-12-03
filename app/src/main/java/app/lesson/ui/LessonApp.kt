@@ -834,8 +834,12 @@ $recognized"""
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        // Instant tab switch — simple crossfade, no slide/cover effect
-                        fadeIn(tween(80, easing = tabEase)) togetherWith fadeOut(tween(60, easing = tabEase))
+                        if (prefs.reducedMotion) fadeIn(tween(90)) togetherWith fadeOut(tween(90))
+                        else {
+                            val direction = (if (targetState > initialState) 1 else -1) * if (rtlNavigation) -1 else 1
+                            (fadeIn(tween(140, easing = tabEase)) + slideInHorizontally(tween(140, easing = tabEase)) { direction * it / 40 }) togetherWith
+                                (fadeOut(tween(100, easing = tabEase)) + slideOutHorizontally(tween(140, easing = tabEase)) { -direction * it / 40 })
+                        }
                     },
                     label = "main-tab-transition"
                 ) { destinationTab ->

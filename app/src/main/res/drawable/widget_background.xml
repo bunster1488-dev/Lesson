@@ -2,13 +2,13 @@
     <item>
         <shape>
             <corners android:radius="25dp"/>
-            <gradient android:angle="270" android:startColor="#849CB0" android:centerColor="#404F61" android:endColor="#283443"/>
+            <gradient android:angle="270" android:startColor="#626269" android:centerColor="#35353A" android:endColor="#262629"/>
         </shape>
     </item>
     <item android:top="2dp" android:left="1dp" android:right="1dp" android:bottom="1dp">
         <shape>
             <corners android:radius="24dp"/>
-            <gradient android:angle="315" android:startColor="#263B4B" android:centerColor="#182330" android:endColor="#10161F"/>
+            <gradient android:angle="315" android:startColor="#202023" android:centerColor="#131315" android:endColor="#09090B"/>
         </shape>
     </item>
 </layer-list>

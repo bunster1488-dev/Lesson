@@ -1,1 +1,9 @@
-<resources><string name="lesson_widget_schedule">Lesson · timetable</string><string name="lesson_widget_timer">Lesson · countdown</string></resources>
+<resources>
+  <string name="lesson_widget_schedule">Lesson · timetable</string>
+  <string name="lesson_widget_timer">Lesson · countdown</string>
+  <string name="lesson_widget_sample_subject">Mathematics</string>
+  <string name="lesson_widget_sample_status">In class</string>
+  <string name="lesson_widget_sample_next">Next: Biology</string>
+  <string name="lesson_widget_sample_end">Until the end</string>
+  <string name="lesson_widget_sample_room">Room 204</string>
+</resources>

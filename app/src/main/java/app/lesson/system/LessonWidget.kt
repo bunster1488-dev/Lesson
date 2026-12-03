@@ -7,6 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
 import android.widget.RemoteViews
 import android.view.View
 import app.lesson.data.LessonContextState
@@ -106,6 +112,22 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
                     views.setChronometer(R.id.widget_time, SystemClock.elapsedRealtime() + remaining * 1000L, format, true)
                 }
             }
+            val widgetTypeface = Typeface.create(applicationContext.resources.getFont(R.font.unbounded_variable), 650, false)
+            fun title(views: RemoteViews, id: Int, text: String, maxWidthDp: Int) {
+                val density = applicationContext.resources.displayMetrics.density
+                val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface = widgetTypeface
+                    color = 0xFFF2F2F4.toInt()
+                    textSize = 20f * density
+                }
+                val rendered = TextUtils.ellipsize(text, paint, maxWidthDp * density, TextUtils.TruncateAt.END).toString()
+                val height = kotlin.math.ceil(paint.descent() - paint.ascent()).toInt()
+                val width = kotlin.math.ceil(paint.measureText(rendered)).toInt().coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                Canvas(bitmap).drawText(rendered, 0f, -paint.ascent(), paint)
+                views.setImageViewBitmap(id, bitmap)
+                views.setContentDescription(id, text)
+            }
             if (ids.isNotEmpty()) {
                 val views = RemoteViews(applicationContext.packageName, R.layout.widget_lesson)
                 val date = today.format(DateTimeFormatter.ofPattern("d MMM", w.locale))
@@ -121,7 +143,7 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
                     else -> ""
                 }
                 views.setTextViewText(R.id.widget_header, "$status · $date")
-                views.setTextViewText(R.id.widget_lesson, subject)
+                title(views, R.id.widget_lesson, subject, 220)
                 views.setTextViewText(R.id.widget_details, details)
                 views.setViewVisibility(R.id.widget_details, if (details.isEmpty()) View.GONE else View.VISIBLE)
                 views.setTextViewText(R.id.widget_next, footer)
@@ -135,8 +157,8 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             }
             if (timerIds.isNotEmpty()) {
                 val views = RemoteViews(applicationContext.packageName, R.layout.widget_lesson_timer)
-                views.setTextViewText(R.id.widget_header, countdownTitle)
-                views.setTextViewText(R.id.widget_lesson, subject)
+                title(views, R.id.widget_header, subject, 120)
+                views.setTextViewText(R.id.widget_lesson, countdownTitle)
                 countdown(views, null)
                 views.setOnClickPendingIntent(R.id.widget_root, open)
                 manager.updateAppWidget(timerIds, views)
