@@ -756,20 +756,9 @@ $recognized"""
             if (fingerBackOffset == 0f) trackingBack = false
         }
     }
-    if (holidayPicker) {
-        val range = rememberDateRangePickerState()
-        val start = range.selectedStartDateMillis?.let { Math.floorDiv(it, 86_400_000L) }
-        val end = range.selectedEndDateMillis?.let { Math.floorDiv(it, 86_400_000L) }
-        val valid = start != null && end != null && end - start in 0..365
-        DatePickerDialog(onDismissRequest = { holidayPicker = false }, confirmButton = {
-            LessonTextButton(enabled = valid, onClick = {
-                if (start != null && end != null && valid) vm.closeLessonRange(start, end)
-                holidayPicker = false
-            }) { Text(w.t("Save holidays", "Сохранить каникулы", "Salvează vacanța")) }
-        }, dismissButton = { LessonTextButton(onClick = { holidayPicker = false }) { Text(w.cancel) } }) {
-            DateRangePicker(range, modifier = Modifier.heightIn(max = 460.dp),
-                title = { Text(w.t("School holidays", "Школьные каникулы", "Vacanță școlară"), Modifier.padding(16.dp)) })
-        }
+    if (holidayPicker) HolidayCalendar(today, onDismiss = { holidayPicker = false }) { start, end ->
+        vm.closeLessonRange(start, end)
+        holidayPicker = false
     }
     BackHandler(enabled = drawerVisible) { closeDrawer() }
     if (onboardingOpen) {
