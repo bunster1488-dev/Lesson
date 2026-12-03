@@ -288,12 +288,12 @@ internal fun LessonMenu(
     }
     val scrimBrush = remember(graphite) {
         Brush.horizontalGradient(
-            0f to graphite.copy(alpha = .34f),
-            .12f to graphite.copy(alpha = .32f),
-            .32f to graphite.copy(alpha = .27f),
-            .58f to graphite.copy(alpha = .18f),
-            .82f to graphite.copy(alpha = .08f),
-            .94f to graphite.copy(alpha = .025f),
+            0f to graphite.copy(alpha = .24f),
+            .12f to graphite.copy(alpha = .225f),
+            .32f to graphite.copy(alpha = .19f),
+            .58f to graphite.copy(alpha = .125f),
+            .82f to graphite.copy(alpha = .055f),
+            .94f to graphite.copy(alpha = .018f),
             1f to Color.Transparent,
             startX = 0f,
             endX = 1f,
