@@ -14,8 +14,11 @@ internal class ProgressiveDrawerBlur(
     private val strongRadius: Float,
     private val edgeRadius: Float,
     private val transitionWidth: Float,
-    private val prefilterRadius: Float,
+    prefilterRadius: Float,
 ) {
+    private val prefilter = android.graphics.RenderEffect.createBlurEffect(
+        prefilterRadius, prefilterRadius, android.graphics.Shader.TileMode.CLAMP,
+    )
     private val horizontal = RuntimeShader(ProgressiveDrawerShader).apply {
         setFloatUniform("texSize", width, height)
         setFloatUniform("axis", 1f, 0f)
@@ -27,13 +30,9 @@ internal class ProgressiveDrawerBlur(
         setFloatUniform("maskOutput", 0f)
     }
 
-    fun effect(covered: Float, shift: Float, strength: Float): RenderEffect {
-        setProgress(vertical, covered, shift, strength)
-        setProgress(horizontal, covered, shift, strength)
-        val radius = prefilterRadius * strength
-        val prefilter = android.graphics.RenderEffect.createBlurEffect(
-            radius, radius, android.graphics.Shader.TileMode.CLAMP,
-        )
+    fun effect(covered: Float, shift: Float, featherWidth: Float): RenderEffect {
+        setGeometry(vertical, covered, shift, featherWidth)
+        setGeometry(horizontal, covered, shift, featherWidth)
         val verticalPass = android.graphics.RenderEffect.createChainEffect(
             android.graphics.RenderEffect.createRuntimeShaderEffect(vertical, "scene"),
             prefilter,
@@ -44,9 +43,10 @@ internal class ProgressiveDrawerBlur(
         ).asComposeRenderEffect()
     }
 
-    private fun setProgress(shader: RuntimeShader, covered: Float, shift: Float, strength: Float) {
+    private fun setGeometry(shader: RuntimeShader, covered: Float, shift: Float, featherWidth: Float) {
         shader.setFloatUniform("geometry", covered, shift, if (rtl) -1f else 1f, transitionWidth)
-        shader.setFloatUniform("radii", strongRadius * strength, edgeRadius * strength)
+        shader.setFloatUniform("radii", strongRadius, edgeRadius)
+        shader.setFloatUniform("featherWidth", featherWidth)
     }
 }
 
@@ -57,6 +57,7 @@ uniform float2 axis;
 uniform float4 geometry;
 uniform float2 radii;
 uniform float maskOutput;
+uniform float featherWidth;
 
 half4 sampleScene(float2 pos) {
     return scene.eval(clamp(pos, float2(0.5), texSize - float2(0.5)));
@@ -67,9 +68,8 @@ half4 main(float2 pos) {
     float leadingX = geometry.z > 0.0 ? screenX : texSize.x - screenX;
     float distance = leadingX - geometry.x;
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
-    // Start easing at the panel edge. Fade over the entire exposed width, independently
-    // of the radius, so the sharp scene is never revealed by a late opacity threshold.
-    float exposed = clamp(distance / max(1.0, texSize.x - geometry.x), 0.0, 1.0);
+    // Move and narrow the feather while retaining a constant blur under the drawer.
+    float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
     float fade = 1.0 - smoothstep(0.0, 1.0, exposed);
     float radius = mix(radii.y, radii.x, inner) * fade;
     half opacity = half(mix(1.0, fade, maskOutput));

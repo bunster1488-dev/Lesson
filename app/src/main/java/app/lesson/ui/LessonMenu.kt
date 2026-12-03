@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
@@ -58,7 +59,8 @@ internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float
     width * .065f * progress * if (rtl) -1f else 1f
 
 private const val DrawerSampleFactor = 4f
-private const val DrawerBlurSteps = 64
+private fun drawerFeatherWidth(screenWidth: Float, drawerWidth: Float, progress: Float): Float =
+    (screenWidth - drawerWidth).coerceAtLeast(0f) * progress
 
 internal class DrawerBackdrop(
     val page: GraphicsLayer,
@@ -119,7 +121,6 @@ private fun Modifier.drawerBlurGradient(
         val sampleSize = drawerSampleSize(size)
         val width = size.width / DrawerSampleFactor
         val height = size.height / DrawerSampleFactor
-        val bounds = Rect(0f, 0f, width, height)
         val paint = Paint()
         fun gradient(start: Float, end: Float) = Brush.horizontalGradient(
             0f to Color.White.copy(alpha = start),
@@ -131,29 +132,22 @@ private fun Modifier.drawerBlurGradient(
         val softOutside = gradient(.86f, 0f)
         val strongInside = gradient(1f, .68f)
         val strongOutside = gradient(.68f, 0f)
-        fun radiusSteps(maxRadius: Float): List<BlurEffect?> {
-            return List(DrawerBlurSteps + 1) { index ->
-                if (index == 0) null else {
-                    val radius = maxRadius * index / DrawerBlurSteps / DrawerSampleFactor
-                    BlurEffect(radius, radius, TileMode.Clamp)
-                }
-            }
-        }
-        val strongRadii = radiusSteps(44.dp.toPx())
-        val softRadii = radiusSteps(17.dp.toPx())
+        val strong = 44.dp.toPx() / DrawerSampleFactor
+        val soft = 17.dp.toPx() / DrawerSampleFactor
+        backdrop.strong.renderEffect = BlurEffect(strong, strong, TileMode.Clamp)
+        backdrop.soft.renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
 
         onDrawBehind {
             val value = progress()
             if (value <= 0f) return@onDrawBehind
-            val covered = (drawerWidth * value / DrawerSampleFactor).coerceIn(0f, width)
+            val drawer = drawerWidth / DrawerSampleFactor
+            val covered = (drawer * value).coerceIn(0f, width)
+            val feather = drawerFeatherWidth(width, drawer, value)
             val shift = drawerPageShift(size.width, value, rtl) / DrawerSampleFactor
-            // Animate radius as well as coverage so details soften continuously with the drag.
-            val strength = value * value * (3f - 2f * value)
-            val radiusStep = (strength * DrawerBlurSteps).roundToInt().coerceIn(0, DrawerBlurSteps)
-            if (radiusStep == 0) return@onDrawBehind
-            backdrop.strong.renderEffect = strongRadii[radiusStep]
-            backdrop.soft.renderEffect = softRadii[radiusStep]
-            paint.alpha = (strength * 3f).coerceAtMost(1f)
+            val painted = (covered + feather).coerceAtMost(width)
+            val left = if (rtl) width - painted else 0f
+            val right = if (rtl) width else painted
+            val bounds = Rect(left, 0f, right, height)
             backdrop.composite.record(size = sampleSize) {
                 fun mask(brush: Brush, start: Float, span: Float) {
                     if (span <= 0f) return
@@ -166,12 +160,14 @@ private fun Modifier.drawerBlurGradient(
                 }
 
                 fun pass(layer: GraphicsLayer, inside: Brush, outside: Brush) {
-                    drawIntoCanvas { canvas ->
-                        canvas.saveLayer(bounds, paint)
-                        translate(left = shift) { drawLayer(layer) }
-                        mask(inside, 0f, covered)
-                        mask(outside, covered, width - covered)
-                        canvas.restore()
+                    clipRect(left = left, right = right) {
+                        drawIntoCanvas { canvas ->
+                            canvas.saveLayer(bounds, paint)
+                            translate(left = shift) { drawLayer(layer) }
+                            mask(inside, 0f, covered)
+                            mask(outside, covered, feather)
+                            canvas.restore()
+                        }
                     }
                 }
 
@@ -210,11 +206,10 @@ private fun Modifier.progressiveDrawerBlur(
         val shift = drawerPageShift(size.width, value, rtl)
         if (step != previousStep) {
             previousStep = step
-            val strength = value * value * (3f - 2f * value)
             layer.renderEffect = blur.effect(
                 covered = drawerWidth * value / DrawerSampleFactor,
                 shift = shift / DrawerSampleFactor,
-                strength = strength,
+                featherWidth = drawerFeatherWidth(size.width, drawerWidth, value) / DrawerSampleFactor,
             )
         }
         translate(left = shift) {
@@ -280,11 +275,11 @@ internal fun LessonMenu(
                 .drawBehind {
                     val value = progress()
                     val covered = widthPx * value
-                    val exposed = (size.width - covered).coerceAtLeast(0f)
-                    if (exposed > 0f && value > 0f) {
-                        translate(left = if (rtl) exposed else covered) {
-                            scale(if (rtl) -exposed else exposed, 1f, pivot = Offset.Zero) {
-                                drawRect(scrimBrush, size = Size(1f, size.height), alpha = value)
+                    val feather = drawerFeatherWidth(size.width, widthPx, value)
+                    if (feather > 0f) {
+                        translate(left = if (rtl) size.width - covered else covered) {
+                            scale(if (rtl) -feather else feather, 1f, pivot = Offset.Zero) {
+                                drawRect(scrimBrush, size = Size(1f, size.height))
                             }
                         }
                     }
