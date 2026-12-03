@@ -38,7 +38,7 @@ import java.time.LocalDate
     onOpenHomeWidgets: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
     onReplayGuide: () -> Unit = {},
-    onSyncWatch: () -> Unit = {}
+    onSaveProfile: (String, String) -> Unit = { name, schoolClass -> onChange(p.copy(studentName = name, schoolClass = schoolClass)) }
 ) {
     val w=LocalWords.current
     var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -49,41 +49,38 @@ import java.time.LocalDate
     var editAccentColor by rememberSaveable { mutableStateOf(false) }
     var accentHex by rememberSaveable { mutableStateOf(p.customAccentColor?.let { "%06X".format(0xFFFFFF and it) } ?: "73D7C8") }
     val parsedAccent = parseAccentHex(accentHex)
+    var nameDraft by rememberSaveable(p.studentName) { mutableStateOf(p.studentName) }
+    var classDraft by rememberSaveable(p.schoolClass) { mutableStateOf(p.schoolClass) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
         SectionTitle(w.t("Your profile", "Профиль", "Profilul tău"))
         OutlinedTextField(
-            value = p.studentName,
-            onValueChange = { onChange(p.copy(studentName = it.take(60))) },
+            value = nameDraft,
+            onValueChange = { nameDraft = it.take(60) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(w.t("Name", "Имя", "Nume")) },
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
-            value = p.schoolClass,
-            onValueChange = { onChange(p.copy(schoolClass = it.take(30))) },
+            value = classDraft,
+            onValueChange = { classDraft = it.take(30) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(w.t("Class", "Класс", "Clasa")) },
             supportingText = { Text(w.t("Used to filter class-specific timetable changes", "Для отбора замен своего класса", "Folosit pentru filtrarea schimbărilor clasei tale")) },
             singleLine = true
         )
+        LessonButton(
+            onClick = {
+                nameDraft = nameDraft.trim()
+                classDraft = classDraft.trim().uppercase(java.util.Locale.ROOT)
+                onSaveProfile(nameDraft, classDraft)
+            },
+            enabled = nameDraft != p.studentName || classDraft != p.schoolClass,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(w.save) }
         LessonOutlinedButton(onClick = onReplayGuide, modifier = Modifier.fillMaxWidth()) {
             Text(w.t("Show the guided tour", "Показать обучение", "Arată ghidul introductiv"))
         }
-        SectionTitle(w.t("Lesson on your watch", "Подключение часов", "Conectarea ceasului"))
-        Text(
-            w.t(
-                "Pair the band in Mi Fitness; Lesson uses Xiaomi XMS for phone-to-watch data. Installing the Lesson RPK is a separate step. Keep Mi Fitness connected, open Lesson on both devices, then tap Sync and approve the interconnect prompt.",
-                "Сопрягите браслет в Mi Fitness: Lesson передаёт данные через Xiaomi XMS. Установка RPK Lesson — отдельный шаг. Оставьте Mi Fitness подключённым, откройте Lesson на телефоне и браслете, нажмите «Синхронизировать» и разрешите запрос interconnect.",
-                "Asociază brățara în Mi Fitness; Lesson folosește Xiaomi XMS pentru transferul telefon-ceas. Instalarea RPK-ului Lesson este un pas separat. Lasă Mi Fitness conectat, deschide Lesson pe ambele dispozitive, apasă Sincronizează și aprobă solicitarea interconnect."
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
-        LessonOutlinedButton(onClick = onSyncWatch, modifier = Modifier.fillMaxWidth()) {
-            Text(w.t("Connect / retry watch sync", "Подключить / повторить синхронизацию часов", "Conectează / reîncearcă sincronizarea ceasului"))
-        }
-        Spacer(Modifier.height(16.dp))
         SectionTitle(w.t("Appearance","Оформление","Aspect"))
         Text(w.t("Theme","Тема","Temă"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -282,10 +279,14 @@ import java.time.LocalDate
             Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}
         }
         SectionTitle(w.t("Your data","Ваши данные","Datele tale"))
-        Text(w.t("Everything is stored locally. No analytics, advertising or account. Backup files contain your school data as plain text; store them somewhere private.","Всё хранится локально. Без аналитики, рекламы и регистрации. Резервная копия содержит учебные данные в открытом виде — храните её в надёжном месте.","Totul este stocat local. Fără analiză, reclame sau cont. Copiile conțin datele școlare în text clar; păstrează-le într-un loc privat."),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(w.t(
+            "Before uninstalling, save a password-protected backup to Files or Drive. It includes your profile, chats and API keys. After reinstalling, open this file from Restore backup.",
+            "Перед удалением сохрани копию с паролем в «Файлы» или на Диск. В ней будут профиль, чаты и API-ключи. После установки выбери этот файл через «Восстановить копию».",
+            "Înainte de dezinstalare, salvează o copie cu parolă în Fișiere sau Drive. Include profilul, conversațiile și cheile API. După reinstalare, selectează fișierul din Restabilește copia.",
+        ), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp));LessonOutlinedButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text(w.t("Export backup","Сохранить резервную копию","Exportă copia de siguranță"))}
         LessonOutlinedButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text(w.t("Restore backup","Восстановить копию","Restabilește copia"))}
-        LessonOutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo last restore","Отменить восстановление","Anulează ultima restaurare"))}
+        LessonOutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo school data restore","Отменить восстановление учебных данных","Anulează restaurarea datelor școlare"))}
         app.lesson.system.SystemSettings(hasTimetableData)
         SectionTitle("Lesson")
         Text(w.t("Development build · 0.1.0\nOne app. All features free. Offline first.","Сборка для разработки · 0.1.0\nОдно приложение. Всё бесплатно. Работает офлайн.","Versiune de dezvoltare · 0.1.0\nO singură aplicație. Totul gratuit. Funcționează offline."),color=MaterialTheme.colorScheme.onSurfaceVariant)

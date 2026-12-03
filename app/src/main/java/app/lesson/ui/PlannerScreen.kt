@@ -113,7 +113,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     awayDays: Set<Long> = emptySet(),
     onToggleAway: (Long) -> Unit = {},
     onOpenHomeWidget: (String) -> Unit = {},
-    daySwipeEnabled: Boolean = false
+    daySwipeEnabled: Boolean = false,
+    showLessonFocus: Boolean = true,
+    onResumeLessonFocus: () -> Unit = {},
 ) {
     val w = LocalWords.current
     val now by clock
@@ -185,7 +187,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         is LessonContextState.Upcoming -> state.lesson
         else -> if (!todayMode && date == today) LessonTimetable.currentOrNext(dayLessons, minuteOfDay) else null
     }
-    if (todayMode && lessonState is LessonContextState.Active) {
+    if (todayMode && showLessonFocus && lessonState is LessonContextState.Active) {
         ActiveLessonFocusScreen(
             state = lessonState,
             subjectName = subjectFor(lessonState.lesson)?.name.orEmpty(),
@@ -351,6 +353,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             if(!todayMode) OutlinedTextField(plannerQuery,{plannerQuery=it},Modifier.fillMaxWidth().padding(top=16.dp),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
             Spacer(Modifier.height(12.dp))
+            if (todayMode && !showLessonFocus && lessonState is LessonContextState.Active) {
+                LessonButton(onClick = onResumeLessonFocus, modifier = Modifier.fillMaxWidth()) {
+                    Text(w.t("Return to lesson mode", "Вернуться в режим урока", "Revino la modul lecție"))
+                }
+            }
             if (dayClosed) {
                 Text(w.noClasses, style = MaterialTheme.typography.titleMedium)
             }
@@ -370,18 +377,19 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     onQuickAccess = { onQuickAccess(lessonState.lesson) }
                 )
             } else if(!todayMode && active!=null) {
+                val scheme = MaterialTheme.colorScheme
                 val minute=now.hour*60+now.minute;val isNow=minute>=active.startMinute
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
-                    Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),style=MaterialTheme.typography.titleSmall.copy(fontSize=13.sp,lineHeight=16.sp),color=MaterialTheme.colorScheme.primary)}
-                    Spacer(Modifier.height(10.dp));Text(subjectFor(active)?.name.orEmpty(),style=MaterialTheme.typography.headlineSmall.copy(fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(scheme.surfaceContainerHigh).clickable {onEdit(EditRequest("lesson",active))}.padding(18.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(7.dp).background(scheme.primary,CircleShape));Spacer(Modifier.width(8.dp));Text(if(isNow)w.t("In class","Сейчас идёт","În desfășurare") else w.t("Up next","Следующий урок","Urmează"),style=MaterialTheme.typography.titleSmall.copy(fontSize=13.sp,lineHeight=16.sp),color=scheme.primary)}
+                    Spacer(Modifier.height(10.dp));Text(subjectFor(active)?.name.orEmpty(),style=MaterialTheme.typography.headlineSmall.copy(fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold), color=scheme.onSurface)
                     val timeRange = "${time(active.startMinute)} — ${time(active.startMinute + active.durationMinutes)}"
                     Text(
                         listOfNotNull(timeRange, active.room.takeIf { it.isNotBlank() }, active.teacher)
                             .joinToString(" · "),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurface,
                         modifier = Modifier.padding(top = 8.dp)
                     )
-                    if(isNow){Spacer(Modifier.height(18.dp));LinearProgressIndicator(progress={(minute-active.startMinute).toFloat()/active.durationMinutes},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.outlineVariant)}
+                    if(isNow){Spacer(Modifier.height(18.dp));LinearProgressIndicator(progress={(minute-active.startMinute).toFloat()/active.durationMinutes},modifier=Modifier.fillMaxWidth(),color=scheme.primary,trackColor=MaterialTheme.colorScheme.outlineVariant)}
                 }
             } else if(!todayMode && subjects.isEmpty()) {
                 EmptyPanel(w.t("Your day, in focus","Ваш день — под контролем","Ziua ta, mai clară"),w.t("Add your subjects to build your timetable. Everything stays on your device.","Добавьте предметы и своё расписание. Всё хранится на устройстве.","Adaugă disciplinele și orarul tău. Totul rămâne pe dispozitiv."),w.t("Add your first subject","Добавить первый предмет","Adaugă prima disciplină"),{onAdd("subject")})

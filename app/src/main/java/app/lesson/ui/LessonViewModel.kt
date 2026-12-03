@@ -67,6 +67,18 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     }
 
     val undo=MutableStateFlow<UndoAction?>(null)
+    fun saveProfile(name: String, schoolClass: String) {
+        viewModelScope.launch {
+            try {
+                prefs.saveProfile(name, schoolClass)
+                LessonWidget.refresh(getApplication())
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                errors.emit(Unit)
+            }
+        }
+    }
+
     fun preferences(p:Preferences) = viewModelScope.launch {try{
         val previous = prefs.flow.first()
         prefs.save(p)

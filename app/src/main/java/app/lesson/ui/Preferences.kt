@@ -7,6 +7,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -80,6 +81,37 @@ class PreferencesStore(context:Context) {
             List(minOf(entries.length(), 8)) { entries.getString(it) }
         } catch (_: JSONException) {
             emptyList()
+        }
+    }
+
+    suspend fun saveProfile(name: String, schoolClass: String) {
+        store.edit {
+            it[studentNameKey] = name.trim().take(60)
+            it[schoolClassKey] = schoolClass.trim().uppercase(java.util.Locale.ROOT).take(30)
+            it[profileSetupCompleteKey] = true
+        }
+    }
+
+    internal suspend fun backupSettings(): org.json.JSONObject {
+        return org.json.JSONObject().apply {
+            data.first().asMap().forEach { (key, value) -> put(key.name, value) }
+        }
+    }
+
+    internal suspend fun restoreSettings(values: org.json.JSONObject) {
+        val allowed = listOf(theme, language, motion, haptics, accent, customAccentColor,
+            quickLessonGesture, homeTimetable, homeAssignments, silenceDuringLessons,
+            homeAssignmentsFirst, homeWidgetsKey, homeWidgetSizesKey, schoolClassKey,
+            studentNameKey, profileSetupCompleteKey, calculatorHistoryKey, awayDaysKey,
+            customHomeWidgetTitleKey, customHomeWidgetBodyKey, extraClassesKey)
+            .map { it.name }.toSet()
+        store.edit { target ->
+            target.clear()
+            for (name in allowed) when (val value = values.opt(name)) {
+                is String -> target[stringPreferencesKey(name)] = value
+                is Boolean -> target[booleanPreferencesKey(name)] = value
+                is Int -> target[intPreferencesKey(name)] = value
+            }
         }
     }
 

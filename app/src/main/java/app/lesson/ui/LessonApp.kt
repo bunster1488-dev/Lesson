@@ -62,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
 import app.lesson.R
 import app.lesson.ai.AiScreen
+import app.lesson.ai.LessonChatScreen
 import app.lesson.ai.LessonQuickAccessScreen
 import app.lesson.ai.LessonStudyAssistantScreen
 import app.lesson.library.LocalDocumentText
@@ -73,7 +74,6 @@ import app.lesson.data.*
 import app.lesson.system.LessonWidget
 import app.lesson.system.LessonSilence
 import app.lesson.system.WearScheduleSync
-import app.lesson.system.WatchSyncResult
 import app.lesson.lesscards.LessCardsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -314,10 +314,13 @@ import java.util.Locale
     var importSubject by rememberSaveable { mutableStateOf<Long?>(null) }
     var readingBookId by rememberSaveable { mutableStateOf<Long?>(null) }
     var aiOpen by rememberSaveable { mutableStateOf(false) }
+    var chatOpen by rememberSaveable { mutableStateOf(false) }
     var aiLessonContext by rememberSaveable { mutableStateOf<String?>(null) }
     var aiLessonSubjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     var aiLessonSessionKey by rememberSaveable { mutableStateOf("") }
     var quickLessonPage by rememberSaveable { mutableIntStateOf(-1) }
+    var lessonFocusPausedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var quickAccessFromFocus by rememberSaveable { mutableStateOf(false) }
     var calculatorOpen by rememberSaveable { mutableStateOf(false) }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     var diaryScanOpen by rememberSaveable { mutableStateOf(false) }
@@ -329,6 +332,10 @@ import java.util.Locale
     var diaryTranscript by rememberSaveable { mutableStateOf("") }
     val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
     var query by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableIntStateOf(0) }
+    var backupPassword by remember { mutableStateOf("") }
+    var exportPasswordDialog by remember { mutableStateOf(false) }
+    var encryptedImport by remember { mutableStateOf<String?>(null) }
+    var portableImport by remember { mutableStateOf<PortableLessonBackup.Snapshot?>(null) }
     var pendingImport by remember { mutableStateOf<Pair<String, BackupData>?>(null) }
     var pendingDiaryPlan by remember { mutableStateOf<DiaryImportPlan?>(null) }
     var diaryImportSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -365,35 +372,53 @@ import java.util.Locale
     LaunchedEffect(vm,w.language){vm.errors.collect{snackbar.showSnackbar(w.t("Could not read or save data. Check storage and try again.","Не удалось прочитать или сохранить данные. Проверьте свободное место.","Datele nu au putut fi citite sau salvate. Verifică spațiul disponibil."))}}
     fun remove(entity:Any){vm.remove(entity)}
     fun toggle(item:HomeworkEntity) { scope.launch { try { vm.dao.toggleHomeworkCompleted(item.id); if(prefs.haptics)haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch(e:Exception) { failure() } } }
-    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri-> if(uri!=null) scope.launch {
-        busy=true
-        try { val json=withContext(Dispatchers.IO){vm.repository.exportJson()}; withContext(Dispatchers.IO){ context.contentResolver.openOutputStream(uri,"wt")?.use { it.write(json.toByteArray()) } ?: error("No stream") }; snackbar.showSnackbar(w.t("Backup saved", "Копия сохранена", "Copie salvată")) } catch(e:Exception){failure()} finally {busy=false}
-    } }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val password = backupPassword
+        backupPassword = ""
+        if (uri != null && password.isNotEmpty()) scope.launch {
+            busy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val archive = PortableLessonBackup.export(context, vm.repository, password)
+                    context.contentResolver.openOutputStream(uri, "wt")?.use {
+                        it.write(archive.toByteArray(Charsets.UTF_8))
+                    } ?: error("No output stream")
+                }
+                snackbar.showSnackbar(w.t("Backup saved", "Копия сохранена", "Copie salvată"))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                failure()
+            } finally { busy = false }
+        }
+    }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             busy = true
             try {
-                pendingImport = withContext(Dispatchers.IO) {
-                    val json = context.contentResolver.openInputStream(uri)?.use { input ->
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
                         val buffer = ByteArray(8192)
                         val output = java.io.ByteArrayOutputStream()
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
-                            require(output.size() + count <= LessonRepository.MAX_BACKUP_BYTES)
+                            require(output.size() + count <= PortableLessonBackup.MAX_FILE_BYTES)
                             output.write(buffer, 0, count)
                         }
                         output.toString("UTF-8")
-                    } ?: error("No stream")
-                    json to LessonRepository.parseBackup(json)
+                    } ?: error("No input stream")
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
+                portableImport = null
+                if (withContext(Dispatchers.IO) { PortableLessonBackup.isEncrypted(text) }) {
+                    backupPassword = ""
+                    encryptedImport = text
+                } else {
+                    pendingImport = text to withContext(Dispatchers.IO) { LessonRepository.parseBackup(text) }
+                }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 failure()
-            } finally {
-                busy = false
-            }
+            } finally { busy = false }
         }
     }
     val bookImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->if(uri!=null) scope.launch {
@@ -497,7 +522,14 @@ $recognized"""
             })
         }) { padding ->
             Box(Modifier.padding(padding)) {
-                if (page == 0) LessonQuickAccessScreen(aiLessonSessionKey, aiLessonContext.orEmpty()) { quickLessonPage = 1 }
+                if (page == 0) LessonQuickAccessScreen(
+                    aiLessonSessionKey, aiLessonContext.orEmpty(),
+                    onLeaveLesson = if (quickAccessFromFocus) ({
+                        lessonFocusPausedFor = aiLessonSessionKey
+                        quickLessonPage = -1
+                        tab = 0
+                    }) else null,
+                ) { quickLessonPage = 1 }
                 else LessonStudyAssistantScreen(
                     sessionKey = aiLessonSessionKey,
                     lessonContext = aiLessonContext.orEmpty(),
@@ -515,6 +547,27 @@ $recognized"""
                         readingPage = (pageNumber - 1).coerceAtLeast(0)
                     }
                 )
+            }
+        }
+        return
+    }
+    if (chatOpen && !aiOpen) {
+        val closeChat = { chatOpen = false }
+        BackHandler(onBack = closeChat)
+        Scaffold(topBar = {
+            TopAppBar(
+                title = { Text(w.t("AI Chat", "Чат с ИИ", "Chat cu AI")) },
+                navigationIcon = {
+                    LessonIconButton(onClick = closeChat) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
+                    }
+                },
+            )
+        }) { padding ->
+            destinationStates.SaveableStateProvider("standalone-ai-chat") {
+                Box(Modifier.padding(padding)) {
+                    LessonChatScreen(onManageProvider = { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true })
+                }
             }
         }
         return
@@ -567,7 +620,8 @@ $recognized"""
     val currentDayLessons = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in (closedLessonDays + prefs.awayDays), temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
     val currentLessonState = LessonTimetable.contextState(ScheduleChangeResolver.effective(currentDayLessons, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons, clock.value.hour * 60 + clock.value.minute)
     val activeLessonNow = (currentLessonState as? LessonContextState.Active)?.lesson
-    fun openQuickLesson(lesson: LessonEntity) {
+    fun openQuickLesson(lesson: LessonEntity, fromFocus: Boolean = false) {
+        quickAccessFromFocus = fromFocus
         aiLessonSubjectId = lesson.subjectId
         val scheduleForLesson = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
         val subjectName = ScheduleChangeResolver.effective(scheduleForLesson, subjects, currentDay, prefs.schoolClass, scheduleChanges).replacementSubjectsByLessonId[lesson.id]?.name
@@ -576,7 +630,9 @@ $recognized"""
         aiLessonSessionKey = lesson.id.toString() + ":" + currentDay.toString()
         quickLessonPage = 0
     }
-    val activeLessonFocus = tab == 0 && activeLessonNow != null && !settings && !aiOpen && quickLessonPage < 0 &&
+    val lessonKey = activeLessonNow?.let { "${it.id}:$currentDay" }
+    val focusPaused = lessonKey != null && lessonFocusPausedFor == lessonKey
+    val activeLessonFocus = !focusPaused && tab == 0 && activeLessonNow != null && !settings && !aiOpen && quickLessonPage < 0 &&
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
         currentDay.toEpochDay() !in prefs.awayDays
     val showDock = !settings && !activeLessonFocus
@@ -709,22 +765,11 @@ $recognized"""
                 label = "settings-screen-transition"
             ) { showSettings ->
             if(showSettings) {
-                SettingsScreen(prefs,{vm.preferences(it)},onExport={export.launch("Lesson-${LocalDate.now()}.json")},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true},dndAccessGranted=dndAccess,onRequestDndAccess={requestDndAccess()},onRequestPreciseSchedule={
+                SettingsScreen(prefs,{vm.preferences(it)},onExport={backupPassword="";exportPasswordDialog=true},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true},dndAccessGranted=dndAccess,onRequestDndAccess={requestDndAccess()},onRequestPreciseSchedule={
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onReplayGuide={onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true},onSyncWatch={WearScheduleSync.sync(context){ result ->
-                    val message = when(result) {
-                        WatchSyncResult.SENT -> w.t("Schedule sent to the watch.", "Расписание отправлено на часы.", "Orarul a fost trimis pe ceas.")
-                        WatchSyncResult.MI_FITNESS_MISSING -> w.t("Mi Fitness is required for the XMS phone-to-watch link. Install it, pair the band there, then retry.", "Для связи XMS нужен Mi Fitness. Установите приложение, сопрягите браслет в нём и повторите синхронизацию.", "Mi Fitness este necesar pentru conexiunea XMS telefon-ceas. Instalează aplicația, asociază brățara și reîncearcă.")
-                        WatchSyncResult.XMS_NODE_UNAVAILABLE -> w.t("Mi Fitness is installed, but it is not exposing the band to Lesson over XMS. Pairing in Mi Fitness alone may not authorize third-party interconnect. Keep the band connected and open Lesson on it; if XMS still has no node, Xiaomi partner authorization is required. On rooted phones, MiWearBridge is an unofficial LSPosed workaround.", "Mi Fitness установлено, но оно не показывает браслет приложению Lesson через XMS. Сопряжения в Mi Fitness может быть недостаточно для стороннего interconnect. Оставьте браслет подключённым и откройте Lesson на нём. Если XMS по-прежнему не видит браслет, нужна авторизация Xiaomi для сторонних приложений. На телефоне с root есть неофициальный обход MiWearBridge для LSPosed.", "Mi Fitness este instalat, dar nu expune brățara către Lesson prin XMS. Asocierea în Mi Fitness poate să nu autorizeze interconnect pentru aplicații terțe. Lasă brățara conectată și deschide Lesson pe ea; dacă XMS nu o vede, este necesară autorizarea Xiaomi. Pe telefoane cu root există soluția neoficială MiWearBridge pentru LSPosed.")
-                        WatchSyncResult.NO_CONNECTED_DEVICE -> w.t("Mi Fitness is installed, but XMS reports no connected band. Pair Band 9 Pro in Mi Fitness and keep it connected while syncing.", "Mi Fitness установлено, но XMS не видит подключённый браслет. Сопрягите Band 9 Pro в Mi Fitness и оставьте подключённым во время синхронизации.", "Mi Fitness este instalat, dar XMS nu vede nicio brățară conectată. Asociază Band 9 Pro în Mi Fitness și las-o conectată în timpul sincronizării.")
-                        WatchSyncResult.WATCH_APP_MISSING -> w.t("The phone sees the band, but Lesson RPK is not installed on it. Install the RPK separately, open Lesson on the band, then sync again.", "Телефон видит браслет, но RPK Lesson на нём не установлен. Установите RPK отдельно, откройте Lesson на браслете и повторите синхронизацию.", "Telefonul vede brățara, dar RPK-ul Lesson nu este instalat. Instalează RPK-ul separat, deschide Lesson pe brățară și reîncearcă.")
-                        WatchSyncResult.PERMISSION_REQUIRED -> w.t("Nearby permission is not the watch link permission. Open Lesson on the band and approve the separate interconnect prompt on your phone.", "Разрешение «Устройства поблизости» само по себе не даёт связь с часами. Откройте Lesson на браслете и разрешите отдельный запрос interconnect на телефоне.", "Permisiunea Dispozitive din apropiere nu este permisiunea linkului ceasului. Deschide Lesson pe brățară și acceptă solicitarea interconnect pe telefon.")
-                        WatchSyncResult.FAILED -> w.t("Mi Fitness did not complete the XMS handshake. Keep the band connected there, open Lesson on both devices, and retry. The RPK and APK must have the same package and signing key.", "Mi Fitness не завершило соединение XMS. Оставьте браслет подключённым в Mi Fitness, откройте Lesson на обоих устройствах и повторите. У RPK и APK должны совпадать пакет и подпись.", "Mi Fitness nu a finalizat conexiunea XMS. Lasă brățara conectată acolo, deschide Lesson pe ambele dispozitive și reîncearcă. RPK-ul și APK-ul trebuie să aibă același pachet și aceeași semnătură.")
-                    }
-                    scope.launch { snackbar.showSnackbar(message) }
-                }})
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onReplayGuide={onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true},onSaveProfile=vm::saveProfile)
             } else {
                 AnimatedContent(
                     targetState = tab,
@@ -765,7 +810,10 @@ $recognized"""
                         // The enclosing full-screen Box owns this gesture so side gutters on
                         // wide screens and all nested lesson content use the same hit area.
                         quickLessonGestureEnabled = prefs.quickLessonGesture,
-                        onStudyLesson = ::openQuickLesson,
+                        onStudyLesson = { openQuickLesson(it) },
+                        onQuickAccess = { openQuickLesson(it, fromFocus = true) },
+                        showLessonFocus = !focusPaused,
+                        onResumeLessonFocus = { lessonFocusPausedFor = null },
                         onPrepareExam = { task ->
                             aiLessonSubjectId = task.subjectId
                             val subjectName = subjects.firstOrNull { it.id == task.subjectId }?.name.orEmpty()
@@ -924,6 +972,7 @@ $recognized"""
             LessonMenuOption(w.library, Icons.Outlined.AutoStories, selected = tab == 3) { tab = 3 },
             LessonMenuOption("LessCards", Icons.Outlined.Style) { lessCardsOpen = true },
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
+            LessonMenuOption(w.t("AI Chat", "Чат с ИИ", "Chat cu AI"), Icons.Outlined.ChatBubbleOutline) { chatOpen = true },
             LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true },
             LessonMenuOption(w.t("Scan school diary", "Сканировать дневник", "Scanează agenda"), Icons.Outlined.DocumentScanner) { diaryScanOpen = true },
             LessonMenuOption(w.t("App guide", "Обучение", "Ghidul aplicației"), Icons.Outlined.MenuBook) { onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true },
@@ -1075,7 +1124,73 @@ $recognized"""
     )
     if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={LessonTextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
     pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={LessonTextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={LessonTextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
-    pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){vm.repository.importJson(json)};pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null}){Text(w.cancel)}}) }
+    if (exportPasswordDialog || encryptedImport != null) {
+        val creating = exportPasswordDialog
+        fun dismissBackupPassword() {
+            if (!busy) {
+                exportPasswordDialog = false
+                encryptedImport = null
+                backupPassword = ""
+            }
+        }
+        AlertDialog(
+            onDismissRequest = ::dismissBackupPassword,
+            title = { Text(w.t("Backup password", "Пароль резервной копии", "Parola copiei")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (creating) Text(w.t(
+                        "Use at least 8 characters. You will need this password to restore your API keys and data.",
+                        "Минимум 8 символов. Этот пароль понадобится, чтобы восстановить данные и API-ключи.",
+                        "Folosește cel puțin 8 caractere. Parola va fi necesară pentru a restaura datele și cheile API.",
+                    ))
+                    OutlinedTextField(
+                        value = backupPassword, onValueChange = { backupPassword = it.take(256) },
+                        enabled = !busy, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                        ),
+                        label = { Text(w.t("Password", "Пароль", "Parolă")) },
+                    )
+                }
+            },
+            confirmButton = {
+                LessonTextButton(enabled = !busy && backupPassword.length >= 8, onClick = {
+                    if (creating) {
+                        exportPasswordDialog = false
+                        export.launch("Lesson-${LocalDate.now()}.json")
+                    } else {
+                        val archive = encryptedImport
+                        val password = backupPassword
+                        if (archive != null) scope.launch {
+                            busy = true
+                            try {
+                                val (snapshot, preview) = withContext(Dispatchers.IO) {
+                                    val decoded = PortableLessonBackup.open(archive, password)
+                                    decoded to LessonRepository.parseBackup(decoded.school)
+                                }
+                                portableImport = snapshot
+                                pendingImport = snapshot.school to preview
+                                encryptedImport = null
+                                backupPassword = ""
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                backupPassword = ""
+                                scope.launch { snackbar.showSnackbar(w.t(
+                                    "Wrong password or invalid backup.", "Неверный пароль или повреждённая копия.", "Parolă greșită sau copie invalidă.",
+                                )) }
+                            } finally { busy = false }
+                        }
+                    }
+                }) { Text(if (creating) w.save else w.t("Unlock", "Открыть копию", "Deblochează")) }
+            },
+            dismissButton = { LessonTextButton(onClick = ::dismissBackupPassword) { Text(w.cancel) } },
+        )
+    }
+    pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){
+        vm.repository.importJson(json)
+        portableImport?.let { PortableLessonBackup.restore(context, it) }
+    };portableImport=null;pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null;portableImport=null}){Text(w.cancel)}}) }
     if (onboardingOpen) androidx.compose.ui.window.Dialog(
         onDismissRequest = {},
         properties = androidx.compose.ui.window.DialogProperties(

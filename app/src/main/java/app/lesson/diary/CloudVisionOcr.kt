@@ -123,7 +123,7 @@ object CloudVisionOcr {
         }
     }
 
-    private fun decryptKey(context: Context): String? {
+    internal fun decryptKey(context: Context): String? {
         val raw = prefs(context).getString("key", null) ?: return null
         val bytes = Base64.decode(raw, Base64.NO_WRAP)
         require(bytes.size > 12) { "Сохранённый ключ повреждён. Сохраните его ещё раз." }

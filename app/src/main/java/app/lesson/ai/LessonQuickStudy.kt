@@ -26,7 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun LessonQuickAccessScreen(sessionKey: String, context: String, onStart: () -> Unit) {
+fun LessonQuickAccessScreen(sessionKey: String, context: String, onLeaveLesson: (() -> Unit)? = null, onStart: () -> Unit) {
     val w = LocalWords.current
     val vm: AiViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -42,11 +42,13 @@ fun LessonQuickAccessScreen(sessionKey: String, context: String, onStart: () -> 
         Text(w.t("Open a focused study helper for this subject. Your lesson and conversation context are saved on this device.", "Откройте учебного помощника по этому предмету. Контекст урока и беседа сохраняются на устройстве.", "Deschide asistentul de studiu pentru această disciplină. Contextul lecției și conversația se salvează pe dispozitiv."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LessonButton(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
             Text(
-                if (canContinue) w.t("Continue session", "Продолжить сессию", "Continuă sesiunea")
+                if (canContinue && onLeaveLesson == null) w.t("Continue session", "Продолжить сессию", "Continuă sesiunea")
                 else w.t("I’m taking a test now", "Сейчас контрольная", "Am un test acum"),
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        Text(w.t("This is a normal Lesson screen; the regular AI chat remains available separately.", "Это обычный экран Lesson; обычный AI-чат доступен отдельно.", "Acesta este un ecran obișnuit Lesson; chatul AI normal rămâne disponibil separat."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onLeaveLesson != null) LessonOutlinedButton(
+            onClick = onLeaveLesson, modifier = Modifier.fillMaxWidth(),
+        ) { Text(w.t("Leave lesson mode", "Выйти из режима урока", "Ieși din modul lecție")) }
     }
 }

@@ -131,6 +131,16 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         get() = LocalModelCatalog.recommended(memoryBytes, directory.usableSpace, Process.is64Bit())
     fun partialDownloadBytes(recommendation: LocalModelRecommendation): Long = File(directory, "${recommendation.id}.part").takeIf { it.isFile }?.length() ?: 0L
 
+    fun refreshChatProvider() {
+        mutable.update {
+            it.copy(
+                remoteConfigured = RemoteAiConfigStore.isConfigured(app),
+                remoteEnabled = RemoteAiConfigStore.isEnabled(app),
+                modelName = if (model.isFile) metadata.getString("name", "model.task").orEmpty() else "",
+            )
+        }
+    }
+
     fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String): Boolean {
         val keyToSave = apiKey.ifBlank { runCatching { RemoteAiConfigStore.load(app)?.apiKey }.getOrNull().orEmpty() }
         return runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, keyToSave) }
@@ -363,13 +373,15 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         subjectId: Long? = null,
         allowRemote: Boolean = false,
         includeVisualBookPages: Boolean = false,
-        attachments: List<AiChatAttachment> = emptyList()
+        attachments: List<AiChatAttachment> = emptyList(),
+        chatHistory: List<ChatTurn> = emptyList(),
+        saveAnswer: (suspend (String) -> Unit)? = null,
     ) {
         val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
         val useRemote = remoteConfig != null
         if (mutable.value.busy || prompt.isBlank()) return
         val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
-        if (!useRemote && selectedAttachments.isEmpty()) {
+        if (!useRemote && selectedAttachments.isEmpty() && chatHistory.isEmpty()) {
             LessonTutorFastAnswers.answer(prompt, lessonContext)?.let { answer ->
                 val session = mutable.value.studySession?.takeIf { subjectId != null && it.subjectId == subjectId }
                 val updated = session?.copy(
@@ -377,6 +389,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList()
                 )
                 val history = updated?.let(::persistStudySession)
+                if (saveAnswer != null) viewModelScope.launch {
+                    try { saveAnswer(answer) }
+                    catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        mutable.update { it.copy(problem = AiProblem.STORAGE) }
+                    }
+                }
                 mutable.update {
                     it.copy(
                         busy = false,
@@ -430,6 +449,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             .append("\nTutor: ").append(turn.answer.take(1800)).append("\n")
                         if (turn.attachmentNames.isNotEmpty()) append("Previous attachments: ").append(turn.attachmentNames.joinToString().take(400)).append("\n")
                     }
+                    chatHistory.takeLast(6).filter { it.answer.isNotBlank() }.forEach { turn ->
+                        append("Previous chat exchange:\nUser: ").append(turn.question.take(1000))
+                            .append("\nAssistant: ").append(turn.answer.take(1800)).append("\n")
+                    }
                     if (preparedAttachments.text.isNotBlank()) append(preparedAttachments.text).append("\n")
                     append("Student question:\n").append(prompt.trim())
                 }
@@ -443,6 +466,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         mutable.update { it.copy(answer = partial) }
                         updateStudyPartial(prompt, partial)
                     }
+                    if (saveAnswer != null) kotlinx.coroutines.runBlocking { saveAnswer(answer) }
                     val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
                     val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000), selectedAttachments.map { it.name }.take(5))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList())
                     val history = updatedSession?.let(::persistStudySession)
