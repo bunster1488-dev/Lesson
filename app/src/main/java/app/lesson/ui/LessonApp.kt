@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -277,12 +278,35 @@ import java.util.Locale
     fun finishForm(){form?.let{editorStates.removeState(editorKey(it))};form=parentForm;parentForm=null}
      var addMenu by rememberSaveable { mutableStateOf(false) }
     var mainMenu by rememberSaveable{mutableStateOf(false)}
-    val drawerProgress = remember { Animatable(0f) }
-    val drawerBackdrop = rememberDrawerBackdrop(mainMenu || drawerProgress.value > .001f)
-    LaunchedEffect(mainMenu, prefs.reducedMotion) {
+    val drawerAnimation = remember { Animatable(0f) }
+    var drawerDrag by remember { mutableStateOf<Float?>(null) }
+    var drawerDragging by remember { mutableStateOf(false) }
+    var drawerVelocity by remember { mutableFloatStateOf(0f) }
+    var drawerAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val drawerProgress = remember { { (drawerDrag ?: drawerAnimation.value).coerceIn(0f, 1f) } }
+    val drawerVisible by remember { derivedStateOf { mainMenu || drawerAnimation.isRunning || drawerProgress() > 0f } }
+    val drawerBackdrop = rememberDrawerBackdrop(drawerVisible)
+    fun closeDrawer() {
+        mainMenu = false
+        drawerDragging = false
+    }
+    LaunchedEffect(mainMenu, drawerDragging, prefs.reducedMotion) {
+        if (drawerDragging) return@LaunchedEffect
+        val velocity = if (drawerDrag != null) drawerVelocity else drawerAnimation.velocity
+        drawerDrag?.let {
+            drawerAnimation.snapTo(it)
+            drawerDrag = null
+        }
         val target = if (mainMenu) 1f else 0f
-        if (prefs.reducedMotion) drawerProgress.snapTo(target)
-        else drawerProgress.animateTo(target, spring(dampingRatio = .84f, stiffness = 360f))
+        if (prefs.reducedMotion) drawerAnimation.snapTo(target)
+        else drawerAnimation.animateTo(
+            target, spring(dampingRatio = .9f, stiffness = 310f), initialVelocity = velocity,
+        )
+        if (!mainMenu) {
+            val action = drawerAction
+            drawerAction = null
+            action?.invoke()
+        }
     }
     val bookIndexes by vm.dao.observeBookTextIndexes().collectAsStateWithLifecycle(initialValue = emptyList())
     var indexingIds by remember { mutableStateOf(emptySet<Long>()) }
@@ -602,7 +626,7 @@ $recognized"""
     val rtlNavigation = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tabEase = CubicBezierEasing(.25f, 1f, .5f, 1f)
     val dayEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
-    PredictiveBackHandler(enabled = !mainMenu && (settings || tab != 0)) { events ->
+    PredictiveBackHandler(enabled = !drawerVisible && (settings || tab != 0)) { events ->
         val heldPosition = if (trackingBack) fingerBackOffset else backOffset.value
         backReturn?.cancel()
         backOffset.stop()
@@ -629,14 +653,14 @@ $recognized"""
             if (fingerBackOffset == 0f) trackingBack = false
         }
     }
-    BackHandler(enabled = mainMenu) { mainMenu = false }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).graphicsLayer {
+    BackHandler(enabled = drawerVisible) { closeDrawer() }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
         val backTranslation = if (trackingBack) fingerBackOffset else backOffset.value
-        translationX = backTranslation + drawerProgress.value * size.width * .54f
-    }) {
+        translationX = backTranslation + drawerPageShift(size.width, drawerProgress(), rtlNavigation)
+    }.lessonDrawerBackdrop(drawerBackdrop)) {
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)
-            .lessonDrawerBackdrop(drawerBackdrop)
             .background(MaterialTheme.colorScheme.background),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -878,7 +902,7 @@ $recognized"""
         )
     }
     }
-    if (mainMenu || drawerProgress.value > .001f) LessonMenu(
+    if (drawerVisible) LessonMenu(
         options = listOf(
             LessonMenuOption(
                 w.t(if (today.toEpochDay() in prefs.awayDays) "I'm recovered" else "Pause lessons · I'm sick", if (today.toEpochDay() in prefs.awayDays) "Я выздоровел" else "Я болею сегодня", if (today.toEpochDay() in prefs.awayDays) "M-am însănătoșit" else "Pauză · sunt bolnav"),
@@ -910,9 +934,30 @@ $recognized"""
         ),
         progress = drawerProgress,
         backdrop = drawerBackdrop,
-        reducedMotion = prefs.reducedMotion,
-        onDismiss = { mainMenu = false }
+        isOpen = mainMenu,
+        isDragging = drawerDragging,
+        onDragStart = {
+            drawerDrag = drawerProgress()
+            drawerVelocity = 0f
+            drawerDragging = true
+        },
+        onDrag = { delta ->
+            if (drawerDragging) drawerDrag = (drawerProgress() + delta).coerceIn(0f, 1f)
+        },
+        onDragEnd = { velocity ->
+            if (drawerDragging) {
+                drawerVelocity = velocity.coerceIn(-3f, 3f)
+                if (drawerProgress() < .72f || velocity < -.8f) closeDrawer()
+                else drawerDragging = false
+            }
+        },
+        onDismiss = { closeDrawer() },
+        onSelect = { entry ->
+            drawerAction = entry.open
+            closeDrawer()
+        },
     )
+    }
     if(addMenu) ModalBottomSheet(onDismissRequest={addMenu=false},containerColor=MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal=24.dp).padding(bottom=32.dp)) {
             Text(w.t("Make room for learning","Всё для учёбы","Totul pentru studiu"),fontSize=24.sp,fontWeight=FontWeight.Medium)
