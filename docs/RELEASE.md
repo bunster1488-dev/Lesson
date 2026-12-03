@@ -2,7 +2,7 @@
 
 ## Current status
 
-Development package `app.lesson`, versionCode 1 / versionName `0.1.0-dev`. One application and one feature set. No release has been published, no owner signing key generated, no public licence chosen. Source build support is not a certification of product readiness.
+The Android application ID is `app.lesson`. Published prereleases through 8.52 used a debug certificate. See the GitHub Actions release setup below for owner signing.
 
 Toolchain is pinned: Gradle8.11.1 / AGP8.10.1 / Kotlin2.0.21 / KSP2.0.21-1.0.28 / Compose BOM2024.12.01 / compile/target SDK36 / JDK17. The wrapper distribution SHA-256 and checked-in bootstrap JAR are verified against official Gradle checksums. Explicit dependency versions and committed Room schemas provide repeatable build inputs; bit-for-bit APK reproducibility has not been established (JDK/SDK patch levels, unsigned ZIP metadata and debug keys vary).
 
@@ -27,7 +27,23 @@ LESSON_KEY_PASSWORD
 
 Or create ignored `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Relative keystore paths resolve against repository root. Never commit either the key or the properties file. No signing secrets are written to the generated build report. Verify certificate fingerprints and package/version with Android Build Tools `apksigner verify --verbose --print-certs` and `aapt dump badging` before distribution.
 
-There is no publication workflow and no automatic upload. GitHub Actions only produces verification artifacts; device tests are manual opt-in to conserve free CI minutes. Actions are pinned to resolved commit SHAs. Runner/JDK patch versions and Maven availability remain external inputs.
+## GitHub Actions releases
+
+Anyone can propose changes through a pull request. Android verification builds debug APKs and runs checks on pull requests. The release workflow accepts a manual run on `main` after the changes have been reviewed and merged.
+
+1. In GitHub, open **Settings → Environments → android-signing**. The environment is restricted to `main` and requires repository owner approval. Keep the keystore and its offline backup under your control.
+2. Add these four environment secrets:
+   - `LESSON_KEYSTORE_BASE64`: Base64 of the intended Android signing keystore.
+   - `LESSON_KEYSTORE_PASSWORD`: keystore password.
+   - `LESSON_KEY_ALIAS`: alias of the signing key.
+   - `LESSON_KEY_PASSWORD`: signing key password.
+3. Add the environment variable `LESSON_SIGNING_CERT_SHA256` with the certificate fingerprint from `keytool -list -v -keystore PATH -alias ALIAS`. Colons and uppercase are accepted.
+4. Bump `versionCode` and `versionName` in `app/build.gradle.kts` for a new update. Merge the change and run **Actions → Signed Android release → Run workflow** on `main`. Approve the signing job when prompted.
+5. Download the verified APKs from the workflow artifacts or review and publish the draft in Releases. The workflow checks the signing certificate and generates SHA-256 checksums for all four APK variants. No watch package is built by this workflow.
+
+Android accepts an in-place update when the installed package and signing certificate match, or a supported signing lineage permits the change. The published 8.52 APK uses the previous debug signing certificate. Choosing a different release key changes installation compatibility, so export an app backup before moving devices onto the new signing key. [Android update requirements](https://developer.android.com/google/play/app-updates).
+
+Actions are pinned to commit SHAs. Device tests can be started separately in Android verification.
 
 ## Update and rollback release gates
 

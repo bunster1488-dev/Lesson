@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+input_dir="${1:?Provide the unsigned APK directory}"
+output_dir="${2:?Provide the signed APK directory}"
+: "${LESSON_KEYSTORE_BASE64:?Configure LESSON_KEYSTORE_BASE64 in the signing environment}"
+: "${LESSON_KEYSTORE_PASSWORD:?Configure LESSON_KEYSTORE_PASSWORD}"
+: "${LESSON_KEY_ALIAS:?Configure LESSON_KEY_ALIAS}"
+: "${LESSON_KEY_PASSWORD:?Configure LESSON_KEY_PASSWORD}"
+: "${LESSON_SIGNING_CERT_SHA256:?Configure the expected certificate fingerprint}"
+
+sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+build_tools="$sdk_root/build-tools/35.0.0"
+if [[ ! -x "$build_tools/apksigner" || ! -x "$build_tools/aapt" ]]; then
+    printf 'Android Build Tools 35.0.0 are required.\n' >&2
+    exit 1
+fi
+expected_fingerprint="${LESSON_SIGNING_CERT_SHA256//:/}"
+expected_fingerprint="${expected_fingerprint,,}"
+[[ "$expected_fingerprint" =~ ^[0-9a-f]{64}$ ]]
+
+work_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lesson-signing.XXXXXXXX")"
+keystore="$work_dir/app.keystore"
+aligned_apk="$work_dir/aligned.apk"
+cleanup() {
+    [[ ! -f "$keystore" ]] || unlink "$keystore"
+    [[ ! -f "$aligned_apk" ]] || unlink "$aligned_apk"
+    rmdir "$work_dir"
+}
+trap cleanup EXIT
+printf '%s' "$LESSON_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+unset LESSON_KEYSTORE_BASE64
+
+mkdir -p "$output_dir"
+version=''
+version_code=''
+apk_names=()
+for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+    source_apk="$input_dir/app-$abi-release-unsigned.apk"
+    [[ -f "$source_apk" ]]
+    "$build_tools/zipalign" -f -P 16 4 "$source_apk" "$aligned_apk"
+    badging="$("$build_tools/aapt" dump badging "$source_apk")"
+    package_line="${badging%%$'\n'*}"
+    package_pattern="^package: name='app\.lesson' versionCode='([0-9]+)' versionName='([0-9]+\.[0-9]+(\.[0-9]+)?)'"
+    [[ "$package_line" =~ $package_pattern ]]
+    apk_version_code="${BASH_REMATCH[1]}"
+    apk_version="${BASH_REMATCH[2]}"
+    version="${version:-$apk_version}"
+    version_code="${version_code:-$apk_version_code}"
+    [[ "$version" == "$apk_version" && "$version_code" == "$apk_version_code" ]]
+    apk_name="Lesson-$version-$abi.apk"
+    signed_apk="$output_dir/$apk_name"
+    "$build_tools/apksigner" sign --ks "$keystore" --ks-key-alias "$LESSON_KEY_ALIAS" \
+        --ks-pass env:LESSON_KEYSTORE_PASSWORD --key-pass env:LESSON_KEY_PASSWORD \
+        --v4-signing-enabled false --out "$signed_apk" "$aligned_apk"
+    certificate_report="$("$build_tools/apksigner" verify --print-certs "$signed_apk")"
+    fingerprint="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certificate_report")"
+    if [[ "$fingerprint" != "$expected_fingerprint" ]]; then
+        printf 'Unexpected signing certificate for %s\n' "$abi" >&2
+        exit 1
+    fi
+    apk_names+=("$apk_name")
+done
+(cd "$output_dir" && sha256sum "${apk_names[@]}" > SHA256SUMS.txt)
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
+fi

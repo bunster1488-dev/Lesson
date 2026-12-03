@@ -541,13 +541,14 @@ class EditorAndHomeworkTest {
         val biology = SubjectEntity(2, "Biology")
         val current = LessonEntity(5, 1, 6, 9 * 60, 45)
         val next = LessonEntity(6, 2, 6, 10 * 60, 45)
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     PlannerScreen(
                         subjects = listOf(math, biology), lessons = listOf(current, next), homework = emptyList(), selectedDate = date,
                         onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
-                        clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15)), onStudyLesson = {}
+                        clock = clock, onStudyLesson = {}
                     )
                 }
             }
