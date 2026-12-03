@@ -95,6 +95,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onStudyLesson: (LessonEntity) -> Unit = {},
     onQuickAccess: (LessonEntity) -> Unit = onStudyLesson,
     quickLessonGestureEnabled: Boolean = true,
+    onExtraHomework: ((ExtraClassEntry, Long) -> Unit)? = null,
+    onOpenHolidays: (() -> Unit)? = null,
     onPrepareExam: (HomeworkEntity) -> Unit = {},
     onContinueExamBreak: (HomeworkEntity, LessonEntity) -> Unit = { task, _ -> onPrepareExam(task) },
     showHomeTimetable: Boolean = true,
@@ -287,6 +289,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                             extra.repeat.label(w).takeIf { extra.repeat != ExtraClassRepeat.ONCE })
                         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (onExtraHomework != null) LessonIconButton(onClick = { onExtraHomework(extra, epochDay) }) {
+                        Icon(Icons.AutoMirrored.Outlined.Assignment, w.t("Add homework for this class", "Добавить домашнее задание к занятию", "Adaugă o temă pentru această lecție"))
+                    }
                     ItemMenu({ onEditExtraClass(extra) }, { onDeleteExtraClass(extra.id) })
                 }
             }
@@ -408,6 +413,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             if (dayClosed) {
                 Text(w.noClasses, style = MaterialTheme.typography.titleMedium)
+            }
+            if (!todayMode && onOpenHolidays != null) {
+                LessonOutlinedButton(onClick = onOpenHolidays) {
+                    Text(w.t("School holidays", "Каникулы", "Vacanțe"))
+                }
             }
             if (!todayMode && onSetLessonDayClosed != null) {
                 LessonTextButton(onClick = { onSetLessonDayClosed(epochDay, !dayClosed) }) {

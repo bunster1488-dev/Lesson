@@ -141,6 +141,35 @@ fun LessonStudyAssistantScreen(
                     )
                 }
             }
+            if (examPreparation) item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(displayContext, style = MaterialTheme.typography.bodyMedium)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            AssistChip(
+                                onClick = { ask(words.t(
+                                    "Use the test topics in the context. Make a short revision plan, one worked example and three questions to check my understanding.",
+                                    "Возьми темы контрольной из контекста. Составь краткий план повторения, разбери один пример и задай три вопроса для самопроверки.",
+                                    "Folosește subiectele testului din context. Fă un plan scurt, rezolvă un exemplu și pune trei întrebări de verificare.",
+                                )) },
+                                label = { Text(words.t("Revision plan", "План повторения", "Plan de recapitulare")) },
+                                enabled = !state.busy,
+                            )
+                        }
+                        item {
+                            AssistChip(
+                                onClick = { ask(words.t(
+                                    "Explain the test topics with a simple text diagram or a compact comparison table. Label the connections and give an example.",
+                                    "Объясни темы контрольной простой текстовой схемой или короткой таблицей. Подпиши связи и приведи пример.",
+                                    "Explică subiectele testului printr-o schemă textuală sau un tabel scurt. Etichetează legăturile și dă un exemplu.",
+                                )) },
+                                label = { Text(words.t("Diagram or table", "Схема или таблица", "Schemă sau tabel")) },
+                                enabled = !state.busy,
+                            )
+                        }
+                    }
+                }
+            }
             if (relatedTopics.isNotEmpty()) {
                 item { Text(words.t(if (examPreparation) "Test topics" else "Suggested topics", if (examPreparation) "Темы контрольной" else "Темы для повторения", if (examPreparation) "Subiecte pentru test" else "Subiecte sugerate"), style = MaterialTheme.typography.labelLarge) }
                 item {

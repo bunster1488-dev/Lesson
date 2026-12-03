@@ -321,6 +321,10 @@ import java.util.Locale
     var quickLessonPage by rememberSaveable { mutableIntStateOf(-1) }
     var lessonFocusPausedFor by rememberSaveable { mutableStateOf<String?>(null) }
     var quickAccessFromFocus by rememberSaveable { mutableStateOf(false) }
+    var holidayPicker by rememberSaveable { mutableStateOf(false) }
+    var gradeForecastOpen by rememberSaveable { mutableStateOf(false) }
+    var forecastSubject by rememberSaveable { mutableLongStateOf(0L) }
+    val gradeForecastTitle = w.t("Grade calculator", "Калькулятор оценок", "Calculator de note")
     var calculatorOpen by rememberSaveable { mutableStateOf(false) }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     var diaryScanOpen by rememberSaveable { mutableStateOf(false) }
@@ -602,6 +606,19 @@ $recognized"""
         }
         return
     }
+    if (gradeForecastOpen) {
+        BackHandler { gradeForecastOpen = false }
+        Scaffold(topBar = {
+            TopAppBar(title = { Text(gradeForecastTitle) }, navigationIcon = {
+                LessonIconButton(onClick = { gradeForecastOpen = false }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.cancel)
+                }
+            })
+        }) { padding ->
+            Box(Modifier.padding(padding)) { GradeForecast(subjects, grades, forecastSubject) }
+        }
+        return
+    }
     if (aiOpen || calculatorOpen) {
         val close = { aiOpen = false; calculatorOpen = false; aiLessonContext = null; aiLessonSubjectId = null }
         BackHandler(onBack = close)
@@ -737,6 +754,21 @@ $recognized"""
             throw cancelled
         } finally {
             if (fingerBackOffset == 0f) trackingBack = false
+        }
+    }
+    if (holidayPicker) {
+        val range = rememberDateRangePickerState()
+        val start = range.selectedStartDateMillis?.let { Math.floorDiv(it, 86_400_000L) }
+        val end = range.selectedEndDateMillis?.let { Math.floorDiv(it, 86_400_000L) }
+        val valid = start != null && end != null && end - start in 0..365
+        DatePickerDialog(onDismissRequest = { holidayPicker = false }, confirmButton = {
+            LessonTextButton(enabled = valid, onClick = {
+                if (start != null && end != null && valid) vm.closeLessonRange(start, end)
+                holidayPicker = false
+            }) { Text(w.t("Save holidays", "Сохранить каникулы", "Salvează vacanța")) }
+        }, dismissButton = { LessonTextButton(onClick = { holidayPicker = false }) { Text(w.cancel) } }) {
+            DateRangePicker(range, modifier = Modifier.heightIn(max = 460.dp),
+                title = { Text(w.t("School holidays", "Школьные каникулы", "Vacanță școlară"), Modifier.padding(16.dp)) })
         }
     }
     BackHandler(enabled = drawerVisible) { closeDrawer() }
@@ -877,6 +909,11 @@ $recognized"""
                         PlannerScreen(
                         subjects, lessons, homework, displayedDay,
                         temporaryBellOverrides = temporaryBellOverrides.associateBy { it.epochDay },
+                        onOpenHolidays = { holidayPicker = true },
+                        onExtraHomework = { extra, day ->
+                            val subjectId = subjects.firstOrNull { it.name.equals(extra.title.trim(), ignoreCase = true) }?.id
+                            form = EditRequest("homework", initialSubjectId = subjectId ?: 0L, initialDueDay = day)
+                        },
                         onDate = { plannerDate = it; if (tab == 0) tab = 1 },
                         todayMode = destinationTab == 0,
                         daySwipeEnabled = destinationTab == 1 && displayedDay == plannerDate,
@@ -943,7 +980,7 @@ $recognized"""
                         } }
                     )
                     }
-                    2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)})
+                    2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)}, onForecast={ forecastSubject = it; gradeForecastOpen = true })
                     3 -> LibraryScreen(
                         notes, books, subjects, query, { query = it },
                         indexes = bookIndexes, indexingIds = indexingIds,
@@ -998,7 +1035,8 @@ $recognized"""
                             }
                         },
                         search = { text, subject -> vm.repository.searchBookText(text, subjectId = subject) },
-                        onAi = { aiOpen = true }
+                        onAi = { aiOpen = true },
+                        onGradeForecast = { forecastSubject = 0L; gradeForecastOpen = true }
                     )
                 } }
                 }
@@ -1040,6 +1078,7 @@ $recognized"""
                 mainMenu = false
             },
             LessonMenuOption(w.library, Icons.Outlined.AutoStories, selected = tab == 3) { tab = 3 },
+            LessonMenuOption(gradeForecastTitle, Icons.Outlined.Insights) { forecastSubject = 0L; gradeForecastOpen = true },
             LessonMenuOption("LessCards", Icons.Outlined.Style) { lessCardsOpen = true },
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
             LessonMenuOption(w.t("AI Chat", "Чат с ИИ", "Chat cu AI"), Icons.Outlined.ChatBubbleOutline) { chatOpen = true },

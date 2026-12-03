@@ -34,7 +34,7 @@ import java.io.File
     onAdd: () -> Unit, onImport: (Long?) -> Unit, onEdit: (NoteEntity) -> Unit,
     onDelete: (Any) -> Unit, onOpen: (BookEntity, Int) -> Unit,
     onIndex: (BookEntity) -> Unit, onAssign: (BookEntity, Long?) -> Unit,
-    search: suspend (String, Long?) -> List<BookTextMatch>, onAi: () -> Unit
+    search: suspend (String, Long?) -> List<BookTextMatch>, onAi: () -> Unit, onGradeForecast: (() -> Unit)? = null
 ) {
     val w = LocalWords.current
     val exportPdf = rememberNotePdfExport()
@@ -142,6 +142,13 @@ import java.io.File
                 supportingContent = { Text(hit.text, maxLines = 3) },
                 modifier = Modifier.graphiteScrollReveal().clickable(enabled = book != null) { book?.let { onOpen(it, hit.pageNumber - 1) } }
             )
+        }
+        if (onGradeForecast != null) item {
+            LessonOutlinedButton(onClick = onGradeForecast, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Calculate, null)
+                Spacer(Modifier.width(8.dp))
+                Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
+            }
         }
         item{SectionTitle(w.t("Study notes","Конспекты","Notițe de studiu"),w.add,onAdd)
             if(notes.isEmpty()&&query.isBlank())EmptyPanel(w.t("Keep a thought","Сохранить мысль","Păstrează o idee"),w.t("A formula, a question for tomorrow, or a whole lesson. Your notes work offline.","Формула, вопрос на завтра или целый урок. Конспекты доступны без интернета.","O formulă, o întrebare sau o lecție întreagă. Notițele sunt disponibile offline."),w.t("Write a note","Написать конспект","Scrie o notiță"),onAdd)

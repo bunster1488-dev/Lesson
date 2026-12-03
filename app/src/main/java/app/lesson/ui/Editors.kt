@@ -38,7 +38,7 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.io.File
 
-data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null) : java.io.Serializable
+data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null,val initialSubjectId:Long?=null,val initialDueDay:Long?=null) : java.io.Serializable
 @Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList()) {
     val w=LocalWords.current;val entity=request.entity;val scope=rememberCoroutineScope()
     val context = LocalContext.current
@@ -78,8 +78,8 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             takeNotePhoto.launch(uri)
         }.onFailure { error = true }
     }
-    var subjectId by rememberSaveable {mutableLongStateOf(when(entity){is LessonEntity->entity.subjectId;is HomeworkEntity->entity.subjectId;is GradeEntity->entity.subjectId;else->subjects.firstOrNull()?.id?:0})}
-    LaunchedEffect(subjects){if(subjectId==0L)subjects.firstOrNull()?.let{subjectId=it.id}}
+    var subjectId by rememberSaveable {mutableLongStateOf(when(entity){is LessonEntity->entity.subjectId;is HomeworkEntity->entity.subjectId;is GradeEntity->entity.subjectId;else->request.initialSubjectId ?: subjects.firstOrNull()?.id ?: 0})}
+    LaunchedEffect(subjects){if(subjectId==0L && request.initialSubjectId == null)subjects.firstOrNull()?.let{subjectId=it.id}}
     var day by rememberSaveable{mutableIntStateOf((entity as? LessonEntity)?.dayOfWeek?:LocalDate.ofEpochDay(date).dayOfWeek.value)}
     var start by rememberSaveable{mutableStateOf((entity as? LessonEntity)?.let{time(it.startMinute)}?:"08:00")}
     var baseDuration by rememberSaveable { mutableIntStateOf((entity as? LessonEntity)?.durationMinutes ?: 45) }
@@ -90,7 +90,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     var recurrence by rememberSaveable {
         mutableStateOf((entity as? LessonEntity)?.recurrence ?: LessonRecurrence.WEEKLY)
     }
-    var due by rememberSaveable{mutableStateOf(LocalDate.ofEpochDay(when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->date}).toString())}
+    var due by rememberSaveable{mutableStateOf(LocalDate.ofEpochDay(when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->request.initialDueDay ?: date}).toString())}
     var homeworkKind by rememberSaveable { mutableStateOf((entity as? HomeworkEntity)?.kind ?: "HOMEWORK") }
     var importance by rememberSaveable { mutableIntStateOf((entity as? HomeworkEntity)?.importance ?: 1) }
     var value by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.value?.let{number(it)}?:"")}
@@ -128,7 +128,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     ExposedDropdownMenu(expanded,{expanded=false}) {subjects.forEach{s->DropdownMenuItem(text={Text(s.name)},onClick={subjectId=s.id;expanded=false;dirty=true})}}
                 }}
             }
-            if(request.type!="lesson")LessonTextField(name,{name=it;dirty=true;error=false},Modifier.fillMaxWidth(),label={Text(when(request.type){"subject"->w.t("Subject name","Название предмета","Numele disciplinei");"grade"->w.t("Assessment label (optional)","Название работы (необязательно)","Denumirea evaluării (opțional)");"homework"->w.t("What needs to be done?","Что нужно сделать?","Ce trebuie făcut?");else->w.t("Title","Заголовок","Titlu")})},singleLine=request.type!="homework",minLines=if(request.type=="homework")3 else 1)
+            if(request.type!="lesson")LessonTextField(name,{name=it;dirty=true;error=false},Modifier.fillMaxWidth(),label={Text(when(request.type){"subject"->w.t("Subject name","Название предмета","Numele disciplinei");"grade"->w.t("Assessment label (optional)","Название работы (необязательно)","Denumirea evaluării (opțional)");"homework"->if (homeworkKind == "EXAM") w.t("Topics covered on the test","Темы контрольной","Subiectele testului") else w.t("What needs to be done?","Что нужно сделать?","Ce trebuie făcut?");else->w.t("Title","Заголовок","Titlu")})},singleLine=request.type!="homework",minLines=if(request.type=="homework")3 else 1)
             when(request.type){
                 "homework"->{
                     Text(w.t("Assignment type", "Тип задания", "Tipul sarcinii"), color=MaterialTheme.colorScheme.onSurfaceVariant)

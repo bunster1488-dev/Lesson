@@ -55,6 +55,22 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
         }
     }
 
+    fun closeLessonRange(start: Long, end: Long) {
+        if (end < start || end - start > 365) return
+        viewModelScope.launch {
+            try {
+                database.withTransaction {
+                    for (day in start..end) dao.closeLessonDay(LessonDayClosureEntity(day))
+                }
+                LessonWidget.refresh(getApplication())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errors.emit(Unit)
+            }
+        }
+    }
+
     fun saveCalculation(entry: String) {
         viewModelScope.launch {
             try {

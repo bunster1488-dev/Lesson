@@ -23,7 +23,7 @@ import app.lesson.data.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-@Composable fun ProgressScreen(subjects:List<SubjectEntity>,grades:List<GradeEntity>,onAdd:(String)->Unit,onEdit:(EditRequest)->Unit,onDelete:(Any)->Unit) {
+@Composable fun ProgressScreen(subjects:List<SubjectEntity>,grades:List<GradeEntity>,onAdd:(String)->Unit,onEdit:(EditRequest)->Unit,onDelete:(Any)->Unit,onForecast:(Long)->Unit = {}) {
     val w = LocalWords.current
     var selected by rememberSaveable { mutableLongStateOf(0) }
     var startDate by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -70,6 +70,11 @@ import java.time.format.DateTimeFormatter
         }
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+        item {
+            LessonOutlinedButton(onClick = { onForecast(selected) }, modifier = Modifier.fillMaxWidth()) {
+                Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
+            }
+        }
         if (grades.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val first = startDate
