@@ -375,11 +375,23 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         includeVisualBookPages: Boolean = false,
         attachments: List<AiChatAttachment> = emptyList(),
         chatHistory: List<ChatTurn> = emptyList(),
+        chatRemoteProfile: String? = null,
+        requireRemote: Boolean = false,
         saveAnswer: (suspend (String) -> Unit)? = null,
     ) {
-        val remoteConfig = if (allowRemote && mutable.value.remoteEnabled) runCatching { RemoteAiConfigStore.load(app) }.getOrNull() else null
-        val useRemote = remoteConfig != null
         if (mutable.value.busy || prompt.isBlank()) return
+        val remoteConfig = if (allowRemote) runCatching {
+            when {
+                chatRemoteProfile != null -> RemoteAiConfigStore.loadNamed(app, chatRemoteProfile)
+                mutable.value.remoteEnabled -> RemoteAiConfigStore.load(app)
+                else -> null
+            }
+        }.getOrNull() else null
+        val useRemote = remoteConfig != null
+        if (requireRemote && !useRemote) {
+            mutable.update { it.copy(problem = if (allowRemote) AiProblem.REMOTE_CONFIG else AiProblem.REMOTE_CONSENT) }
+            return
+        }
         val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
         if (!useRemote && selectedAttachments.isEmpty() && chatHistory.isEmpty()) {
             LessonTutorFastAnswers.answer(prompt, lessonContext)?.let { answer ->

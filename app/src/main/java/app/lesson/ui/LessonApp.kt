@@ -345,6 +345,11 @@ import java.util.Locale
     var extraClassStart by rememberSaveable { mutableStateOf("16:00") }
     var extraClassEnd by rememberSaveable { mutableStateOf("17:00") }
     var extraClassLocation by rememberSaveable { mutableStateOf("") }
+    var extraClassEditId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var extraClassRepeat by rememberSaveable { mutableStateOf(ExtraClassRepeat.WEEKLY) }
+    var extraClassRepeatPicker by remember { mutableStateOf(false) }
+    var extraClassToDelete by remember { mutableStateOf<ExtraClassEntry?>(null) }
+    var extraClassDatePicker by remember { mutableStateOf(false) }
     var extraClassError by remember { mutableStateOf<String?>(null) }
     var pendingSubjectDelete by remember { mutableStateOf<SubjectEntity?>(null) }
     var busy by remember { mutableStateOf(false) }; var confirmRecovery by remember{mutableStateOf(false)}
@@ -352,16 +357,21 @@ import java.util.Locale
     fun requestDndAccess() {
         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
     }
+    fun openExtraClass(date: LocalDate, entry: ExtraClassEntry? = null) {
+        extraClassEditId = entry?.id
+        extraClassTitle = entry?.title.orEmpty()
+        extraClassDate = (entry?.let { LocalDate.ofEpochDay(it.dateEpochDay) } ?: date).toString()
+        extraClassStart = entry?.let { time(it.startMinute) } ?: "16:00"
+        extraClassEnd = entry?.let { time(it.endMinute) } ?: "17:00"
+        extraClassLocation = entry?.location.orEmpty()
+        extraClassRepeat = entry?.repeat ?: ExtraClassRepeat.WEEKLY
+        extraClassError = null
+        extraClassDialog = true
+    }
     fun add(type:String) {
         addMenu = false
         if (type == "extra_class") {
-            extraClassTitle = ""
-            extraClassDate = today.toString()
-            extraClassStart = "16:00"
-            extraClassEnd = "17:00"
-            extraClassLocation = ""
-            extraClassError = null
-            extraClassDialog = true
+            openExtraClass(if (tab == 1) LocalDate.ofEpochDay(plannerDate) else today)
             return
         }
         // A grade cannot be linked until at least one subject exists; route the first tap to setup.
@@ -739,17 +749,44 @@ $recognized"""
                 .fillMaxHeight()
         ) {
             if (!activeLessonFocus) {
-            Row(Modifier.fillMaxWidth().padding(start=24.dp,end=12.dp,top=8.dp,bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if(settings)"Lesson" else today.format(DateTimeFormatter.ofPattern("EEE, d MMM",w.locale)).replaceFirstChar{it.titlecase(w.locale)},fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
-                    Text(if(settings)w.settings else listOf(w.today,w.planner,w.progress,w.library)[tab],style = MaterialTheme.typography.headlineMedium, fontSize=30.sp,letterSpacing=(-1).sp)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val title = if (settings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
+                val heading: @Composable () -> Unit = {
+                    Column {
+                        Text(if (settings) "Lesson" else today.format(DateTimeFormatter.ofPattern("EEE, d MMM", w.locale))
+                            .replaceFirstChar { it.titlecase(w.locale) }, fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(title, style = MaterialTheme.typography.headlineMedium, fontSize = 30.sp,
+                            letterSpacing = (-1).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                if(!settings && tab==0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
-                    Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
+                val actions: @Composable () -> Unit = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!settings && tab == 0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
+                            Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
+                        }
+                        if (!settings) LessonIconButton(onClick = { diaryScanOpen = true }) {
+                            Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda"))
+                        }
+                        if (!settings && (subjects.isNotEmpty() || tab >= 2)) LessonIconButton(onClick = { addMenu = true }) {
+                            Icon(Icons.Outlined.Add, w.add)
+                        }
+                        LessonIconButton(onClick = { settings = !settings }) {
+                            Icon(if (settings) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune, if (settings) w.cancel else w.settings)
+                        }
+                    }
                 }
-                if(!settings) LessonIconButton(onClick = { diaryScanOpen = true }) { Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) }
-                if(!settings&&(subjects.isNotEmpty()||tab>=2))LessonIconButton(onClick={addMenu=true}){Icon(Icons.Outlined.Add,w.add)}
-                LessonIconButton(onClick={settings=!settings}) {Icon(if(settings)Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune,if(settings)w.cancel else w.settings)}
+                if (maxWidth >= 420.dp || settings) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { heading() }
+                        actions()
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        heading()
+                        Box(Modifier.align(Alignment.End)) { actions() }
+                    }
+                }
             }
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -841,16 +878,9 @@ $recognized"""
                         customHomeWidgetTitle = prefs.customHomeWidgetTitle,
                         customHomeWidgetBody = prefs.customHomeWidgetBody,
                         extraClasses = prefs.extraClasses,
-                        onAddExtraClass = {
-                            extraClassTitle = ""
-                            extraClassDate = today.toString()
-                            extraClassStart = "16:00"
-                            extraClassEnd = "17:00"
-                            extraClassLocation = ""
-                            extraClassError = null
-                            extraClassDialog = true
-                        },
-                        onDeleteExtraClass = { id -> vm.preferences(prefs.copy(extraClasses = prefs.extraClasses.filterNot { it.id == id })) },
+                        onAddExtraClass = { openExtraClass(LocalDate.ofEpochDay(displayedDay)) },
+                        onEditExtraClass = { openExtraClass(LocalDate.ofEpochDay(displayedDay), it) },
+                        onDeleteExtraClass = { id -> extraClassToDelete = prefs.extraClasses.firstOrNull { it.id == id } },
                         awayDays = prefs.awayDays,
                         onToggleAway = { epochDay ->
                             val updated = if (epochDay in prefs.awayDays) prefs.awayDays - epochDay else prefs.awayDays + epochDay
@@ -1087,17 +1117,32 @@ $recognized"""
     }
     if (extraClassDialog) AlertDialog(
         onDismissRequest = { extraClassDialog = false },
-        title = { Text(w.t("Add an extra class", "Добавить дополнительное занятие", "Adaugă o lecție suplimentară")) },
+        title = { Text(if (extraClassEditId != null) w.edit else w.t("Add an extra class", "Добавить дополнительное занятие", "Adaugă o lecție suplimentară")) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(w.t("A one-time class appears on that date in Planner and Today.", "Разовое занятие появится в выбранный день в Плане и на главной.", "Lecția unică apare în ziua aleasă, în Planificator și Acasă."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(extraClassTitle, { extraClassTitle = it; extraClassError = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Activity or subject", "Занятие или предмет", "Activitate sau disciplină")) })
-                OutlinedTextField(extraClassDate, { extraClassDate = it; extraClassError = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Date · YYYY-MM-DD") })
+                OutlinedTextField(extraClassTitle, { extraClassTitle = it.take(100); extraClassError = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Activity or subject", "Занятие или предмет", "Activitate sau disciplină")) })
+                LessonOutlinedButton(onClick = { extraClassDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(w.t("Starts", "Первое занятие", "Prima lecție") + " · " +
+                        LocalDate.parse(extraClassDate).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", w.locale)))
+                }
+                Box {
+                    LessonOutlinedButton(onClick = { extraClassRepeatPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(extraClassRepeat.label(w))
+                    }
+                    DropdownMenu(expanded = extraClassRepeatPicker, onDismissRequest = { extraClassRepeatPicker = false }) {
+                        ExtraClassRepeat.entries.forEach { repeat ->
+                            DropdownMenuItem(text = { Text(repeat.label(w)) }, onClick = {
+                                extraClassRepeat = repeat
+                                extraClassRepeatPicker = false
+                            })
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(extraClassStart, { extraClassStart = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("Start", "Начало", "Început")) })
                     OutlinedTextField(extraClassEnd, { extraClassEnd = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("End", "Конец", "Sfârșit")) })
                 }
-                OutlinedTextField(extraClassLocation, { extraClassLocation = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Place (optional)", "Место (необязательно)", "Loc (opțional)")) })
+                OutlinedTextField(extraClassLocation, { extraClassLocation = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Place (optional)", "Место (необязательно)", "Loc (opțional)")) })
                 extraClassError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -1106,23 +1151,47 @@ $recognized"""
                 runCatching {
                     val date = LocalDate.parse(extraClassDate.trim())
                     val start = LocalTime.parse(extraClassStart.trim())
-                    val end = LocalTime.parse(extraClassEnd.trim())
+                    val endMinute = if (extraClassEnd.trim() == "24:00") 1440 else LocalTime.parse(extraClassEnd.trim()).let { it.hour * 60 + it.minute }
                     ExtraClassEntry(
-                        id = System.currentTimeMillis().coerceAtLeast(1L),
+                        id = extraClassEditId ?: System.currentTimeMillis().coerceAtLeast(1L),
                         dateEpochDay = date.toEpochDay(),
                         title = extraClassTitle.trim(),
                         startMinute = start.hour * 60 + start.minute,
-                        endMinute = end.hour * 60 + end.minute,
-                        location = extraClassLocation.trim()
+                        endMinute = endMinute,
+                        location = extraClassLocation.trim(),
+                        repeat = extraClassRepeat
                     )
                 }.onSuccess { item ->
-                    vm.preferences(prefs.copy(extraClasses = (prefs.extraClasses + item).takeLast(50)))
+                    vm.preferences(prefs.copy(extraClasses = (prefs.extraClasses.filterNot { it.id == item.id } + item).takeLast(50)))
                     extraClassDialog = false
                 }.onFailure { extraClassError = w.t("Enter a valid date and a time range where the end is later than the start.", "Введите правильную дату и время; конец должен быть позже начала.", "Introdu o dată și un interval valide; sfârșitul trebuie să fie după început.") }
-            }) { Text(w.t("Add class", "Добавить занятие", "Adaugă lecția")) }
+            }) { Text(w.save) }
         },
         dismissButton = { LessonTextButton(onClick = { extraClassDialog = false }) { Text(w.cancel) } }
     )
+    if (extraClassDatePicker) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(extraClassDate).toEpochDay() * 86_400_000L)
+        DatePickerDialog(
+            onDismissRequest = { extraClassDatePicker = false },
+            confirmButton = { LessonTextButton(onClick = {
+                picker.selectedDateMillis?.let { extraClassDate = LocalDate.ofEpochDay(Math.floorDiv(it, 86_400_000L)).toString() }
+                extraClassDatePicker = false
+            }) { Text(w.save) } },
+            dismissButton = { LessonTextButton(onClick = { extraClassDatePicker = false }) { Text(w.cancel) } },
+        ) { DatePicker(picker) }
+    }
+    extraClassToDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { extraClassToDelete = null },
+            title = { Text(if (entry.repeat == ExtraClassRepeat.ONCE) w.delete else w.t("Delete the series?", "Удалить все повторы?", "Ștergi seria?")) },
+            text = { Text(entry.title) },
+            confirmButton = { LessonTextButton(onClick = {
+                vm.preferences(prefs.copy(extraClasses = prefs.extraClasses.filterNot { it.id == entry.id }))
+                extraClassToDelete = null
+            }) { Text(w.delete) } },
+            dismissButton = { LessonTextButton(onClick = { extraClassToDelete = null }) { Text(w.cancel) } },
+        )
+    }
     if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={LessonTextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
     pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={LessonTextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={LessonTextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
     if (exportPasswordDialog || encryptedImport != null) {

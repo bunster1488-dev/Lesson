@@ -127,7 +127,7 @@ half4 main(float2 pos) {
     if (maskOutput > 0.5 && filtered.a > 0.001) {
         // The filtered scene replaces the original within the feather mask.
         // Restore coverage lost while sampling the edges of the render layer.
-        half tint = half(strength * edgeAmount * (0.14 + 0.64 * nearEdge));
+        half tint = half(strength * edgeAmount * (0.105 + 0.47 * nearEdge));
         half3 frosted = mix(filtered.rgb / filtered.a, graphite.rgb, tint);
         return half4(frosted, 1.0);
     }

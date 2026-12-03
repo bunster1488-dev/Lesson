@@ -109,6 +109,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     customHomeWidgetBody: String = "",
     extraClasses: List<ExtraClassEntry> = emptyList(),
     onAddExtraClass: () -> Unit = {},
+    onEditExtraClass: (ExtraClassEntry) -> Unit = {},
     onDeleteExtraClass: (Long) -> Unit = {},
     awayDays: Set<Long> = emptySet(),
     onToggleAway: (Long) -> Unit = {},
@@ -242,6 +243,34 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 Text(w.t("Show all ${assignmentRows.size} tasks", "Показать все задания · ${assignmentRows.size}", "Arată toate cele ${assignmentRows.size} teme"))
             }
         }
+        }
+    }
+    val extraClassContent: LazyListScope.() -> Unit = {
+        if (!todayMode || extraClasses.any { it.occursOn(epochDay) }) item(key = "extra-classes-title") {
+            SectionTitle(w.t("Extra classes", "Дополнительные занятия", "Lecții suplimentare"), w.add, onAddExtraClass)
+        }
+        items(extraClasses.filter { it.occursOn(epochDay) }.sortedBy { it.startMinute }, key = { "extra-class-${it.id}" }) { extra ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .lessonTopRim(MaterialTheme.colorScheme.onSurface, 18f)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.width(timeWidth)) {
+                        Text(time(extra.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                        Text(time(extra.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(extra.title, style = MaterialTheme.typography.titleSmall)
+                        val details = listOfNotNull(extra.location.takeIf { it.isNotBlank() },
+                            extra.repeat.label(w).takeIf { extra.repeat != ExtraClassRepeat.ONCE })
+                        if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ItemMenu({ onEditExtraClass(extra) }, { onDeleteExtraClass(extra.id) })
+                }
+            }
         }
     }
     val scheduleContent: LazyListScope.() -> Unit = {
@@ -460,35 +489,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     }
                 }
             }
+            extraClassContent()
         } else {
             scheduleContent()
+            extraClassContent()
             assignmentContent()
-        }
-        if (!todayMode || extraClasses.any { it.dateEpochDay == epochDay }) item(key = "extra-classes-title") {
-            SectionTitle(w.t("Extra classes", "Дополнительные занятия", "Lecții suplimentare"), w.add, onAddExtraClass)
-        }
-        items(extraClasses.filter { it.dateEpochDay == epochDay }, key = { "extra-class-${it.id}" }) { extra ->
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    .lessonTopRim(MaterialTheme.colorScheme.onSurface, 18f)
-            ) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(timeWidth)) {
-                        Text(time(extra.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                        Text(time(extra.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(extra.title, style = MaterialTheme.typography.titleSmall)
-                        if (extra.location.isNotBlank()) Text(extra.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { onDeleteExtraClass(extra.id) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = w.t("Remove extra class", "Удалить дополнительное занятие", "Elimină lecția suplimentară"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
         }
         if(!todayMode && subjects.isNotEmpty())item {
             SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})

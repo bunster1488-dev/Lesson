@@ -28,9 +28,36 @@ object HomeWidgetSize {
     fun sanitize(value: Int): Int = value.coerceIn(COMPACT, EXPANDED)
 }
 
-data class ExtraClassEntry(val id: Long, val dateEpochDay: Long, val title: String, val startMinute: Int, val endMinute: Int, val location: String = "") {
-    init { require(id > 0 && dateEpochDay in -719162L..2932896L && title.isNotBlank() && title.length <= 100 && startMinute in 0..1439 && endMinute in 1..1440 && endMinute > startMinute && location.length <= 100) }
+enum class ExtraClassRepeat(val intervalDays: Int) {
+    ONCE(0), WEEKLY(7), FORTNIGHTLY(14),
 }
+
+data class ExtraClassEntry(
+    val id: Long,
+    val dateEpochDay: Long,
+    val title: String,
+    val startMinute: Int,
+    val endMinute: Int,
+    val location: String = "",
+    val repeat: ExtraClassRepeat = ExtraClassRepeat.ONCE,
+) {
+    init {
+        require(id > 0 && dateEpochDay in -719162L..2932896L && title.isNotBlank() && title.length <= 100 &&
+            startMinute in 0..1439 && endMinute in 1..1440 && endMinute > startMinute && location.length <= 100)
+    }
+
+    fun occursOn(day: Long): Boolean {
+        val elapsed = day - dateEpochDay
+        return elapsed == 0L || (elapsed > 0 && repeat.intervalDays > 0 && elapsed % repeat.intervalDays == 0L)
+    }
+}
+
+internal fun ExtraClassRepeat.label(w: Words): String = when (this) {
+    ExtraClassRepeat.ONCE -> w.t("Once", "Один раз", "O singură dată")
+    ExtraClassRepeat.WEEKLY -> w.t("Every week", "Каждую неделю", "Săptămânal")
+    ExtraClassRepeat.FORTNIGHTLY -> w.t("Every two weeks", "Раз в две недели", "La două săptămâni")
+}
+
 data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="",val homeWidgetSizes:Map<String,Int> = emptyMap(),val awayDays:Set<Long> = emptySet(),val studentName:String="",val profileSetupComplete:Boolean=false,val customAccentColor:Int?=null,val customHomeWidgetTitle:String="",val customHomeWidgetBody:String="",val extraClasses:List<ExtraClassEntry> = emptyList())
 class PreferencesStore(context:Context) {
     private val store = context.applicationContext.lessonPreferences
@@ -115,7 +142,7 @@ class PreferencesStore(context:Context) {
         }
     }
 
-    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;p.customAccentColor?.let { color -> it[customAccentColor]=color } ?: it.remove(customAccentColor);it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30);it[awayDaysKey]=JSONArray(p.awayDays.sorted()).toString();it[studentNameKey]=p.studentName.trim().take(60);it[profileSetupCompleteKey]=p.profileSetupComplete;it[customHomeWidgetTitleKey]=p.customHomeWidgetTitle.trim().take(80);it[customHomeWidgetBodyKey]=p.customHomeWidgetBody.trim().take(500);it[extraClassesKey]=JSONArray().apply { p.extraClasses.take(50).forEach { e -> put(org.json.JSONObject().put("id",e.id).put("date",e.dateEpochDay).put("title",e.title.take(100)).put("start",e.startMinute).put("end",e.endMinute).put("location",e.location.take(100))) } }.toString() } }
+    suspend fun save(p:Preferences) { store.edit { it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;p.customAccentColor?.let { color -> it[customAccentColor]=color } ?: it.remove(customAccentColor);it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30);it[awayDaysKey]=JSONArray(p.awayDays.sorted()).toString();it[studentNameKey]=p.studentName.trim().take(60);it[profileSetupCompleteKey]=p.profileSetupComplete;it[customHomeWidgetTitleKey]=p.customHomeWidgetTitle.trim().take(80);it[customHomeWidgetBodyKey]=p.customHomeWidgetBody.trim().take(500);it[extraClassesKey]=JSONArray().apply { p.extraClasses.take(50).forEach { e -> put(org.json.JSONObject().put("id",e.id).put("date",e.dateEpochDay).put("title",e.title.take(100)).put("start",e.startMinute).put("end",e.endMinute).put("location",e.location.take(100)).put("repeat",e.repeat.name)) } }.toString() } }
 
     private fun decodeAwayDays(raw: String?): Set<Long> = runCatching {
         val json = JSONArray(raw ?: "[]")
@@ -124,7 +151,7 @@ class PreferencesStore(context:Context) {
 
     private fun decodeExtraClasses(raw: String?): List<ExtraClassEntry> = runCatching {
         val json = JSONArray(raw ?: "[]")
-        List(minOf(json.length(), 50)) { i -> json.getJSONObject(i).let { ExtraClassEntry(it.getLong("id"), it.getLong("date"), it.getString("title"), it.getInt("start"), it.getInt("end"), it.optString("location")) } }
+        List(minOf(json.length(), 50)) { i -> json.getJSONObject(i).let { ExtraClassEntry(it.getLong("id"), it.getLong("date"), it.getString("title"), it.getInt("start"), it.getInt("end"), it.optString("location"), ExtraClassRepeat.entries.firstOrNull { repeat -> repeat.name == it.optString("repeat") } ?: ExtraClassRepeat.ONCE) } }
             .sortedWith(compareBy<ExtraClassEntry> { it.dateEpochDay }.thenBy { it.startMinute })
     }.getOrDefault(emptyList())
 

@@ -3,6 +3,10 @@ package app.lesson.ai
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,6 +27,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+private data class ChatModelChoice(val id: String, val label: String, val remote: Boolean, val profile: String? = null)
+
 @Composable
 internal fun LessonChatScreen(onManageProvider: () -> Unit) {
     val context = LocalContext.current
@@ -36,7 +42,16 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
     var activeTurn by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var storageError by remember { mutableStateOf(false) }
-    var remoteConsent by remember { mutableStateOf(false) }
+    var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
+    var modelMenuOpen by remember { mutableStateOf(false) }
+    val defaultRemote = remember(context) { RemoteAiConfigStore.loadPublic(context) }
+    val named = remember(context) { RemoteAiConfigStore.namedProviders(context) }
+    val choices = buildList {
+        if (model.modelName.isNotBlank()) add(ChatModelChoice("local", model.modelName, false))
+        if (model.remoteEnabled && defaultRemote != null) add(ChatModelChoice("cloud", defaultRemote.model, true))
+        named.forEach { profile -> add(ChatModelChoice("named:${profile.name}", "${profile.name} · ${profile.model}", true, profile.name)) }
+    }
+    val choice = choices.firstOrNull { it.id == selectedModel } ?: choices.firstOrNull()
 
     LaunchedEffect(Unit) { vm.refreshChatProvider() }
     BackHandler(enabled = selected != null) { selected = null }
@@ -74,8 +89,9 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
     val turns = chats.firstOrNull { it.id == chatId }?.turns.orEmpty()
     var draft by rememberSaveable(chatId) { mutableStateOf("") }
     val list = rememberLazyListState()
-    val allowRemote = model.remoteConfigured && model.remoteEnabled && remoteConsent
-    val canSend = (model.modelName.isNotBlank() || allowRemote) && !model.busy && !saving
+    var remoteConsent by remember(chatId, choice?.id) { mutableStateOf(false) }
+    val allowRemote = choice?.remote == true && remoteConsent
+    val canSend = choice != null && (!choice.remote || allowRemote) && !model.busy && !saving
     val currentTurn = activeTurn
     val isCurrentChatBusy = model.busy && turns.any { it.id == currentTurn }
     fun send(turn: ChatTurn, isNew: Boolean) {
@@ -90,7 +106,10 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
                     draft = ""
                 }
                 activeTurn = turn.id
-                vm.generate(turn.question, gpu = false, allowRemote = allowRemote, chatHistory = history) { answer ->
+                vm.generate(
+                    turn.question, gpu = false, allowRemote = allowRemote, chatHistory = history,
+                    chatRemoteProfile = choice?.profile, requireRemote = choice?.remote == true,
+                ) { answer ->
                     store.answer(chatId, turn.id, answer)
                 }
             } catch (error: Exception) {
@@ -111,23 +130,23 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
             LessonTextButton(onClick = { selected = null }) { Text(w.t("All chats", "Все чаты", "Toate chat-urile")) }
             LessonTextButton(onClick = onManageProvider) { Text(w.t("AI settings", "Настройки ИИ", "Setări AI")) }
         }
-        if (model.remoteConfigured && model.remoteEnabled) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = remoteConsent, onCheckedChange = { remoteConsent = it }, enabled = !model.busy)
-                Text(w.t("Send messages and recent history to my provider", "Отправлять сообщения и недавнюю историю моему провайдеру", "Trimite mesajele și istoricul recent furnizorului meu"),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        if (model.modelName.isBlank() && !allowRemote) {
-            Text(w.t("Choose a local model or allow your cloud provider.", "Выбери локальную модель или разреши отправку облачному провайдеру.", "Alege un model local sau permite furnizorul cloud."),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         LazyColumn(
             state = list,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (turns.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null,
+                            modifier = Modifier.padding(16.dp).size(26.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(w.t("Start with a question", "Начни с вопроса", "Începe cu o întrebare"),
+                        style = MaterialTheme.typography.titleMedium)
+                }
+            }
             items(turns, key = { it.id }) { turn ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
@@ -156,8 +175,13 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
             Text(w.t("Couldn't save or get a reply. Retry the message.", "Не удалось сохранить или получить ответ. Повтори запрос.", "Nu s-a putut salva sau primi răspunsul. Încearcă din nou."),
                 color = MaterialTheme.colorScheme.error)
         }
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+        Column(Modifier.padding(10.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -171,6 +195,36 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
             } else LessonButton(enabled = canSend && draft.isNotBlank(), onClick = {
                 send(ChatTurn(UUID.randomUUID().toString(), draft.trim()), isNew = true)
             }) { Text(w.t("Send", "Отправить", "Trimite")) }
+        }
+        Box {
+            LessonTextButton(enabled = !model.busy, onClick = {
+                if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true
+            }) {
+                Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
+                modifier = Modifier.widthIn(max = 320.dp)) {
+                choices.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        onClick = { selectedModel = option.id; modelMenuOpen = false },
+                    )
+                }
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
+                    onClick = { modelMenuOpen = false; onManageProvider() })
+            }
+        }
+        if (choice?.remote == true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = remoteConsent, onCheckedChange = { remoteConsent = it }, enabled = !model.busy)
+                Text(w.t("Send messages and recent history to this provider", "Отправлять сообщения и недавнюю историю этому провайдеру",
+                    "Trimite mesajele și istoricul recent acestui furnizor"), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        }
         }
     }
 }
