@@ -6,4 +6,6 @@
   <string name="lesson_widget_sample_next">Next: Biology</string>
   <string name="lesson_widget_sample_end">Until the end</string>
   <string name="lesson_widget_sample_room">Room 204</string>
+    <string name="lesson_widget_sample_count">3/7 · Lessons left: 4</string>
+    <string name="lesson_widget_custom">Lesson · custom timetable</string>
 </resources>

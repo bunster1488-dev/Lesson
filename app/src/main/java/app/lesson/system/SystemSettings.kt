@@ -98,6 +98,9 @@ import app.lesson.ui.SectionTitle
         LessonOutlinedButton(onClick = { pinWidget(LessonTimerWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
             Text(w.t("Add lesson timer to home screen", "Добавить таймер урока на главный экран", "Adaugă cronometrul lecției pe ecranul principal"))
         }
+        LessonOutlinedButton(onClick = { pinWidget(LessonCustomWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
+            Text(w.t("Add custom widget", "Добавить настраиваемый виджет", "Adaugă un widget personalizat"))
+        }
         Text(
             when (widgetAddState) {
                 1 -> w.t("Confirm the add request in your launcher. The widget updates at lesson changes and shows the live countdown.", "Подтвердите добавление в лаунчере. Виджет показывает расписание и обновляется при смене урока.", "Confirmă adăugarea în lansator. Widgetul afișează orarul și se actualizează la schimbarea lecției.")

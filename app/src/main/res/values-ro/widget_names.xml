@@ -6,4 +6,6 @@
   <string name="lesson_widget_sample_next">Urmează: Biologie</string>
   <string name="lesson_widget_sample_end">Până la final</string>
   <string name="lesson_widget_sample_room">Sala 204</string>
+    <string name="lesson_widget_sample_count">3/7 · Lecții rămase: 4</string>
+    <string name="lesson_widget_custom">Lesson · orar personalizat</string>
 </resources>

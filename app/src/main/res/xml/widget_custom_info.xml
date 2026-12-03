@@ -1,0 +1,9 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="app.lesson.system.LauncherWidgetSettingsActivity"
+    android:minWidth="224dp" android:minHeight="155dp"
+    android:minResizeWidth="192dp" android:minResizeHeight="155dp"
+    android:targetCellWidth="4" android:targetCellHeight="3"
+    android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000"
+    android:widgetFeatures="reconfigurable"
+    android:initialLayout="@layout/widget_lesson" android:previewLayout="@layout/widget_lesson_preview"
+    android:widgetCategory="home_screen"/>

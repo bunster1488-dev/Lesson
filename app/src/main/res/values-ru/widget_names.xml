@@ -6,4 +6,6 @@
   <string name="lesson_widget_sample_next">Дальше: Биология</string>
   <string name="lesson_widget_sample_end">До конца урока</string>
   <string name="lesson_widget_sample_room">Кабинет 204</string>
+    <string name="lesson_widget_sample_count">3/7 · Осталось уроков: 4</string>
+    <string name="lesson_widget_custom">Lesson · своё расписание</string>
 </resources>
