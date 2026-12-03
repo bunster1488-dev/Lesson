@@ -21,13 +21,13 @@ internal class ProgressiveDrawerBlur(
         setFloatUniform("texSize", width, height)
         setFloatUniform("axis", 1f, 0f)
         setFloatUniform("maskOutput", 1f)
-        setColorUniform("graphite", android.graphics.Color.rgb(34, 36, 41))
+        setColorUniform("graphite", android.graphics.Color.rgb(40, 42, 47))
     }
     private val vertical = RuntimeShader(ProgressiveDrawerShader).apply {
         setFloatUniform("texSize", width, height)
         setFloatUniform("axis", 0f, 1f)
         setFloatUniform("maskOutput", 0f)
-        setColorUniform("graphite", android.graphics.Color.rgb(34, 36, 41))
+        setColorUniform("graphite", android.graphics.Color.rgb(40, 42, 47))
     }
 
     fun effect(covered: Float, shift: Float, featherWidth: Float, strength: Float): RenderEffect {
@@ -127,7 +127,7 @@ half4 main(float2 pos) {
     if (maskOutput > 0.5 && filtered.a > 0.001) {
         // The filtered scene replaces the original within the feather mask.
         // Restore coverage lost while sampling the edges of the render layer.
-        half tint = half(strength * edgeAmount * (0.07 + 0.32 * nearEdge));
+        half tint = half(strength * edgeAmount * (0.14 + 0.64 * nearEdge));
         half3 frosted = mix(filtered.rgb / filtered.a, graphite.rgb, tint);
         return half4(frosted, 1.0);
     }
