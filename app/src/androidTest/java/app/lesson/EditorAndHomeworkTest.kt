@@ -664,6 +664,39 @@ class EditorAndHomeworkTest {
         }
     }
 
+    @Test fun checkingTheLastHomeworkTodayShowsTheCelebration() {
+        val subject = SubjectEntity(1, "Mathematics")
+        val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 17, 30))
+        runBlocking {
+            db.dao().upsertSubject(subject)
+            db.dao().upsertHomework(HomeworkEntity(1, 1, "Read chapter one", date))
+            db.dao().upsertHomework(HomeworkEntity(2, 1, "Solve the equation", date))
+            db.dao().upsertHomework(HomeworkEntity(3, 1, "Read tomorrow", date + 1))
+        }
+        compose.setContent {
+            val tasks by db.dao().observeHomework().collectAsState(initial = emptyList())
+            val scope = rememberCoroutineScope()
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences()) {
+                    PlannerScreen(listOf(subject), emptyList(), tasks, date, {}, false,
+                        {}, {}, {}, { task -> scope.launch { db.dao().setHomeworkCompleted(task.id, !task.completed) } },
+                        clock = clock)
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Read chapter one").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Assignment done").fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText("All done for today!").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Solve the equation").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("All done for today!").fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText("All done for today!").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Read tomorrow").assertExists()
+    }
+
     @Test fun completedAssignmentsRemainAccessibleThroughDoneFilter() {
         val subject = SubjectEntity(1, "Matematică")
         runBlocking {

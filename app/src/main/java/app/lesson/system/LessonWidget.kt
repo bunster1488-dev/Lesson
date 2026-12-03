@@ -176,37 +176,9 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
                 countdown(views, "$countdownTitle · %s")
                 val control = if (style == null) LessonWidget.refreshIntent(applicationContext) else {
                     views.setImageViewResource(R.id.widget_refresh, R.drawable.ic_widget_settings)
-                    val ink = Color.parseColor(style.accent.color)
-                    views.setTextColor(R.id.widget_header, ink)
-                    for (field in listOf(R.id.widget_details, R.id.widget_time, R.id.widget_count, R.id.widget_next)) {
-                        views.setViewVisibility(field, View.GONE)
-                    }
-                    views.setViewVisibility(R.id.widget_custom_blocks, View.VISIBLE)
-                    views.removeAllViews(R.id.widget_custom_blocks)
-                    for (block in style.order.filter(style::includes)) {
-                        val child = if (block == LauncherWidgetBlock.TIMER) {
-                            if (endMinute == null) continue
-                            RemoteViews(applicationContext.packageName, R.layout.widget_timer_block).apply {
-                                setTextColor(R.id.widget_time, ink)
-                                setTextViewTextSize(R.id.widget_time, android.util.TypedValue.COMPLEX_UNIT_SP, if (style.largeText) 17f else 14f)
-                                countdown(this, "$countdownTitle · %s")
-                            }
-                        } else {
-                            val text = when (block) {
-                                LauncherWidgetBlock.DETAILS -> details
-                                LauncherWidgetBlock.COUNT -> counters
-                                LauncherWidgetBlock.UPCOMING -> upcomingLabel(style.subjectLimit)
-                                LauncherWidgetBlock.TIMER -> ""
-                            }
-                            if (text.isEmpty()) continue
-                            val layout = if (compact) R.layout.widget_text_block_compact else R.layout.widget_text_block
-                            RemoteViews(applicationContext.packageName, layout).apply {
-                                setTextViewText(R.id.widget_block_text, text)
-                                setTextColor(R.id.widget_block_text, ink)
-                                setTextViewTextSize(R.id.widget_block_text, android.util.TypedValue.COMPLEX_UNIT_SP, if (style.largeText) 15f else 12f)
-                            }
-                        }
-                        views.addView(R.id.widget_custom_blocks, child)
+                    views.renderLauncherBlocks(applicationContext, style, compact, details, counters,
+                        upcomingLabel(style.subjectLimit), endMinute != null) { child ->
+                        countdown(child, "$countdownTitle · %s")
                     }
                     PendingIntent.getActivity(applicationContext, id,
                         Intent(applicationContext, LauncherWidgetSettingsActivity::class.java)
@@ -238,6 +210,51 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             Result.success()
         } catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
         catch(_:Exception){if(runAttemptCount<3)Result.retry() else Result.failure()}
+    }
+}
+
+internal fun RemoteViews.renderLauncherBlocks(
+    context: Context,
+    style: LauncherWidgetStyle,
+    compact: Boolean,
+    details: String,
+    counters: String,
+    upcoming: String,
+    hasCountdown: Boolean,
+    countdown: (RemoteViews) -> Unit,
+) {
+    val ink = Color.parseColor(style.accent.color)
+    val unit = android.util.TypedValue.COMPLEX_UNIT_SP
+    setTextColor(R.id.widget_header, ink)
+    for (field in listOf(R.id.widget_details, R.id.widget_time, R.id.widget_count, R.id.widget_next)) {
+        setViewVisibility(field, View.GONE)
+    }
+    setViewVisibility(R.id.widget_custom_blocks, View.VISIBLE)
+    removeAllViews(R.id.widget_custom_blocks)
+    for (block in style.order.filter(style::includes)) {
+        val child = if (block == LauncherWidgetBlock.TIMER) {
+            if (!hasCountdown) continue
+            RemoteViews(context.packageName, R.layout.widget_timer_block).apply {
+                setTextColor(R.id.widget_time, ink)
+                setTextViewTextSize(R.id.widget_time, unit, if (style.largeText) 17f else 14f)
+                countdown(this)
+            }
+        } else {
+            val text = when (block) {
+                LauncherWidgetBlock.DETAILS -> details
+                LauncherWidgetBlock.COUNT -> counters
+                LauncherWidgetBlock.UPCOMING -> upcoming
+                LauncherWidgetBlock.TIMER -> ""
+            }
+            if (text.isEmpty()) continue
+            val layout = if (compact) R.layout.widget_text_block_compact else R.layout.widget_text_block
+            RemoteViews(context.packageName, layout).apply {
+                setTextViewText(R.id.widget_block_text, text)
+                setTextColor(R.id.widget_block_text, ink)
+                setTextViewTextSize(R.id.widget_block_text, unit, if (style.largeText) 15f else 12f)
+            }
+        }
+        addView(R.id.widget_custom_blocks, child)
     }
 }
 
