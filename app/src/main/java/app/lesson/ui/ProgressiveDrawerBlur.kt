@@ -76,7 +76,10 @@ half4 main(float2 pos) {
     // Move and narrow the feather while retaining a constant blur under the drawer.
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
     float outerRadius = mix(radii.y, radii.x, strength);
-    float radius = mix(outerRadius, radii.x, inner) * strength * (1.0 - smoothstep(0.0, 1.0, exposed));
+    float visibleTail = max(1.0, texSize.x - geometry.x);
+    float outerSoftening = 1.0 - 0.15 * smoothstep(0.0, visibleTail, distance);
+    float radius = mix(outerRadius, radii.x, inner) * strength *
+        (1.0 - smoothstep(0.0, 1.0, exposed)) * outerSoftening;
     // Keep the sharp copy hidden until the continuous blur has already softened.
     float opacityFade = 1.0 - smoothstep(0.80, 1.0, exposed);
     half opacity = half(mix(1.0, opacityFade, maskOutput));
