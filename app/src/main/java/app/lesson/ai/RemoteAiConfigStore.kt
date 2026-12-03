@@ -8,9 +8,12 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class RemoteAiConfig(val endpoint: String, val model: String, val apiKey: String)
 data class RemoteAiPublicConfig(val endpoint: String, val model: String)
+data class RemoteAiNamedProvider(val name: String, val endpoint: String, val model: String)
 
 /** BYOK settings. The API secret is encrypted with a non-exportable Android Keystore key. */
 object RemoteAiConfigStore {
@@ -39,14 +42,50 @@ object RemoteAiConfigStore {
 
     fun save(context: Context, endpointInput: String, modelInput: String, apiKeyInput: String, diary: Boolean = false) {
         val (endpoint, model, key) = validate(endpointInput, modelInput, apiKeyInput)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.iv + cipher.doFinal(key.toByteArray(Charsets.UTF_8))
         check(preferences(context, diary).edit()
             .putString("endpoint", endpoint)
             .putString("model", model)
-            .putString("secret", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString("secret", encrypt(key))
             .commit()) { "Не удалось сохранить настройки API." }
+    }
+
+    /** Named profiles keep secrets encrypted and are shared by chat, diary OCR and other AI tools. */
+    fun namedProviders(context: Context): List<RemoteAiNamedProvider> = runCatching {
+        val json = JSONArray(preferences(context).getString("named-providers", "[]"))
+        List(json.length()) { json.getJSONObject(it) }
+            .map { RemoteAiNamedProvider(it.getString("name"), it.getString("endpoint"), it.getString("model")) }
+            .sortedBy { it.name.lowercase() }
+    }.getOrDefault(emptyList())
+
+    fun saveNamed(context: Context, nameInput: String, endpoint: String, model: String, apiKey: String) {
+        val name = nameInput.trim().take(40)
+        require(name.isNotBlank()) { "Укажите название провайдера." }
+        val config = validate(endpoint, model, apiKey)
+        val entries = JSONArray(preferences(context).getString("named-providers", "[]"))
+        val next = JSONArray()
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            if (!entry.optString("name").equals(name, ignoreCase = true)) next.put(entry)
+        }
+        next.put(JSONObject().put("name", name).put("endpoint", config.endpoint).put("model", config.model).put("secret", encrypt(config.apiKey)))
+        check(preferences(context).edit().putString("named-providers", next.toString()).commit()) { "Не удалось сохранить провайдера." }
+    }
+
+    fun loadNamed(context: Context, name: String): RemoteAiConfig? = runCatching {
+        val entries = JSONArray(preferences(context).getString("named-providers", "[]"))
+        (0 until entries.length()).asSequence().map { entries.getJSONObject(it) }
+            .firstOrNull { it.optString("name").equals(name, ignoreCase = true) }
+            ?.let { RemoteAiConfig(it.getString("endpoint"), it.getString("model"), decrypt(it.getString("secret"))) }
+    }.getOrNull()
+
+    fun deleteNamed(context: Context, name: String) {
+        val entries = JSONArray(preferences(context).getString("named-providers", "[]"))
+        val next = JSONArray()
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            if (!entry.optString("name").equals(name, ignoreCase = true)) next.put(entry)
+        }
+        preferences(context).edit().putString("named-providers", next.toString()).apply()
     }
 
     internal fun validate(endpointInput: String, modelInput: String, apiKeyInput: String): RemoteAiConfig {
@@ -83,6 +122,12 @@ object RemoteAiConfigStore {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, data.copyOfRange(0, 12)))
         return cipher.doFinal(data.copyOfRange(12, data.size)).toString(Charsets.UTF_8)
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
     }
 
     private fun secretKey(): SecretKey {

@@ -26,6 +26,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lesson.ai.AiViewModel
+import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -33,9 +37,20 @@ fun HomeWidgetsScreen(
     value: List<String>,
     onChange: (List<String>) -> Unit,
     sizes: Map<String, Int> = emptyMap(),
-    onSizeChange: (String, Int) -> Unit = { _, _ -> }
+    onSizeChange: (String, Int) -> Unit = { _, _ -> },
+    customTitle: String = "",
+    customBody: String = "",
+    onCustomWidgetSave: (String, String) -> Unit = { _, _ -> },
+    onOpenAiSettings: () -> Unit = {}
 ) {
     val w = LocalWords.current
+    val aiVm: AiViewModel = viewModel()
+    val aiState by aiVm.state.collectAsStateWithLifecycle()
+    var widgetPrompt by rememberSaveable { mutableStateOf("") }
+    var allowRemoteWidgetGeneration by rememberSaveable { mutableStateOf(false) }
+    var createWidgetExpanded by rememberSaveable { mutableStateOf(false) }
+    var waitingForWidget by remember { mutableStateOf(false) }
+    var widgetGenerationMessage by remember { mutableStateOf<String?>(null) }
     val labels = mapOf(
         "clock" to w.t("Current time", "Текущее время", "Ora curentă"),
         "lesson" to w.t("Next lesson", "Следующий урок", "Următoarea lecție"),
@@ -46,7 +61,8 @@ fun HomeWidgetsScreen(
         "substitutions" to w.t("Substitutions", "Замены уроков", "Înlocuiri"),
         "quick_ai" to w.t("AI study helper", "Учебный AI-помощник", "Asistent AI"),
         "lesscards" to "LessCards",
-        "notes" to w.t("Notes and textbooks", "Заметки и учебники", "Note și manuale")
+        "notes" to w.t("Notes and textbooks", "Заметки и учебники", "Note și manuale"),
+        "ai_custom" to w.t("AI-created widget", "Виджет от AI", "Widget creat cu AI")
     )
     var order by remember(value) { mutableStateOf(HomeWidgetIds.sanitize(value)) }
     val currentOrder by rememberUpdatedState(order)
@@ -55,6 +71,22 @@ fun HomeWidgetsScreen(
     var showControls by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
+    LaunchedEffect(waitingForWidget, aiState.busy, aiState.answer) {
+        if (waitingForWidget && !aiState.busy) {
+            val generated = runCatching { JSONObject(aiState.answer).let { it.optString("title").trim() to it.optString("body").trim() } }.getOrNull()
+            if (generated != null && generated.first.isNotBlank() && generated.second.isNotBlank()) {
+                onCustomWidgetSave(generated.first.take(80), generated.second.take(500))
+                val newOrder = (order + "ai_custom").distinct()
+                order = newOrder
+                onChange(newOrder)
+                createWidgetExpanded = false
+                widgetGenerationMessage = w.t("Widget added to Home.", "Виджет добавлен на главный экран.", "Widgetul a fost adăugat pe ecranul principal.")
+            } else {
+                widgetGenerationMessage = w.t("The model did not return a widget. Try a shorter request or check the AI settings.", "Модель не вернула виджет. Попробуй сократить запрос или проверить настройки AI.", "Modelul nu a creat widgetul. Încearcă o cerere mai scurtă sau verifică setările AI.")
+            }
+            waitingForWidget = false
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("home-widget-canvas"),
@@ -63,8 +95,8 @@ fun HomeWidgetsScreen(
     ) {
         item(key = "editor-header") {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(w.t("Arrange your Home screen", "Настрой главный экран", "Configurează ecranul principal"), style = MaterialTheme.typography.headlineSmall)
-                Text(w.t("This is your layout. Hold a widget to drag it; tap its size to switch between S, M and L.", "Это макет главной. Удерживай виджет и перетаскивай; нажми на размер, чтобы выбрать S, M или L.", "Acesta este aranjamentul tău. Ține un widget ca să-l muți; atinge mărimea pentru S, M sau L."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(w.t("Move and size widgets", "Перемещай и меняй размер", "Mută și redimensionează"), style = MaterialTheme.typography.titleLarge)
+                Text(w.t("Hold to move a widget. Tap its size to switch between S, M and L.", "Удерживай виджет, чтобы переместить. Нажми на размер, чтобы выбрать S, M или L.", "Ține apăsat pentru a muta widgetul. Atinge mărimea pentru S, M sau L."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -73,6 +105,50 @@ fun HomeWidgetsScreen(
                 Icon(if (showControls) Icons.Outlined.Close else Icons.Outlined.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(if (showControls) w.t("Close widget list", "Закрыть список виджетов", "Închide lista") else w.t("Add a widget", "Добавить виджет", "Adaugă un widget"))
+            }
+        }
+
+        item(key = "ai-widget-generator") {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .90f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.lessonTopRim(MaterialTheme.colorScheme.onSurface, 24f),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(w.t("Create a Home widget", "Сделать виджет для главной", "Creează un widget pentru Acasă"), style = MaterialTheme.typography.titleMedium)
+                    if (!createWidgetExpanded) {
+                        LessonOutlinedButton(onClick = { createWidgetExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(w.t("Describe a widget", "Описать виджет", "Descrie un widget"))
+                        }
+                    } else {
+                        Text(w.t("Describe what you want to see. Lesson uses the local model, or a remote provider only with your consent.", "Опиши, что должно быть на главной. Lesson использует локальную модель, а удалённую — только после твоего согласия.", "Descrie ce vrei să vezi. Lesson folosește modelul local sau un furnizor la distanță doar cu acordul tău."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(widgetPrompt, { widgetPrompt = it }, Modifier.fillMaxWidth(), label = { Text(w.t("For example: a weekly study plan", "Например: план подготовки на неделю", "De exemplu: plan de studiu săptămânal")) }, minLines = 2, maxLines = 4)
+                        if (aiState.remoteEnabled) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(allowRemoteWidgetGeneration, { allowRemoteWidgetGeneration = it })
+                            Text(w.t("Allow sending this request to my API provider", "Разрешить отправить этот запрос моему API-провайдеру", "Permite trimiterea cererii către furnizorul meu API"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (aiState.modelBytes == 0L && !aiState.remoteEnabled) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(w.t("Connect an API or install a local model to generate widgets.", "Подключи API или установи локальную модель для генерации.", "Conectează un API sau instalează un model local pentru generare."), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LessonTextButton(onClick = onOpenAiSettings) { Text(w.t("AI settings", "Настройки AI", "Setări AI")) }
+                        }
+                        widgetGenerationMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                        LessonButton(
+                            enabled = widgetPrompt.isNotBlank() && !aiState.busy && (aiState.modelBytes > 0 || allowRemoteWidgetGeneration && aiState.remoteEnabled),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                waitingForWidget = true
+                                widgetGenerationMessage = null
+                                aiVm.generate(
+                                    prompt = "Create a concise, useful school-planner Home widget from this request: ${widgetPrompt.trim().take(500)}. Return only valid JSON with string fields title (max 50 characters) and body (max 280 characters). Do not invent school data; write a helpful reusable summary or checklist.",
+                                    gpu = false,
+                                    allowRemote = allowRemoteWidgetGeneration
+                                )
+                            }
+                        ) { Text(if (aiState.busy && waitingForWidget) w.t("Creating…", "Создаю…", "Se creează…") else w.t("Generate widget", "Создать виджет", "Generează widget")) }
+                    }
+                    if (customTitle.isNotBlank()) Text(w.t("Current widget", "Текущий виджет", "Widget curent") + " · $customTitle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
 
@@ -109,6 +185,7 @@ fun HomeWidgetsScreen(
                         rotationZ = 0f
                         shadowElevation = if (isDragging) 20.dp.toPx() else 0f
                     }
+                    .lessonTopRim(MaterialTheme.colorScheme.onSurface, 24f)
                     .pointerInput(id) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
@@ -132,7 +209,7 @@ fun HomeWidgetsScreen(
                                 val neighborCenter = neighbor?.let { it.offset + it.size / 2f }
                                 val crossed = neighborCenter != null &&
                                     (if (direction > 0) center >= neighborCenter else center <= neighborCenter)
-                                if (crossed && neighbor != null) {
+                                if (crossed) {
                                     val rowShift = (neighbor.offset - itemInfo.offset).toFloat()
                                     order = current.toMutableList().apply { add(index + direction, removeAt(index)) }
                                     onChange(order)
@@ -168,7 +245,7 @@ fun HomeWidgetsScreen(
                             Icon(Icons.Outlined.Close, contentDescription = w.t("Remove widget", "Убрать виджет", "Elimină widgetul"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    WidgetPreview(id = id, size = size)
+                    WidgetPreview(id = id, size = size, customTitle = customTitle, customBody = customBody)
                 }
             }
         }
@@ -178,7 +255,7 @@ fun HomeWidgetsScreen(
 }
 
 @Composable
-private fun WidgetPreview(id: String, size: Int) {
+private fun WidgetPreview(id: String, size: Int, customTitle: String = "", customBody: String = "") {
     val w = LocalWords.current
     val rows = when (size) {
         HomeWidgetSize.COMPACT -> 1
@@ -195,6 +272,7 @@ private fun WidgetPreview(id: String, size: Int) {
         "substitutions" -> listOf("Урок 3 · кабинет 24", "Урок 5 · отменён", "После 6-го · домой")
         "quick_ai" -> listOf("Задать вопрос по уроку", "Учебник подключён", "Продолжить занятие")
         "lesscards" -> listOf("Повторить сегодня · 12", "Серия · 6 дней", "Следующее · 4 минуты")
+        "ai_custom" -> listOf(customTitle.ifBlank { "Ваш учебный виджет" }, customBody.ifBlank { "Содержимое появится после генерации" }, "AI Engine")
         else -> listOf("Учебник по биологии", "Страница 84 · конспект", "Продолжить чтение")
     }
     val visible = previews.take(rows)

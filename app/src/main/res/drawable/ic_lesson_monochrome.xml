@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A single, filled L glyph reads clearly after Android applies its dynamic tint and mask. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M25,22h18v46h40v18h-58z" />
+</vector>

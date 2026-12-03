@@ -63,8 +63,9 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
         val fadeHeight = (88.dp.toPx() + navigationInset).coerceAtMost(height.toFloat())
         val fadeTop = height - fadeHeight
         val sampleTop = (fadeTop - 60.dp.toPx()).coerceAtLeast(0f).roundToInt()
-        // Keep the page and controls sharp. Each blur pass works on one quarter of the pixels.
-        val downsample = 2
+        // The dock is a small, already defocused region. Blur at quarter resolution to
+        // avoid re-filtering a large full-resolution surface during every list frame.
+        val downsample = 4
         val sampleSize = IntSize((width + 1) / downsample, (height - sampleTop + 1) / downsample)
         val sampleScale = 1f / downsample
         val maskStart = (fadeTop - sampleTop) * sampleScale

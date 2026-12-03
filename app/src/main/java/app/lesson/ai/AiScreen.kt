@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.provider.OpenableColumns
@@ -70,6 +71,11 @@ import kotlinx.coroutines.withContext
     var remoteEndpoint by rememberSaveable { mutableStateOf(savedRemoteConfig?.endpoint.orEmpty()) }
     var remoteModel by rememberSaveable { mutableStateOf(savedRemoteConfig?.model.orEmpty()) }
     var remoteKey by rememberSaveable { mutableStateOf("") }
+    var revealSavedKey by rememberSaveable { mutableStateOf(false) }
+    var providerName by rememberSaveable { mutableStateOf("") }
+    var providerMenuOpen by remember { mutableStateOf(false) }
+    var savedProviders by remember { mutableStateOf(RemoteAiConfigStore.namedProviders(context)) }
+    var providerProfileMessage by remember { mutableStateOf<String?>(null) }
     var providerSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var remoteConsent by rememberSaveable { mutableStateOf(false) }
     var chatAttachmentUris by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -178,6 +184,28 @@ import kotlinx.coroutines.withContext
                             Text(w.t("The community gateway has no uptime guarantee or shared fallback contract. OpenRouter and Groq may require your own key; limits and free tiers can change.", "У экспериментального шлюза нет гарантии доступности. OpenRouter и Groq могут требовать собственный ключ; тарифы и лимиты меняются.", "Gateway-ul comunitar nu garantează disponibilitatea. OpenRouter și Groq pot cere cheia proprie; limitele se pot schimba."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // Provider settings remain editable during local model download/import.
                     val canEditRemote = true
+                    Box {
+                        OutlinedButton(onClick = { savedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (savedProviders.isEmpty()) w.t("Saved providers", "Сохранённые провайдеры", "Furnizori salvați") else w.t("Choose a saved provider · ${savedProviders.size}", "Выбрать сохранённый провайдер · ${savedProviders.size}", "Alege un furnizor salvat · ${savedProviders.size}"))
+                        }
+                        DropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
+                            savedProviders.forEach { saved -> DropdownMenuItem(
+                                text = { Text("${saved.name} · ${saved.model}") },
+                                onClick = {
+                                    RemoteAiConfigStore.loadNamed(context, saved.name)?.let { config ->
+                                        remoteEndpoint = config.endpoint
+                                        remoteModel = config.model
+                                        remoteKey = ""
+                                        providerName = saved.name
+                                        revealSavedKey = false
+                                        vm.saveRemoteConfig(config.endpoint, config.model, config.apiKey)
+                                    }
+                                    providerMenuOpen = false
+                                }
+                            ) }
+                        }
+                    }
+                    OutlinedTextField(providerName, { providerName = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Provider name", "Название провайдера", "Numele furnizorului")) }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
                     OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
                     if (remoteEndpoint.contains("openrouter.ai", ignoreCase = true)) {
@@ -192,15 +220,51 @@ import kotlinx.coroutines.withContext
                             }, style = MaterialTheme.typography.bodySmall, color = if (capability?.acceptsImages == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedTextField(remoteKey, { remoteKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (state.remoteConfigured) w.t("API key · saved, enter to replace", "API-ключ · сохранён, введите новый для замены", "Cheie API · salvată, introdu pentru înlocuire") else w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = canEditRemote)
+                    OutlinedTextField(
+                        value = remoteKey,
+                        onValueChange = { remoteKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(if (state.remoteConfigured && remoteKey.isBlank()) w.t("Saved API key", "Сохранённый API-ключ", "Cheie API salvată") else w.t("API key (or free)", "API-ключ (или free)", "Cheie API (sau free)")) },
+                        placeholder = { if (state.remoteConfigured && remoteKey.isBlank()) Text("••••••••") },
+                        singleLine = true,
+                        visualTransformation = if (revealSavedKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = if (state.remoteConfigured) {{
+                            TextButton(onClick = {
+                                if (revealSavedKey) { remoteKey = ""; revealSavedKey = false }
+                                else { remoteKey = RemoteAiConfigStore.load(context)?.apiKey.orEmpty(); revealSavedKey = true }
+                            }) { Text(if (revealSavedKey) w.t("Hide", "Скрыть", "Ascunde") else w.t("Show", "Показать", "Arată")) }
+                        }} else null,
+                        enabled = canEditRemote
+                    )
                     LessonTextButton(enabled = canEditRemote, onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         remoteKey = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                     }) { Text(w.t("Paste key from clipboard", "Вставить ключ из буфера", "Lipește cheia din clipboard")) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LessonButton(enabled = canEditRemote && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8), onClick = { if (vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)) remoteKey = "" }) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
-                        if (state.remoteConfigured) LessonTextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LessonButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = canEditRemote && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8 || state.remoteConfigured && remoteKey.isBlank()),
+                            onClick = { if (vm.saveRemoteConfig(remoteEndpoint, remoteModel, remoteKey)) { remoteKey = ""; revealSavedKey = false } }
+                        ) { Text(w.t("Save API", "Сохранить API", "Salvează API")) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            LessonOutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                enabled = canEditRemote && providerName.isNotBlank() && remoteEndpoint.isNotBlank() && remoteModel.isNotBlank() && (remoteKey == "free" || remoteKey.length >= 8 || state.remoteConfigured),
+                                onClick = {
+                                    val key = remoteKey.ifBlank { runCatching { RemoteAiConfigStore.load(context)?.apiKey }.getOrNull().orEmpty() }
+                                    runCatching {
+                                        RemoteAiConfigStore.saveNamed(context, providerName, remoteEndpoint, remoteModel, key)
+                                        savedProviders = RemoteAiConfigStore.namedProviders(context)
+                                        remoteKey = ""
+                                        revealSavedKey = false
+                                        providerProfileMessage = w.t("Provider profile saved securely.", "Профиль провайдера сохранён в защищённом виде.", "Profilul furnizorului a fost salvat securizat.")
+                                    }.onFailure { providerProfileMessage = it.message }
+                                }
+                            ) { Text(w.t("Save profile", "Сохранить профиль", "Salvează profilul"), maxLines = 1) }
+                            if (state.remoteConfigured) LessonTextButton(enabled = canEditRemote, onClick = vm::clearRemoteConfig) { Text(w.t("Remove", "Удалить", "Șterge")) }
+                        }
                     }
+                    providerProfileMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (state.remoteConfigured) {
                         Text(w.t("✓ Provider and API key saved securely on this phone. The key is hidden; enter a new one above to replace it.", "✓ Провайдер и API-ключ сохранены на этом телефоне. Ключ скрыт; введите новый выше, чтобы заменить его.", "✓ Furnizorul și cheia API sunt salvate securizat pe acest telefon. Cheia este ascunsă; introdu una nouă pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

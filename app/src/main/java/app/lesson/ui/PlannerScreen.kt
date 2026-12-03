@@ -64,7 +64,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
 
 @Composable private fun ExamBreakCard(subjectName: String, nextStart: String, onClick: () -> Unit) {
     val w = LocalWords.current
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .94f), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .72f)), shadowElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(w.t("Exam break", "Перемена после контрольной", "Pauză după test"), style = MaterialTheme.typography.titleMedium)
             Text(
@@ -105,6 +105,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     schoolClass: String = "",
     homeWidgetOrder: List<String> = HomeWidgetIds.defaults,
     homeWidgetSizes: Map<String, Int> = emptyMap(),
+    customHomeWidgetTitle: String = "",
+    customHomeWidgetBody: String = "",
+    extraClasses: List<ExtraClassEntry> = emptyList(),
+    onAddExtraClass: () -> Unit = {},
+    onDeleteExtraClass: (Long) -> Unit = {},
     awayDays: Set<Long> = emptySet(),
     onToggleAway: (Long) -> Unit = {},
     onOpenHomeWidget: (String) -> Unit = {},
@@ -138,6 +143,34 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
+    val earlierWeekSubjectIds = remember(lessons, subjects, date, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides, awayDays) {
+        val monday = date.minusDays((date.dayOfWeek.value - 1).toLong())
+        buildSet {
+            for (daysBack in 1 until date.dayOfWeek.value) {
+                val earlierDate = monday.plusDays((date.dayOfWeek.value - 1 - daysBack).toLong())
+                if (earlierDate.toEpochDay() in awayDays) continue
+                val earlierDayClosed = earlierDate.toEpochDay() in closedLessonDays
+                val earlierLessons = LessonTimetable.lessonsOn(
+                    lessons,
+                    earlierDate,
+                    earlierDayClosed,
+                    temporaryBellOverrides[earlierDate.toEpochDay()],
+                )
+                val earlierEffective = ScheduleChangeResolver.effective(
+                    earlierLessons,
+                    subjects,
+                    earlierDate,
+                    schoolClass,
+                    scheduleChanges,
+                )
+                earlierEffective.lessons.forEach { earlierLesson ->
+                    val subjectId = earlierEffective.replacementSubjectsByLessonId[earlierLesson.id]?.id
+                        ?: earlierLesson.subjectId
+                    add(subjectId)
+                }
+            }
+        }
+    }
     val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
     val todayTasks = remember(homework, today) {
         homework.filter { !it.completed }
@@ -145,11 +178,6 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     }
     val minuteOfDay = now.hour * 60 + now.minute
     val lessonState = if (date == today) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
-    val tomorrow = today.plusDays(1)
-    val tomorrowLessons = remember(lessons, subjects, tomorrow, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides) {
-        val base = LessonTimetable.lessonsOn(lessons, tomorrow, tomorrow.toEpochDay() in closedLessonDays, temporaryBellOverrides[tomorrow.toEpochDay()])
-        ScheduleChangeResolver.effective(base, subjects, tomorrow, schoolClass, scheduleChanges).lessons
-    }
     val completedExamLesson = if (date == today && lessonState is LessonContextState.Upcoming)
         dayLessons.filter { it.startMinute + it.durationMinutes <= minuteOfDay }
             .maxByOrNull { it.startMinute }?.takeIf { lesson ->
@@ -235,11 +263,30 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             items(dayLessons.take(scheduleLimit),key={"lesson-${it.id}"}) { lesson ->
                 val subject=subjectFor(lesson)
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
+                val lessonIndex = dayLessons.indexOfFirst { it.id == lesson.id }
+                val alreadyPacked = subject != null && (
+                    subject.id in earlierWeekSubjectIds ||
+                        dayLessons.take(lessonIndex.coerceAtLeast(0)).any { subjectFor(it)?.id == subject.id }
+                    )
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
                     Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!changed){onEdit(EditRequest("lesson",lesson))}.padding(start=16.dp,top=6.dp,bottom=6.dp)) {
-                        Text(subject?.name.orEmpty(),fontSize=17.sp,fontWeight=FontWeight.Medium)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(subject?.name.orEmpty(), Modifier.weight(1f, fill = false), fontSize=17.sp, fontWeight=FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (alreadyPacked) Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .78f),
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Text(
+                                    w.t("In your backpack", "Уже в рюкзаке", "Deja în ghiozdan"),
+                                    Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                         if(changed) Text(w.t("Changed for this day","Изменено на этот день","Modificat pentru această zi"),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.tertiary)
                         val details=listOfNotNull(lesson.room.takeIf{it.isNotBlank()},lesson.teacher,lesson.recurrence.takeIf{it!=LessonRecurrence.WEEKLY}?.let(w::lessonRecurrence))
                         if(details.isNotEmpty()) Text(details.joinToString(" · "),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -382,64 +429,6 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     }
                 }
             }
-            if (lessonState == LessonContextState.Finished) item {
-                // Keep this on-device and grounded in saved school data: overdue work first,
-                // then a near exam, then the nearest due date with importance as a tie-breaker.
-                val todayEpoch = today.toEpochDay()
-                val firstTask = todayTasks.minWithOrNull(
-                    compareBy<HomeworkEntity> {
-                        when {
-                            it.dueEpochDay < todayEpoch -> 0
-                            it.kind == "EXAM" && it.dueEpochDay <= todayEpoch + 3 -> 1
-                            it.dueEpochDay <= todayEpoch + 1 -> 2
-                            else -> 3
-                        }
-                    }.thenBy { it.dueEpochDay }.thenByDescending { it.importance }
-                )
-                val tomorrowFirst = tomorrowLessons.firstOrNull()
-                val subjectName = firstTask?.let { subjectMap[it.subjectId]?.name }.orEmpty()
-                val taskHeading = when {
-                    firstTask == null -> w.t("You’re clear for today", "На сегодня всё сделано", "Ai terminat pentru azi")
-                    firstTask.dueEpochDay < todayEpoch -> w.t("Catch up on an overdue task", "Сначала закрой просроченное задание", "Începe cu tema restantă")
-                    firstTask.kind == "EXAM" -> w.t("A test is coming up", "Скоро контрольная", "Se apropie un test")
-                    firstTask.dueEpochDay == todayEpoch -> w.t("This is due today", "Это нужно сдать сегодня", "Termenul este azi")
-                    firstTask.dueEpochDay == todayEpoch + 1 -> w.t("Get tomorrow’s homework ready", "Подготовь это к завтрашнему дню", "Pregătește tema pentru mâine")
-                    else -> w.t("A useful next step", "Полезный следующий шаг", "Un pas util pentru mai târziu")
-                }
-                val taskSummary = if (firstTask == null) {
-                    w.t("Your homework list is clear. Take a break or preview tomorrow’s classes.", "Домашних заданий не осталось. Можно отдохнуть или заранее посмотреть завтрашние уроки.", "Nu mai ai teme. Ia o pauză sau vezi lecțiile de mâine.")
-                } else "$subjectName · ${firstTask.text}"
-                val tomorrowSummary = if (tomorrowFirst != null) {
-                    val count = tomorrowLessons.size
-                    val classCount = when (w.locale.language) {
-                        "ru" -> {
-                            val mod100 = count % 100
-                            val mod10 = count % 10
-                            when {
-                                mod100 in 11..14 -> "уроков"
-                                mod10 == 1 -> "урок"
-                                mod10 in 2..4 -> "урока"
-                                else -> "уроков"
-                            }
-                        }
-                        "ro" -> if (count == 1) "lecție" else "lecții"
-                        else -> if (count == 1) "class" else "classes"
-                    }
-                    w.t(
-                        "Tomorrow starts with ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} at ${time(tomorrowFirst.startMinute)} · $count $classCount",
-                        "Завтра первым будет ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} в ${time(tomorrowFirst.startMinute)} · $count $classCount",
-                        "Mâine începi cu ${subjectMap[tomorrowFirst.subjectId]?.name.orEmpty()} la ${time(tomorrowFirst.startMinute)} · $count $classCount"
-                    )
-                } else w.t("No classes are scheduled for tomorrow.", "На завтра уроков по расписанию нет.", "Mâine nu sunt lecții în orar.")
-                AfterSchoolCoachCard(
-                    title = w.t("Lesson’s plan for the rest of the day", "План Lesson на остаток дня", "Planul Lesson pentru restul zilei"),
-                    taskHeading = taskHeading,
-                    taskSummary = taskSummary,
-                    tomorrowSummary = tomorrowSummary,
-                    action = if (firstTask != null) w.t("Open homework", "Открыть задания", "Deschide temele") else w.t("Preview tomorrow", "Посмотреть завтра", "Vezi ziua de mâine"),
-                    onClick = { onOpenHomeWidget(if (firstTask?.kind == "EXAM") "exams" else if (firstTask != null) "assignments" else "schedule") }
-                )
-            }
             val order = HomeWidgetIds.sanitize(homeWidgetOrder)
             fun sizeOf(id: String) = HomeWidgetSize.sanitize(homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)
             order.forEach { id ->
@@ -468,11 +457,40 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     "lesscards" -> item { HomeWidgetTile("LessCards", w.t("Review your cards and keep your learning streak.", "Повторяй карточки и поддерживай учебный ритм.", "Repetă cardurile și păstrează ritmul."), w.t("Open", "Открыть", "Deschide"), sizeOf(id)) { onOpenHomeWidget("lesscards") } }
                     "grades" -> item { HomeWidgetTile(w.t("Grades", "Оценки", "Note"), w.t("Open your progress and recent results.", "Открой успеваемость и последние оценки.", "Vezi progresul și notele recente."), w.t("Open", "Открыть", "Deschide"), sizeOf(id)) { onOpenHomeWidget("grades") } }
                     "notes" -> item { HomeWidgetTile(w.t("Notes and textbooks", "Заметки и учебники", "Note și manuale"), w.t("Continue with your saved notes and indexed textbooks.", "Продолжи работу с заметками и проиндексированными учебниками.", "Continuă cu notițele și manualele indexate."), w.t("Open", "Открыть", "Deschide"), sizeOf(id)) { onOpenHomeWidget("notes") } }
+                    "ai_custom" -> if (customHomeWidgetTitle.isNotBlank() && customHomeWidgetBody.isNotBlank()) item {
+                        HomeWidgetTile(customHomeWidgetTitle, customHomeWidgetBody, w.t("Ask AI", "Спросить AI", "Întreabă AI"), sizeOf(id)) { onOpenHomeWidget("ai_custom") }
+                    }
                 }
             }
         } else {
             scheduleContent()
             assignmentContent()
+        }
+        if (!todayMode || extraClasses.any { it.dateEpochDay == epochDay }) item(key = "extra-classes-title") {
+            SectionTitle(w.t("Extra classes", "Дополнительные занятия", "Lecții suplimentare"), w.add, onAddExtraClass)
+        }
+        items(extraClasses.filter { it.dateEpochDay == epochDay }, key = { "extra-class-${it.id}" }) { extra ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .lessonTopRim(MaterialTheme.colorScheme.onSurface, 18f)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.width(timeWidth)) {
+                        Text(time(extra.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                        Text(time(extra.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(extra.title, style = MaterialTheme.typography.titleSmall)
+                        if (extra.location.isNotBlank()) Text(extra.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { onDeleteExtraClass(extra.id) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = w.t("Remove extra class", "Удалить дополнительное занятие", "Elimină lecția suplimentară"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         if(!todayMode && subjects.isNotEmpty())item {
             SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})
@@ -483,51 +501,18 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
 }
 
 @Composable
-private fun AfterSchoolCoachCard(
-    title: String,
-    taskHeading: String,
-    taskSummary: String,
-    tomorrowSummary: String,
-    action: String,
-    onClick: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp).testTag("after-school-coach"),
-        shape = RoundedCornerShape(24.dp),
-        color = if (scheme.background == Color.Black) Color(0xFF292A2D) else scheme.surfaceContainerHigh,
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(shape = CircleShape, color = scheme.primary.copy(alpha = 0.14f)) {
-                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = scheme.primary, modifier = Modifier.padding(9.dp).size(19.dp))
-                }
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(taskHeading, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-                Text(taskSummary, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-            }
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.7f))
-            Text(tomorrowSummary, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            Text(action, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-        }
-    }
-}
-
-@Composable
 private fun HomeWidgetTile(title: String, summary: String, action: String, size: Int = HomeWidgetSize.STANDARD, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val compact = size == HomeWidgetSize.COMPACT
     val expanded = size == HomeWidgetSize.EXPANDED
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .lessonTopRim(scheme.onSurface, 22f),
         shape = RoundedCornerShape(22.dp),
-        color = if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer,
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
+        color = (if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer).copy(alpha = .90f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .82f)),
+        shadowElevation = 2.dp
     ) {
         Column(Modifier.fillMaxWidth().padding(if (compact) 12.dp else if (expanded) 22.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -544,10 +529,12 @@ private fun HomeClockTile(now: LocalDateTime, size: Int) {
     val clockText = now.format(DateTimeFormatter.ofPattern("HH:mm", w.locale))
     val dateText = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", w.locale)).replaceFirstChar { it.titlecase(w.locale) }
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .lessonTopRim(scheme.onSurface, 18f),
         shape = RoundedCornerShape(18.dp),
-        color = if (scheme.background == Color.Black) Color(0xFF202326) else scheme.surfaceContainer,
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant)
+        color = (if (scheme.background == Color.Black) Color(0xFF202326) else scheme.surfaceContainer).copy(alpha = .94f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .82f)),
+        shadowElevation = 2.dp
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = if (size == HomeWidgetSize.COMPACT) 12.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

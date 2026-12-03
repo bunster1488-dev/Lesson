@@ -17,9 +17,11 @@ import app.lesson.library.DocumentTextExtraction
 import app.lesson.library.LocalDocumentText
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -98,23 +100,30 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     val maximumModelBytes: Long = if (Process.is64Bit()) MAX_MODEL_BYTES else 512L * 1024 * 1024
     @Volatile private var provider: AiProvider? = null
     @Volatile private var pendingRequest: PendingAiRequest? = null
-    private val restoredSessions = runCatching {
-        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-            database.dao().recentAiSessions().mapNotNull { LessonStudySessionCodec.decodeAll(it.payload).singleOrNull() }
-        }
-    }.getOrDefault(emptyList())
     private val mutable = MutableStateFlow(AiState(
         modelName = if (model.isFile) metadata.getString("name", "model.task").orEmpty() else "",
         modelBytes = if (model.isFile) model.length() else 0,
         digest = if (model.isFile) metadata.getString("sha256", "").orEmpty() else "",
-        studySession = restoredSessions.firstOrNull(),
-        studyHistory = restoredSessions,
         remoteConfigured = RemoteAiConfigStore.isConfigured(app),
         remoteEnabled = RemoteAiConfigStore.isEnabled(app)
-    ).let { restored ->
-        restored.copy(stopped = restored.studySession?.pendingQuestion?.isNotBlank() == true, phase = if (restored.studySession?.pendingQuestion?.isNotBlank() == true) AiSessionPhase.CANCELLED else AiSessionPhase.IDLE)
-    })
+    ))
     val state: StateFlow<AiState> = mutable
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val restored = runCatching {
+                database.dao().recentAiSessions().mapNotNull { LessonStudySessionCodec.decodeAll(it.payload).singleOrNull() }
+            }.getOrDefault(emptyList())
+            mutable.update { current ->
+                val session = current.studySession ?: restored.firstOrNull()
+                current.copy(
+                    studySession = session,
+                    studyHistory = restored,
+                    stopped = session?.pendingQuestion?.isNotBlank() == true,
+                    phase = if (session?.pendingQuestion?.isNotBlank() == true) AiSessionPhase.CANCELLED else current.phase
+                )
+            }
+        }
+    }
     val memoryBytes: Long = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Application.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }.totalMem
@@ -123,7 +132,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     fun partialDownloadBytes(recommendation: LocalModelRecommendation): Long = File(directory, "${recommendation.id}.part").takeIf { it.isFile }?.length() ?: 0L
 
     fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String): Boolean {
-        return runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, apiKey) }
+        val keyToSave = apiKey.ifBlank { runCatching { RemoteAiConfigStore.load(app)?.apiKey }.getOrNull().orEmpty() }
+        return runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, keyToSave) }
             .fold(
                 onSuccess = { mutable.update { it.copy(remoteConfigured = true, problem = null) }; true },
                 onFailure = { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) }; false }

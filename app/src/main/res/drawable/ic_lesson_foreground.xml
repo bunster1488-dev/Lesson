@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@color/lesson_launcher_foreground"
+        android:pathData="M29,25h13v46h37v12h-50zM52,25h27v12h-27zM52,45h21v10h-21z" />
+</vector>

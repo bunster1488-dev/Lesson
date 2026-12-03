@@ -57,7 +57,7 @@ data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List
     }
 
     companion object {
-        fun parse(answer: String, transcript: String): DiaryImportPlan {
+        fun parse(answer: String, transcript: String, timetableSubjects: Map<Pair<Int, Int>, String> = emptyMap()): DiaryImportPlan {
             val json = answer.substring(answer.indexOf('{').takeIf { it >= 0 } ?: return emptyPlan(), answer.lastIndexOf('}').takeIf { it >= answer.indexOf('{') }?.plus(1) ?: return emptyPlan())
             return runCatching {
                 val root = JSONObject(json)
@@ -87,7 +87,10 @@ data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List
                 for (i in 0 until (homeworkArray?.length() ?: 0)) {
                     val item = homeworkArray!!.optJSONObject(i)
                     if (item == null) { omitted++; continue }
-                    val name = subject(item); val text = item.optString("text").trim()
+                    val weekday = item.optInt("weekday", 0)
+                    val lessonNumber = item.optInt("lessonNumber", item.optInt("lesson_number", 0))
+                    val name = subject(item) ?: timetableSubjects[weekday to lessonNumber]
+                    val text = item.optString("text").trim()
                     val due = runCatching { LocalDate.parse(item.optString("date")).toEpochDay() }.getOrNull()
                     val kind = if (item.optString("kind").equals("EXAM", true)) "EXAM" else "HOMEWORK"
                     val importance = item.optInt("importance", 1)

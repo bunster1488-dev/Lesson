@@ -57,9 +57,12 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
     var cloudKeyInput by remember { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(ScanMode.LOCAL) }
     val reduced = LocalLessonReducedMotion.current
-    var savedProvider by remember { mutableStateOf(RemoteAiConfigStore.loadPublic(context, diary = true)) }
+    var savedProvider by remember { mutableStateOf(RemoteAiConfigStore.loadPublic(context)) }
     var endpoint by rememberSaveable { mutableStateOf(savedProvider?.endpoint ?: "https://openrouter.ai/api/v1") }
     var visionModel by rememberSaveable { mutableStateOf(savedProvider?.model.orEmpty()) }
+    var selectedProviderName by rememberSaveable { mutableStateOf("") }
+    var providerMenuOpen by remember { mutableStateOf(false) }
+    var namedProviders by remember { mutableStateOf(RemoteAiConfigStore.namedProviders(context)) }
     var providerKey by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
     var connectionError by remember { mutableStateOf(false) }
@@ -68,21 +71,25 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
         ScanMode.LOCAL -> true
         ScanMode.GOOGLE -> hasCloudKey
         ScanMode.PROVIDER -> savedProvider?.let {
-            endpoint.trim().trimEnd('/') == it.endpoint && visionModel.trim() == it.model && providerKey.isBlank()
-        } == true
+            if (selectedProviderName.isNotBlank()) namedProviders.any { profile -> profile.name == selectedProviderName } && providerKey.isBlank()
+            else endpoint.trim().trimEnd('/') == it.endpoint && visionModel.trim() == it.model && providerKey.isBlank()
+        } == true || selectedProviderName.isNotBlank() && namedProviders.any { it.name == selectedProviderName } && providerKey.isBlank()
     }
 
     suspend fun verifyProvider() {
-        val saved = RemoteAiConfigStore.load(context, diary = true)
+        val saved = selectedProviderName.takeIf(String::isNotBlank)?.let { RemoteAiConfigStore.loadNamed(context, it) }
+            ?: RemoteAiConfigStore.load(context)
         val key = providerKey.ifBlank {
             saved?.apiKey?.takeIf { saved.endpoint.equals(endpoint.trim().trimEnd('/'), ignoreCase = false) }.orEmpty()
         }
         val config = RemoteAiConfigStore.validate(endpoint, visionModel, key)
         RemoteDiaryOcr.checkConnection(config)
         withContext(Dispatchers.IO) {
-            RemoteAiConfigStore.save(context, config.endpoint, config.model, config.apiKey, diary = true)
+            if (selectedProviderName.isNotBlank()) RemoteAiConfigStore.saveNamed(context, selectedProviderName, config.endpoint, config.model, config.apiKey)
+            else RemoteAiConfigStore.save(context, config.endpoint, config.model, config.apiKey)
         }
-        savedProvider = RemoteAiConfigStore.loadPublic(context, diary = true)
+        savedProvider = RemoteAiConfigStore.loadPublic(context)
+        namedProviders = RemoteAiConfigStore.namedProviders(context)
         providerKey = ""
     }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -92,7 +99,8 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
             ScanMode.LOCAL -> DiaryOcr.recognize(context, bitmap)
             ScanMode.GOOGLE -> CloudVisionOcr.recognize(context, bitmap)
             ScanMode.PROVIDER -> {
-                val config = RemoteAiConfigStore.load(context, diary = true)
+                val config = selectedProviderName.takeIf(String::isNotBlank)?.let { RemoteAiConfigStore.loadNamed(context, it) }
+                    ?: RemoteAiConfigStore.load(context)
                     ?: error("Сначала проверьте и сохраните подключение.")
                 try {
                     RemoteDiaryOcr.recognize(config, bitmap)
@@ -208,6 +216,28 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                             "Нужна модель с поддержкой изображений и API, совместимым с OpenAI. Проверка отправляет тестовую картинку. Фото при сканировании получит сохранённый провайдер.",
                             "Alege un model cu suport pentru imagini și API compatibil OpenAI. Verificarea trimite o imagine de test.",
                         ), style = MaterialTheme.typography.bodySmall)
+                        Box {
+                            OutlinedButton(onClick = { namedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (selectedProviderName.isBlank()) w.t("Use active AI provider", "Использовать активный AI-провайдер", "Folosește furnizorul AI activ") else selectedProviderName)
+                            }
+                            DropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
+                                DropdownMenuItem(text = { Text(w.t("Active AI provider", "Активный AI-провайдер", "Furnizor AI activ")) }, onClick = {
+                                    selectedProviderName = ""
+                                    savedProvider = RemoteAiConfigStore.loadPublic(context)
+                                    endpoint = savedProvider?.endpoint.orEmpty()
+                                    visionModel = savedProvider?.model.orEmpty()
+                                    providerKey = ""
+                                    providerMenuOpen = false
+                                })
+                                namedProviders.forEach { profile -> DropdownMenuItem(text = { Text("${profile.name} · ${profile.model}") }, onClick = {
+                                    selectedProviderName = profile.name
+                                    endpoint = profile.endpoint
+                                    visionModel = profile.model
+                                    providerKey = ""
+                                    providerMenuOpen = false
+                                }) }
+                            }
+                        }
                         OutlinedTextField(endpoint, { endpoint = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text("Base URL") })
                         OutlinedTextField(visionModel, { visionModel = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text(w.t("Vision model ID", "ID Vision-модели", "ID model Vision")) })
                         OutlinedTextField(providerKey, { providerKey = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true,
@@ -233,12 +263,18 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                                 } finally { connecting = false }
                             } },
                             enabled = editable && endpoint.isNotBlank() && visionModel.isNotBlank() &&
-                                (providerKey.isNotBlank() || endpoint.trim().trimEnd('/') == savedProvider?.endpoint),
+                                (providerKey.isNotBlank() || selectedProviderName.isNotBlank() || endpoint.trim().trimEnd('/') == savedProvider?.endpoint),
                         ) { Text(w.t("Check connection", "Проверить подключение", "Verifică conexiunea")) }
-                        savedProvider?.let { saved ->
-                            Text(w.t("Active: ${saved.model} at ${saved.endpoint}", "Активный провайдер: ${saved.model} · ${saved.endpoint}", "Furnizor activ: ${saved.model} · ${saved.endpoint}"), style = MaterialTheme.typography.bodySmall)
-                            LessonTextButton(onClick = { RemoteAiConfigStore.clearDiary(context); savedProvider = null; connectionMessage = null }, enabled = editable) {
-                                Text(w.t("Remove saved provider", "Удалить сохранённого провайдера", "Elimină furnizorul salvat"))
+                        if (selectedProviderName.isNotBlank()) LessonTextButton(onClick = {
+                            RemoteAiConfigStore.deleteNamed(context, selectedProviderName)
+                            namedProviders = RemoteAiConfigStore.namedProviders(context)
+                            selectedProviderName = ""
+                            connectionMessage = null
+                        }, enabled = editable) { Text(w.t("Remove selected profile", "Удалить выбранный профиль", "Elimină profilul selectat")) }
+                        else savedProvider?.let { saved ->
+                            Text(w.t("Active: ${saved.model} · ${saved.endpoint}", "Активный: ${saved.model} · ${saved.endpoint}", "Activ: ${saved.model} · ${saved.endpoint}"), style = MaterialTheme.typography.bodySmall)
+                            LessonTextButton(onClick = { RemoteAiConfigStore.clear(context); savedProvider = null; connectionMessage = null }, enabled = editable) {
+                                Text(w.t("Remove active provider", "Удалить активный провайдер", "Elimină furnizorul activ"))
                             }
                         }
                         connectionMessage?.let { Text(it, color = if (connectionError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }

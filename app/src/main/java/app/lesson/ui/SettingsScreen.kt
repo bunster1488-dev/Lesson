@@ -106,6 +106,16 @@ import java.time.LocalDate
                 leadingIcon = if (p.customAccentColor != null) ({ Icon(Icons.Outlined.Check, null) }) else null
             )
         }
+        Text(
+            w.t(
+                "Auto follows your wallpaper palette. Enable Themed icons in Android Wallpaper & style to let the launcher apply its color and shape to Lesson.",
+                "Автоцвет следует палитре обоев. Включите «Тематические значки» в Android → Обои и стиль, чтобы система применила к значку Lesson свой цвет и форму.",
+                "Auto folosește paleta imaginii de fundal. Activează „Pictograme tematice” în Android → Imagine de fundal și stil pentru ca sistemul să aplice pictogramei Lesson culoarea și forma sa.",
+            ),
+            modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(w.t("Presets", "Готовые цвета", "Culori prestabilite"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=10.dp,bottom=4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
             SubjectColors.drop(1).mapIndexed { index, color -> index + 1 to color }.chunked(4).forEach { swatches ->

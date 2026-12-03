@@ -63,7 +63,7 @@ fun LessonButton(
         onClick = onClick,
         modifier = modifier.padding(3.dp)
             .lessonPressFeedback(source, motion, enabled)
-            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled),
+            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled, edgeInsetDp = 3.5f),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
@@ -92,7 +92,7 @@ fun LessonOutlinedButton(
         onClick = onClick,
         modifier = modifier.padding(3.dp)
             .lessonPressFeedback(source, motion, enabled)
-            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled),
+            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled, edgeInsetDp = 3.5f),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = scheme.surfaceContainerHigh),
@@ -121,7 +121,7 @@ fun LessonTextButton(
         onClick = onClick,
         modifier = modifier.padding(3.dp)
             .lessonPressFeedback(source, motion, enabled)
-            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled),
+            .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled, edgeInsetDp = 3.5f),
         enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.textButtonColors(containerColor = scheme.surfaceContainerLow),

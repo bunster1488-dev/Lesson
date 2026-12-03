@@ -21,8 +21,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.LocalView
@@ -92,6 +94,7 @@ fun Modifier.lessonReflectiveEdge(
     reducedMotion: Boolean = false,
     cornerRadiusDp: Float = 24f,
     enabled: Boolean = true,
+    edgeInsetDp: Float = 0.5f,
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val light = animateFloatAsState(
@@ -110,30 +113,60 @@ fun Modifier.lessonReflectiveEdge(
     val highlight = MaterialTheme.colorScheme.onSurface
     val edge = MaterialTheme.colorScheme.outlineVariant
     return drawWithCache {
-        val width = 0.8.dp.toPx()
-        val inset = width / 2f
-        val stroke = Stroke(width)
+        val width = 1.25.dp.toPx()
+        val inset = edgeInsetDp.dp.toPx()
         val extent = Size((size.width - width).coerceAtLeast(0f), (size.height - width).coerceAtLeast(0f))
         val radius = CornerRadius(
             (cornerRadiusDp.coerceAtLeast(0f).dp.toPx() - inset)
                 .coerceAtLeast(0f).coerceAtMost(extent.minDimension / 2f),
         )
-        val reflection = Brush.linearGradient(
-            colors = listOf(highlight.copy(alpha = 0.19f), edge.copy(alpha = 0.24f), Color.Transparent),
-            start = Offset.Zero,
-            end = Offset(size.width * 0.65f, size.height),
+        // A single brighter upper rim adds edge definition without drawing a second
+        // complete outline around controls. The Material border remains the main contour.
+        val upperRim = Path().apply {
+            moveTo(inset, inset + radius.y)
+            quadraticTo(inset, inset, inset + radius.x, inset)
+            lineTo(size.width - inset - radius.x, inset)
+            quadraticTo(size.width - inset, inset, size.width - inset, inset + radius.y)
+        }
+        val reflection = Brush.verticalGradient(
+            colors = listOf(highlight.copy(alpha = 0.22f), edge.copy(alpha = 0.07f), Color.Transparent),
+            startY = inset,
+            endY = (inset + radius.y * 1.7f).coerceAtLeast(inset + 1f),
         )
         onDrawWithContent {
             drawContent()
-            drawRoundRect(
+            drawPath(
+                path = upperRim,
                 brush = reflection,
-                topLeft = Offset(inset, inset),
-                size = extent,
-                cornerRadius = radius,
-                style = stroke,
+                style = Stroke(width = width, cap = StrokeCap.Round),
                 alpha = light.value.coerceIn(0f, 1f),
             )
         }
+    }
+}
+
+/** A subtle, slightly heavier upper contour for outlined matte cards. */
+fun Modifier.lessonTopRim(color: Color, cornerRadiusDp: Float): Modifier = drawWithCache {
+    val width = 1.35.dp.toPx()
+    val inset = 0.5.dp.toPx()
+    val radius = CornerRadius(
+        (cornerRadiusDp.dp.toPx() - inset).coerceAtLeast(0f)
+            .coerceAtMost((size.minDimension - width).coerceAtLeast(0f) / 2f),
+    )
+    val rim = Path().apply {
+        moveTo(inset, inset + radius.y)
+        quadraticTo(inset, inset, inset + radius.x, inset)
+        lineTo(size.width - inset - radius.x, inset)
+        quadraticTo(size.width - inset, inset, size.width - inset, inset + radius.y)
+    }
+    val brush = Brush.verticalGradient(
+        colors = listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0.08f), Color.Transparent),
+        startY = inset,
+        endY = (inset + radius.y * 1.65f).coerceAtLeast(inset + 1f),
+    )
+    onDrawWithContent {
+        drawContent()
+        drawPath(rim, brush, style = Stroke(width = width, cap = StrokeCap.Round))
     }
 }
 
