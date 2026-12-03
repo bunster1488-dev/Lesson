@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.widget.RemoteViews
+import android.view.View
+import app.lesson.data.LessonContextState
+import app.lesson.data.LessonEntity
 import androidx.work.*
 import app.lesson.MainActivity
 import app.lesson.R
@@ -35,11 +38,18 @@ class LessonWidget:AppWidgetProvider() {
         internal fun refreshIntent(context:Context)=PendingIntent.getBroadcast(context,4109,Intent(context,LessonWidget::class.java).setAction(ACTION_REFRESH),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }
+class LessonTimerWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        LessonWidget.refresh(context)
+    }
+}
+
 class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineWorker(context,parameters) {
     override suspend fun doWork():Result {
         val manager=AppWidgetManager.getInstance(applicationContext)
         val ids=manager.getAppWidgetIds(ComponentName(applicationContext,LessonWidget::class.java))
-        if(ids.isEmpty())return Result.success()
+        val timerIds = manager.getAppWidgetIds(ComponentName(applicationContext, LessonTimerWidget::class.java))
+        if (ids.isEmpty() && timerIds.isEmpty()) return Result.success()
         return try {
             val dao=LessonDatabase.get(applicationContext).dao()
             val subjects=dao.allSubjects().associateBy{it.id}
@@ -55,63 +65,82 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
             )
             val todayLessons = effective.lessons
             val lessonState = LessonTimetable.contextState(todayLessons, minute)
-            val next = when (lessonState) {
-                is app.lesson.data.LessonContextState.Active -> lessonState.lesson
-                is app.lesson.data.LessonContextState.Upcoming -> lessonState.lesson
+            val w = Words(if (prefs.language == "system") Locale.getDefault().language else prefs.language)
+            val active = lessonState as? LessonContextState.Active
+            val upcoming = lessonState as? LessonContextState.Upcoming
+            val focus = active?.lesson ?: upcoming?.lesson
+            fun name(lesson: LessonEntity) = effective.replacementSubjectsByLessonId[lesson.id]?.name
+                ?: subjects[lesson.subjectId]?.name ?: w.subject
+            val subject = when {
+                today.toEpochDay() in prefs.awayDays -> w.t("Away today", "Сегодня вас нет в школе", "Azi nu ești la școală")
+                focus != null -> name(focus)
+                todayLessons.isEmpty() -> w.noClasses
+                else -> w.t("Lessons finished", "Уроки закончились", "Lecțiile s-au încheiat")
+            }
+            val isBreak = upcoming != null && todayLessons.any {
+                it.startMinute + it.durationMinutes <= minute
+            }
+            val status = when {
+                active != null -> w.t("In class", "Сейчас урок", "Lecție în curs")
+                isBreak -> w.t("Break", "Перемена", "Pauză")
+                upcoming != null -> w.t("Next lesson", "Следующий урок", "Lecția următoare")
+                else -> "Lesson"
+            }
+            val countdownTitle = if (active != null) w.t("Until the end", "До конца урока", "Până la final")
+                else if (upcoming != null) w.t("Until the start", "До начала урока", "Până la început")
+                else w.t("Lesson timer", "Таймер урока", "Cronometru")
+            val endMinute = when {
+                active != null -> active.lesson.startMinute + active.lesson.durationMinutes
+                upcoming != null -> upcoming.lesson.startMinute
                 else -> null
             }
-            val count=dao.dueHomeworkCount(today.toEpochDay()+1)
-            val w=Words(if(prefs.language=="system")Locale.getDefault().language else prefs.language)
-            val views=RemoteViews(applicationContext.packageName,R.layout.widget_lesson)
-            val dateLabel = today.format(DateTimeFormatter.ofPattern("d MMM", w.locale))
-            views.setTextViewText(R.id.widget_header, "Lesson · $dateLabel · ${w.lessonRecurrence(LessonTimetable.alternatingWeek(today))}")
-            val lessonLabel = when {
-                today.toEpochDay() in prefs.awayDays -> w.t("Away today", "Сегодня вас нет в школе", "Azi nu ești la școală")
-                dayClosed -> w.noClasses
-                else -> next?.let { effective.replacementSubjectsByLessonId[it.id]?.name ?: subjects[it.subjectId]?.name }
-                ?: w.t("No more lessons today", "Уроков на сегодня больше нет", "Nicio lecție rămasă astăzi")
-            }
-            views.setTextViewText(R.id.widget_lesson, lessonLabel)
-            val details = next?.let {
-                val endMinute = it.startMinute + it.durationMinutes
-                val timeRange = String.format(
-                    Locale.ROOT, "%02d:%02d — %02d:%02d",
-                    it.startMinute / 60, it.startMinute % 60, endMinute / 60, endMinute % 60
-                )
-                when (lessonState) {
-                    is app.lesson.data.LessonContextState.Active -> {
-                        val remaining = ((it.startMinute + it.durationMinutes - minute) * 60 - now.second).coerceAtLeast(0)
-                        val ends = w.t("Ends in", "До конца", "Se termină în")
-                        views.setChronometer(
-                            R.id.widget_time,
-                            SystemClock.elapsedRealtime() + remaining * 1_000L,
-                            "$ends · %s",
-                            true
-                        )
-                        views.setChronometerCountDown(R.id.widget_time, true)
-                        listOfNotNull(timeRange, it.teacher?.takeIf { value -> value.isNotBlank() }, it.room.takeIf { value -> value.isNotBlank() }).joinToString(" · ")
-                    }
-                    is app.lesson.data.LessonContextState.Upcoming -> {
-                        val remaining = (lessonState.minutesUntilStart * 60 - now.second).coerceAtLeast(0)
-                        val prefix = if (todayLessons.any { it.startMinute + it.durationMinutes <= next.startMinute }) w.t("Break", "Перемена", "Pauză") else w.t("Starts in", "Начало через", "Începe în")
-                        views.setChronometer(R.id.widget_time, SystemClock.elapsedRealtime() + remaining * 1_000L, "$prefix · %s", true)
-                        views.setChronometerCountDown(R.id.widget_time, true)
-                        listOfNotNull(timeRange, it.teacher, it.room.takeIf { value -> value.isNotBlank() }).joinToString(" · ")
-                    }
-                    else -> listOfNotNull(timeRange, it.teacher, it.room.takeIf { value -> value.isNotBlank() }).joinToString(" · ")
+            val open = PendingIntent.getActivity(applicationContext, 4110, Intent(applicationContext, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            fun countdown(views: RemoteViews, format: String?) {
+                if (endMinute == null) {
+                    views.setChronometer(R.id.widget_time, SystemClock.elapsedRealtime(), null, false)
+                    views.setTextViewText(R.id.widget_time, "—")
+                } else {
+                    val remaining = ((endMinute - minute) * 60 - now.second).coerceAtLeast(0)
+                    views.setChronometerCountDown(R.id.widget_time, true)
+                    views.setChronometer(R.id.widget_time, SystemClock.elapsedRealtime() + remaining * 1000L, format, true)
                 }
             }
-            if (lessonState !is app.lesson.data.LessonContextState.Active && lessonState !is app.lesson.data.LessonContextState.Upcoming) {
-                views.setTextViewText(R.id.widget_time, if (dayClosed) "" else details ?: w.t(
-                "Open Lesson to plan your day", "Откройте Lesson и спланируйте день", "Deschide Lesson și planifică ziua"
-                ))
+            if (ids.isNotEmpty()) {
+                val views = RemoteViews(applicationContext.packageName, R.layout.widget_lesson)
+                val date = today.format(DateTimeFormatter.ofPattern("d MMM", w.locale))
+                val details = focus?.let {
+                    fun time(value: Int) = String.format(Locale.ROOT, "%02d:%02d", value / 60, value % 60)
+                    listOfNotNull("${time(it.startMinute)}–${time(it.startMinute + it.durationMinutes)}",
+                        it.room.takeIf(String::isNotBlank), it.teacher?.takeIf(String::isNotBlank)).joinToString(" · ")
+                }.orEmpty()
+                val next = active?.nextLesson
+                val footer = when {
+                    next != null -> w.t("Next: ${name(next)}", "Дальше: ${name(next)}", "Urmează: ${name(next)}")
+                    active != null -> w.t("Last lesson today", "Последний урок сегодня", "Ultima lecție de azi")
+                    else -> ""
+                }
+                views.setTextViewText(R.id.widget_header, "$status · $date")
+                views.setTextViewText(R.id.widget_lesson, subject)
+                views.setTextViewText(R.id.widget_details, details)
+                views.setViewVisibility(R.id.widget_details, if (details.isEmpty()) View.GONE else View.VISIBLE)
+                views.setTextViewText(R.id.widget_next, footer)
+                views.setViewVisibility(R.id.widget_next, if (footer.isEmpty()) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_time, if (endMinute == null) View.GONE else View.VISIBLE)
+                countdown(views, "$countdownTitle · %s")
+                views.setContentDescription(R.id.widget_refresh, w.t("Refresh timetable", "Обновить расписание", "Reîmprospătează orarul"))
+                views.setOnClickPendingIntent(R.id.widget_refresh, LessonWidget.refreshIntent(applicationContext))
+                views.setOnClickPendingIntent(R.id.widget_root, open)
+                manager.updateAppWidget(ids, views)
             }
-            views.setTextViewText(R.id.widget_tasks,w.t("$count assignments due by tomorrow","Заданий к завтра: $count","$count teme până mâine"))
-            views.setTextViewText(R.id.widget_updated,w.t("Updated ","Обновлено ","Actualizat ")+now.format(DateTimeFormatter.ofPattern("HH:mm")))
-            views.setContentDescription(R.id.widget_refresh,w.t("Refresh timetable","Обновить расписание","Reîmprospătează orarul"))
-            views.setOnClickPendingIntent(R.id.widget_refresh,LessonWidget.refreshIntent(applicationContext))
-            views.setOnClickPendingIntent(R.id.widget_root,PendingIntent.getActivity(applicationContext,4110,Intent(applicationContext,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            manager.updateAppWidget(ids,views)
+            if (timerIds.isNotEmpty()) {
+                val views = RemoteViews(applicationContext.packageName, R.layout.widget_lesson_timer)
+                views.setTextViewText(R.id.widget_header, countdownTitle)
+                views.setTextViewText(R.id.widget_lesson, subject)
+                countdown(views, null)
+                views.setOnClickPendingIntent(R.id.widget_root, open)
+                manager.updateAppWidget(timerIds, views)
+            }
             Result.success()
         } catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
         catch(_:Exception){if(runAttemptCount<3)Result.retry() else Result.failure()}

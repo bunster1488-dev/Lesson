@@ -86,20 +86,17 @@ import app.lesson.ui.SectionTitle
         val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
         val canPinWidget = Build.VERSION.SDK_INT >= 26 && appWidgetManager.isRequestPinAppWidgetSupported
         var widgetAddState by remember { mutableIntStateOf(0) }
-        LessonOutlinedButton(
-            onClick = {
-                if (canPinWidget) {
-                    val requested = runCatching {
-                        appWidgetManager.requestPinAppWidget(ComponentName(context, LessonWidget::class.java), null, null)
-                    }.getOrDefault(false)
-                    widgetAddState = if (requested) 1 else 2
-                } else {
-                    widgetAddState = 2
-                }
-            },
-            modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-        ) {
+        fun pinWidget(provider: Class<out android.appwidget.AppWidgetProvider>) {
+            val requested = canPinWidget && runCatching {
+                appWidgetManager.requestPinAppWidget(ComponentName(context, provider), null, null)
+            }.getOrDefault(false)
+            widgetAddState = if (requested) 1 else 2
+        }
+        LessonOutlinedButton(onClick = { pinWidget(LessonWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
             Text(w.t("Add timetable to home screen", "Добавить расписание на главный экран", "Adaugă orarul pe ecranul principal"))
+        }
+        LessonOutlinedButton(onClick = { pinWidget(LessonTimerWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
+            Text(w.t("Add lesson timer to home screen", "Добавить таймер урока на главный экран", "Adaugă cronometrul lecției pe ecranul principal"))
         }
         Text(
             when (widgetAddState) {
