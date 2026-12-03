@@ -15,11 +15,8 @@ internal class ProgressiveDrawerBlur(
     private val edgeRadius: Float,
     private val transitionWidth: Float,
     private val distortion: Float,
-    prefilterRadius: Float,
+    private val prefilterRadius: Float,
 ) {
-    private val prefilter = android.graphics.RenderEffect.createBlurEffect(
-        prefilterRadius, prefilterRadius, android.graphics.Shader.TileMode.CLAMP,
-    )
     private val horizontal = RuntimeShader(ProgressiveDrawerShader).apply {
         setFloatUniform("texSize", width, height)
         setFloatUniform("axis", 1f, 0f)
@@ -34,6 +31,10 @@ internal class ProgressiveDrawerBlur(
     fun effect(covered: Float, shift: Float, featherWidth: Float, strength: Float): RenderEffect {
         setGeometry(vertical, covered, shift, featherWidth, strength)
         setGeometry(horizontal, covered, shift, featherWidth, strength)
+        val smoothing = (prefilterRadius * strength).coerceAtLeast(.001f)
+        val prefilter = android.graphics.RenderEffect.createBlurEffect(
+            smoothing, smoothing, android.graphics.Shader.TileMode.CLAMP,
+        )
         val verticalPass = android.graphics.RenderEffect.createChainEffect(
             android.graphics.RenderEffect.createRuntimeShaderEffect(vertical, "scene"),
             prefilter,
@@ -45,8 +46,8 @@ internal class ProgressiveDrawerBlur(
         return android.graphics.RenderEffect.createChainEffect(
             gaussianBlur,
             android.graphics.RenderEffect.createBlurEffect(
-                4.0f * strength,
-                2.6f * strength,
+                (1.8f * strength).coerceAtLeast(.001f),
+                (1.0f * strength).coerceAtLeast(.001f),
                 android.graphics.Shader.TileMode.CLAMP,
             ),
         ).asComposeRenderEffect()
@@ -83,16 +84,27 @@ half4 main(float2 pos) {
     float screenX = pos.x + geometry.y;
     float leadingX = geometry.z > 0.0 ? screenX : texSize.x - screenX;
     float distance = leadingX - geometry.x;
-    float exposedDistance = max(distance, 0.0);
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
     // Move and narrow the feather while retaining a constant blur under the drawer.
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
     float edgeAmount = 1.0 - smoothstep(0.0, 1.0, exposed);
-    float radius = mix(radii.y, radii.x, inner) * strength * edgeAmount;
-    float2 spacing = axis * (max(radius, 0.05) / 8.0);
-    float refractShape = exp(-exposedDistance / max(featherWidth * 0.72, 1.0));
-    float displacement = distortion * strength * edgeAmount * refractShape * maskOutput;
-    float2 samplePos = pos + float2(geometry.z * displacement, 0.0);
+    // Fade detail across the viewport as well as across the moving drawer edge.
+    float screenFraction = clamp(leadingX / max(texSize.x, 1.0), 0.0, 1.0);
+    float spatialStrength = mix(1.0, 0.38, smoothstep(0.04, 1.0, screenFraction));
+    float radius = mix(radii.y, radii.x, inner) * strength * edgeAmount * spatialStrength;
+    // Warp only the sampled backdrop. The center of the bend follows the drawer edge.
+    float offsetFromEdge = distance / max(geometry.w * 0.72, 1.0);
+    float nearEdge = exp(-offsetFromEdge * offsetFromEdge);
+    float bend = strength * nearEdge * maskOutput;
+    float y = clamp(pos.y / max(texSize.y, 1.0), 0.0, 1.0);
+    float arch = 4.0 * y * (1.0 - y);
+    float2 displacement = distortion * bend * float2(
+        geometry.z * (0.45 + 0.55 * arch),
+        (0.5 - y) * arch * 0.8
+    );
+    float spread = 1.0 + nearEdge * strength * (0.18 + 0.29 * maskOutput);
+    float2 spacing = axis * (max(radius, 0.05) / 8.0) * spread;
+    float2 samplePos = pos + displacement;
 
     half4 color = sampleScene(samplePos);
     float total = 1.0;

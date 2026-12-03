@@ -60,7 +60,7 @@ internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float
 
 private const val DrawerSampleFactor = 4f
 private fun drawerGlassProgress(progress: Float): Float {
-    val value = (progress / .74f).coerceIn(0f, 1f)
+    val value = progress.coerceIn(0f, 1f)
     return value * value * (3f - 2f * value)
 }
 
@@ -230,13 +230,15 @@ private fun Modifier.progressiveDrawerBlur(
         edgeRadius = 38.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 10.dp.toPx() / DrawerSampleFactor,
-        distortion = 4.dp.toPx() / DrawerSampleFactor,
+        distortion = 9.dp.toPx() / DrawerSampleFactor,
     )
     var previousStep = -1
     onDrawBehind {
         val value = progress()
         val step = (value * 192).roundToInt()
         if (step == 0) return@onDrawBehind
+        val onset = (value / .22f).coerceIn(0f, 1f)
+        layer.alpha = onset * onset * (3f - 2f * onset)
         val shift = drawerPageShift(size.width, value, rtl)
         if (step != previousStep) {
             previousStep = step
