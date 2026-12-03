@@ -246,8 +246,8 @@ internal fun LessonMenu(
     val hasBlur = backdrop != null
     val graphite = Color(0xFF202125)
     val panelBrush = remember(hasBlur, lightTheme, rtl) {
-        val dense = graphite.copy(alpha = if (!hasBlur) .98f else if (lightTheme) .92f else .84f)
-        val translucentEdge = graphite.copy(alpha = if (!hasBlur) .94f else if (lightTheme) .87f else .72f)
+        val dense = graphite.copy(alpha = if (!hasBlur) .98f else if (lightTheme) .95f else .90f)
+        val translucentEdge = graphite.copy(alpha = if (!hasBlur) .94f else if (lightTheme) .91f else .81f)
         Brush.horizontalGradient(if (rtl) listOf(translucentEdge, dense) else listOf(dense, translucentEdge))
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
