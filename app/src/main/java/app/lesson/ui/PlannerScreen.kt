@@ -143,33 +143,26 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
             lesson.teacher.orEmpty().contains(query, ignoreCase = true)
     }
-    val earlierWeekSubjectIds = remember(lessons, subjects, date, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides, awayDays) {
-        val monday = date.minusDays((date.dayOfWeek.value - 1).toLong())
-        buildSet {
-            for (daysBack in 1 until date.dayOfWeek.value) {
-                val earlierDate = monday.plusDays((date.dayOfWeek.value - 1 - daysBack).toLong())
-                if (earlierDate.toEpochDay() in awayDays) continue
-                val earlierDayClosed = earlierDate.toEpochDay() in closedLessonDays
-                val earlierLessons = LessonTimetable.lessonsOn(
-                    lessons,
-                    earlierDate,
-                    earlierDayClosed,
-                    temporaryBellOverrides[earlierDate.toEpochDay()],
+    val lastSchoolDaySubjectIds = remember(
+        lessons, subjects, date, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides, awayDays,
+    ) {
+        (1 until date.dayOfWeek.value).asSequence()
+            .map { date.minusDays(it.toLong()) }
+            .filter { it.toEpochDay() !in awayDays }
+            .map { previousDate ->
+                val previousDay = previousDate.toEpochDay()
+                val previousLessons = LessonTimetable.lessonsOn(
+                    lessons, previousDate, previousDay in closedLessonDays, temporaryBellOverrides[previousDay],
                 )
-                val earlierEffective = ScheduleChangeResolver.effective(
-                    earlierLessons,
-                    subjects,
-                    earlierDate,
-                    schoolClass,
-                    scheduleChanges,
+                val effective = ScheduleChangeResolver.effective(
+                    previousLessons, subjects, previousDate, schoolClass, scheduleChanges,
                 )
-                earlierEffective.lessons.forEach { earlierLesson ->
-                    val subjectId = earlierEffective.replacementSubjectsByLessonId[earlierLesson.id]?.id
-                        ?: earlierLesson.subjectId
-                    add(subjectId)
+                effective.lessons.mapTo(mutableSetOf()) { lesson ->
+                    effective.replacementSubjectsByLessonId[lesson.id]?.id ?: lesson.subjectId
                 }
             }
-        }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
     }
     val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
     val todayTasks = remember(homework, today) {
@@ -263,11 +256,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             items(dayLessons.take(scheduleLimit),key={"lesson-${it.id}"}) { lesson ->
                 val subject=subjectFor(lesson)
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
-                val lessonIndex = dayLessons.indexOfFirst { it.id == lesson.id }
-                val alreadyPacked = subject != null && (
-                    subject.id in earlierWeekSubjectIds ||
-                        dayLessons.take(lessonIndex.coerceAtLeast(0)).any { subjectFor(it)?.id == subject.id }
-                    )
+                val alreadyPacked = subject?.id in lastSchoolDaySubjectIds
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))

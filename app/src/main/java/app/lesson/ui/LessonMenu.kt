@@ -19,7 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
@@ -51,31 +56,111 @@ internal data class LessonMenuOption(
 internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float =
     width * .065f * progress * if (rtl) -1f else 1f
 
-internal class DrawerBackdrop(val page: GraphicsLayer, val blurred: GraphicsLayer)
+private const val DrawerSampleFactor = 4f
+
+internal class DrawerBackdrop(
+    val page: GraphicsLayer,
+    val sample: GraphicsLayer,
+    val strong: GraphicsLayer,
+    val soft: GraphicsLayer,
+    val composite: GraphicsLayer,
+)
 
 @Composable
 internal fun rememberDrawerBackdrop(enabled: Boolean): DrawerBackdrop? {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val page = rememberGraphicsLayer()
-    val blurred = rememberGraphicsLayer()
-    return remember(page, blurred) { DrawerBackdrop(page, blurred) }
+    val sample = rememberGraphicsLayer()
+    val strong = rememberGraphicsLayer()
+    val soft = rememberGraphicsLayer()
+    val composite = rememberGraphicsLayer()
+    return remember(page, sample, strong, soft, composite) { DrawerBackdrop(page, sample, strong, soft, composite) }
 }
 
 /** Capture the whole screen in its own coordinates, before the page translation. */
 internal fun Modifier.lessonDrawerBackdrop(backdrop: DrawerBackdrop?): Modifier {
     if (backdrop == null) return this
     return drawWithCache {
-        val sampleSize = IntSize(
-            ceil(size.width / 4f).toInt().coerceAtLeast(1),
-            ceil(size.height / 4f).toInt().coerceAtLeast(1),
-        )
-        val radius = 14.dp.toPx() / 4f
-        backdrop.blurred.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+        val sampleSize = drawerSampleSize(size)
+        val strongRadius = 25.dp.toPx() / DrawerSampleFactor
+        val softRadius = 8.dp.toPx() / DrawerSampleFactor
+        backdrop.strong.renderEffect = BlurEffect(strongRadius, strongRadius, TileMode.Clamp)
+        backdrop.soft.renderEffect = BlurEffect(softRadius, softRadius, TileMode.Clamp)
         onDrawWithContent {
             backdrop.page.record { this@onDrawWithContent.drawContent() }
             drawLayer(backdrop.page)
-            backdrop.blurred.record(size = sampleSize) {
-                scale(.25f, .25f, pivot = Offset.Zero) { drawLayer(backdrop.page) }
+            backdrop.sample.record(size = sampleSize) {
+                val scale = 1f / DrawerSampleFactor
+                scale(scale, scale, pivot = Offset.Zero) { drawLayer(backdrop.page) }
+            }
+            backdrop.strong.record(size = sampleSize) { drawLayer(backdrop.sample) }
+            backdrop.soft.record(size = sampleSize) { drawLayer(backdrop.sample) }
+        }
+    }
+}
+
+private fun drawerSampleSize(size: Size) = IntSize(
+    ceil(size.width / DrawerSampleFactor).toInt().coerceAtLeast(1),
+    ceil(size.height / DrawerSampleFactor).toInt().coerceAtLeast(1),
+)
+
+/** Blend two blur radii at quarter resolution. The masks meet at the moving drawer edge. */
+private fun Modifier.drawerBlurGradient(
+    backdrop: DrawerBackdrop?,
+    drawerWidth: Float,
+    rtl: Boolean,
+    progress: () -> Float,
+): Modifier {
+    if (backdrop == null) return this
+    return drawWithCache {
+        val sampleSize = drawerSampleSize(size)
+        val width = size.width / DrawerSampleFactor
+        val height = size.height / DrawerSampleFactor
+        val bounds = Rect(0f, 0f, width, height)
+        val paint = Paint()
+        fun gradient(start: Float, end: Float) = Brush.horizontalGradient(
+            0f to Color.White.copy(alpha = start),
+            1f to Color.White.copy(alpha = end),
+            startX = 0f,
+            endX = 1f,
+        )
+        val softInside = gradient(.95f, .82f)
+        val softOutside = gradient(.82f, 0f)
+        val strongInside = gradient(1f, .54f)
+        val strongOutside = gradient(.54f, 0f)
+
+        onDrawBehind {
+            val value = progress()
+            if (value <= 0f) return@onDrawBehind
+            val covered = (drawerWidth * value / DrawerSampleFactor).coerceIn(0f, width)
+            val shift = drawerPageShift(size.width, value, rtl) / DrawerSampleFactor
+            paint.alpha = value
+            backdrop.composite.record(size = sampleSize) {
+                fun mask(brush: Brush, start: Float, span: Float) {
+                    if (span <= 0f) return
+                    val origin = if (rtl) width - start else start
+                    translate(left = origin) {
+                        scale(if (rtl) -span else span, 1f, pivot = Offset.Zero) {
+                            drawRect(brush, size = Size(1f, height), blendMode = BlendMode.DstIn)
+                        }
+                    }
+                }
+
+                fun pass(layer: GraphicsLayer, inside: Brush, outside: Brush) {
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(bounds, paint)
+                        translate(left = shift) { drawLayer(layer) }
+                        mask(inside, 0f, covered)
+                        mask(outside, covered, width - covered)
+                        canvas.restore()
+                    }
+                }
+
+                pass(backdrop.soft, softInside, softOutside)
+                pass(backdrop.strong, strongInside, strongOutside)
+            }
+            scale(DrawerSampleFactor, DrawerSampleFactor, pivot = Offset.Zero) {
+                drawLayer(backdrop.composite)
             }
         }
     }
@@ -109,7 +194,6 @@ internal fun LessonMenu(
         Brush.horizontalGradient(if (rtl) listOf(clear, dense) else listOf(dense, clear))
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenWidth = with(density) { maxWidth.toPx() }
         val width = minOf(maxWidth * .80f, 390.dp)
         val widthPx = with(density) { width.toPx() }.coerceAtLeast(1f)
         val direction = if (rtl) -1f else 1f
@@ -119,6 +203,7 @@ internal fun LessonMenu(
 
         Box(
             Modifier.fillMaxSize()
+                .drawerBlurGradient(backdrop, widthPx, rtl, progress)
                 .drawBehind {
                     val value = progress()
                     val covered = widthPx * value
@@ -141,17 +226,7 @@ internal fun LessonMenu(
                 .align(Alignment.CenterStart)
                 .graphicsLayer { translationX = drawerTranslation(progress()) }
                 .clip(shape)
-                .drawBehind {
-                    val value = progress()
-                    if (backdrop != null) {
-                        val drawerLeft = (if (rtl) screenWidth - widthPx else 0f) + drawerTranslation(value)
-                        val shift = drawerPageShift(screenWidth, value, rtl)
-                        translate(left = shift - drawerLeft) {
-                            scale(4f, 4f, pivot = Offset.Zero) { drawLayer(backdrop.blurred) }
-                        }
-                    }
-                    drawRect(panelBrush)
-                }
+                .background(panelBrush)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
