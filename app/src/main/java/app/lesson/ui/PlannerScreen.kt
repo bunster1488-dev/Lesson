@@ -249,7 +249,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         if (!todayMode || extraClasses.any { it.occursOn(epochDay) }) item(key = "extra-classes-title") {
             SectionTitle(w.t("Extra classes", "Дополнительные занятия", "Lecții suplimentare"), w.add, onAddExtraClass)
         }
-        items(extraClasses.filter { it.occursOn(epochDay) }.sortedBy { it.startMinute }, key = { "extra-class-${it.id}" }) { extra ->
+        items(extraClasses.mapNotNull { entry -> entry.timeOn(epochDay)?.let { entry to it } }
+            .sortedBy { it.second.startMinute }, key = { "extra-class-${it.first.id}" }) { (extra, slot) ->
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f),
@@ -258,9 +259,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     .lessonTopRim(MaterialTheme.colorScheme.onSurface, 18f)
             ) {
                 Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(timeWidth)) {
-                        Text(time(extra.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                        Text(time(extra.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.width(maxOf(timeWidth, 67.dp * fontScale))) {
+                        Text((if (slot.approximateStart) "≈" else "") + time(slot.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                        Text((if (slot.approximateEnd) "≈" else "") + time(slot.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(extra.title, style = MaterialTheme.typography.titleSmall)

@@ -292,7 +292,7 @@ fun parseTime(value:String, allowEndOfDay:Boolean=false):Int? {
     }
 }
 
-private object AutoColonTimeTransformation : VisualTransformation {
+internal object AutoColonTimeTransformation : VisualTransformation {
     override fun filter(text: androidx.compose.ui.text.AnnotatedString): TransformedText {
         val raw = text.text.filter(Char::isDigit).take(4)
         val shown = if (raw.length >= 2) raw.take(2) + ":" + raw.drop(2) else raw

@@ -342,8 +342,14 @@ import java.util.Locale
     var extraClassDialog by rememberSaveable { mutableStateOf(false) }
     var extraClassTitle by rememberSaveable { mutableStateOf("") }
     var extraClassDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var extraClassStart by rememberSaveable { mutableStateOf("16:00") }
-    var extraClassEnd by rememberSaveable { mutableStateOf("17:00") }
+    var extraClassDayDrafts by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    fun extraDraft(index: Int) = extraClassDayDrafts.getOrNull(index)?.let(ExtraClassDayDraft::decode)
+        ?: ExtraClassDayDraft(index == 7, "16:00", "17:00", false, false)
+    fun updateExtraDraft(index: Int, value: ExtraClassDayDraft) {
+        extraClassDayDrafts = ArrayList((0..7).map { day ->
+            (if (day == index) value else extraDraft(day)).encode()
+        })
+    }
     var extraClassLocation by rememberSaveable { mutableStateOf("") }
     var extraClassEditId by rememberSaveable { mutableStateOf<Long?>(null) }
     var extraClassRepeat by rememberSaveable { mutableStateOf(ExtraClassRepeat.WEEKLY) }
@@ -361,8 +367,22 @@ import java.util.Locale
         extraClassEditId = entry?.id
         extraClassTitle = entry?.title.orEmpty()
         extraClassDate = (entry?.let { LocalDate.ofEpochDay(it.dateEpochDay) } ?: date).toString()
-        extraClassStart = entry?.let { time(it.startMinute) } ?: "16:00"
-        extraClassEnd = entry?.let { time(it.endMinute) } ?: "17:00"
+        val anchor = LocalDate.parse(extraClassDate).dayOfWeek.value
+        val previous = entry?.let {
+            ExtraClassTime(it.startMinute, it.endMinute, it.approximateStart, it.approximateEnd)
+        }
+        extraClassDayDrafts = ArrayList((1..8).map { day ->
+            val slot = if (day == 8) entry?.timeOn(date.toEpochDay()) ?: previous
+                else if (entry == null || entry.weeklyTimes.isEmpty()) previous.takeIf { day == anchor }
+                else entry.weeklyTimes[day]
+            ExtraClassDayDraft(
+                selected = day == 8 || slot != null || entry == null && day == anchor,
+                start = slot?.let { time(it.startMinute) } ?: "16:00",
+                end = slot?.let { time(it.endMinute) } ?: "17:00",
+                approximateStart = slot?.approximateStart ?: false,
+                approximateEnd = slot?.approximateEnd ?: false,
+            ).encode()
+        })
         extraClassLocation = entry?.location.orEmpty()
         extraClassRepeat = entry?.repeat ?: ExtraClassRepeat.WEEKLY
         extraClassError = null
@@ -1141,7 +1161,8 @@ $recognized"""
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 LessonTextField(extraClassTitle, { extraClassTitle = it.take(100); extraClassError = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Activity or subject", "Занятие или предмет", "Activitate sau disciplină")) })
                 LessonOutlinedButton(onClick = { extraClassDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(w.t("Starts", "Первое занятие", "Prima lecție") + " · " +
+                    Text((if (extraClassRepeat == ExtraClassRepeat.ONCE) w.t("Date", "Дата", "Data")
+                        else w.t("Series starts", "Начало серии", "Începutul seriei")) + " · " +
                         LocalDate.parse(extraClassDate).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", w.locale)))
                 }
                 Box {
@@ -1157,9 +1178,28 @@ $recognized"""
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LessonTextField(extraClassStart, { extraClassStart = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("Start", "Начало", "Început")) })
-                    LessonTextField(extraClassEnd, { extraClassEnd = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("End", "Конец", "Sfârșit")) })
+                if (extraClassRepeat == ExtraClassRepeat.ONCE) {
+                    ExtraClassTimesEditor(extraDraft(7)) { updateExtraDraft(7, it); extraClassError = null }
+                } else {
+                    Text(w.t("Days of the week", "Дни недели", "Zilele săptămânii"), style = MaterialTheme.typography.titleSmall)
+                    (0..6).chunked(4).forEach { days ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            days.forEach { index ->
+                                val draft = extraDraft(index)
+                                val day = DayOfWeek.of(index + 1)
+                                FilterChip(
+                                    selected = draft.selected,
+                                    onClick = { updateExtraDraft(index, draft.copy(selected = !draft.selected)); extraClassError = null },
+                                    label = { Text(day.getDisplayName(TextStyle.SHORT, w.locale)) },
+                                )
+                            }
+                        }
+                    }
+                    (0..6).filter { extraDraft(it).selected }.forEach { index ->
+                        val day = DayOfWeek.of(index + 1).getDisplayName(TextStyle.FULL, w.locale)
+                        Text(day.replaceFirstChar { it.titlecase(w.locale) }, style = MaterialTheme.typography.titleSmall)
+                        ExtraClassTimesEditor(extraDraft(index)) { updateExtraDraft(index, it); extraClassError = null }
+                    }
                 }
                 LessonTextField(extraClassLocation, { extraClassLocation = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Place (optional)", "Место (необязательно)", "Loc (opțional)")) })
                 extraClassError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -1169,21 +1209,26 @@ $recognized"""
             LessonButton(enabled = extraClassTitle.isNotBlank(), onClick = {
                 runCatching {
                     val date = LocalDate.parse(extraClassDate.trim())
-                    val start = LocalTime.parse(extraClassStart.trim())
-                    val endMinute = if (extraClassEnd.trim() == "24:00") 1440 else LocalTime.parse(extraClassEnd.trim()).let { it.hour * 60 + it.minute }
+                    val weekly = if (extraClassRepeat == ExtraClassRepeat.ONCE) emptyMap()
+                        else (0..6).filter { extraDraft(it).selected }.associate { it + 1 to extraDraft(it).toTime() }
+                    val slot = if (extraClassRepeat == ExtraClassRepeat.ONCE) extraDraft(7).toTime()
+                        else requireNotNull(weekly.values.firstOrNull())
                     ExtraClassEntry(
                         id = extraClassEditId ?: System.currentTimeMillis().coerceAtLeast(1L),
                         dateEpochDay = date.toEpochDay(),
                         title = extraClassTitle.trim(),
-                        startMinute = start.hour * 60 + start.minute,
-                        endMinute = endMinute,
+                        startMinute = slot.startMinute,
+                        endMinute = slot.endMinute,
                         location = extraClassLocation.trim(),
-                        repeat = extraClassRepeat
+                        repeat = extraClassRepeat,
+                        weeklyTimes = weekly,
+                        approximateStart = slot.approximateStart,
+                        approximateEnd = slot.approximateEnd,
                     )
                 }.onSuccess { item ->
                     vm.preferences(prefs.copy(extraClasses = (prefs.extraClasses.filterNot { it.id == item.id } + item).takeLast(50)))
                     extraClassDialog = false
-                }.onFailure { extraClassError = w.t("Enter a valid date and a time range where the end is later than the start.", "Введите правильную дату и время; конец должен быть позже начала.", "Introdu o dată și un interval valide; sfârșitul trebuie să fie după început.") }
+                }.onFailure { extraClassError = w.t("Choose at least one day and enter valid times. The end must be after the start.", "Выбери хотя бы один день и проверь время. Окончание должно быть позже начала.", "Alege cel puțin o zi și verifică orele. Sfârșitul trebuie să fie după început.") }
             }) { Text(w.save) }
         },
         dismissButton = { LessonTextButton(onClick = { extraClassDialog = false }) { Text(w.cancel) } }
