@@ -35,3 +35,8 @@
 - [x] Preview and validate backup data together off the UI thread and update Today across day changes.
 - [ ] Exercise export in multiple SAF providers, qualify actual MediaPipe inference, run API 36 runtime QA, and finish the rest of the Android 7.0 acceptance matrix.
 - [ ] Begin Lesson Wear after the Android acceptance gate.
+
+## Коррекция плотности меню после 8.67
+
+- [x] Восстановить плотность панели до 8.66 и убрать плотную подложку справа, сохранив широкий градиент размытия.
+- [ ] Подтвердить вид и плавность на физическом телефоне и проверить путь Android 12.

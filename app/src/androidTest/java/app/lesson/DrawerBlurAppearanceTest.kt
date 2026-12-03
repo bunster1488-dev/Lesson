@@ -84,13 +84,13 @@ class DrawerBlurAppearanceTest {
         save(full,"drawer-blur-full.png")
         println("Drawer far-edge contrast: closed=$closed, half=${farEdgeContrast(half)}, mostly=$mostlyBlurred, full=$blurred")
         // The partially opened panel must already soften the far edge, while its
-        // final, stronger 95% frosted state is checked separately below.
+        // final, stronger blur is checked separately below.
         assertTrue("After the panel passes half of the screen, blur must reach its far edge: $mostlyBlurred",mostlyBlurred<.45f)
         assertTrue("Full opening must blur even x=96–99% of the screen: $blurred",blurred<.1f)
         val fullPixels=full.toPixelMap()
         val broadSignal=fullPixels[(full.width*.97f).toInt(),(full.height*.20f).toInt()].luminance()-
             fullPixels[(full.width*.97f).toInt(),(full.height*.85f).toInt()].luminance()
-        assertTrue("Frost must preserve broad backdrop shapes, rather than paint a flat overlay: $broadSignal",broadSignal>.002f)
+        assertTrue("Frost must preserve broad backdrop shapes, rather than paint a flat overlay: $broadSignal",broadSignal>.25f)
         compose.runOnIdle{progress.floatValue=0f}
         assertTrue("Closing must remove the blur and restore sharp pixels",farEdgeContrast(compose.onRoot().captureToImage())>.9f)
     }

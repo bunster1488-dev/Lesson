@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,13 +59,6 @@ internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float
     width * .065f * progress * if (rtl) -1f else 1f
 
 private const val DrawerSampleFactor = 4f
-private val DrawerFrostBase = Brush.horizontalGradient(
-    0f to Color(0xFF202125), .8f to Color(0xFF202125),
-    .85f to Color(0xFF202125).copy(alpha = .84375f),
-    .9f to Color(0xFF202125).copy(alpha = .5f),
-    .95f to Color(0xFF202125).copy(alpha = .15625f),
-    1f to Color.Transparent, startX = 0f, endX = 1f,
-)
 private fun drawerGlassProgress(progress: Float): Float {
     val value = progress.coerceIn(0f, 1f)
     return value * value * (3f - 2f * value)
@@ -81,18 +73,6 @@ private fun drawerBlurFeatherWidth(screenWidth: Float, drawerWidth: Float, progr
     // screen once the moving panel has passed its midpoint, including under-panel blur.
     return (screenWidth - drawerWidth).coerceAtLeast(0f) *
         (1.25f + 6.15f * smoothSettling) * value
-}
-
-private fun DrawScope.drawDrawerFrostBase(drawerWidth: Float, progress: Float, rtl: Boolean) {
-    val covered = drawerWidth * progress
-    val feather = drawerBlurFeatherWidth(size.width, drawerWidth, progress)
-    drawRect(Color(0xFF202125), topLeft = Offset(if (rtl) size.width-covered else 0f, 0f),
-        size = Size(covered, size.height))
-    if (feather > 0f) translate(left = if (rtl) size.width-covered else covered) {
-        scale(if (rtl) -feather else feather, 1f, pivot = Offset.Zero) {
-            drawRect(DrawerFrostBase, size = Size(1f, size.height))
-        }
-    }
 }
 
 internal class DrawerBackdrop(
@@ -172,8 +152,15 @@ private fun Modifier.drawerBlurGradient(
         )
         val softInside = gradient(1f, .86f)
         val softOutside = exteriorMask(.86f, .80f)
-        val strongInside = gradient(1f, .68f)
-        val strongOutside = exteriorMask(.68f, .44f)
+        val strongInside = gradient(1f, 1f)
+        val strongOutside = Brush.horizontalGradient(
+            0f to Color.White,
+            .65f to Color.White,
+            .8f to Color.White.copy(alpha = .65f),
+            1f to Color.Transparent,
+            startX = 0f,
+            endX = 1f,
+        )
         val strong = 44.dp.toPx() / DrawerSampleFactor
         val soft = 19.dp.toPx() / DrawerSampleFactor
         var previousStep = -1
@@ -197,8 +184,6 @@ private fun Modifier.drawerBlurGradient(
             val right = if (rtl) width else painted
             val bounds = Rect(left, 0f, right, height)
             backdrop.composite.record(size = sampleSize) {
-                // Composite filtered pixels over matte glass, not over a second sharp scene.
-                drawDrawerFrostBase(drawer, value, rtl)
                 fun mask(brush: Brush, start: Float, span: Float) {
                     if (span <= 0f) return
                     val origin = if (rtl) width - start else start
@@ -243,8 +228,8 @@ private fun Modifier.progressiveDrawerBlur(
         width = dimensions.width.toFloat(),
         height = dimensions.height.toFloat(),
         rtl = rtl,
-        strongRadius = 54.dp.toPx() / DrawerSampleFactor,
-        edgeRadius = 24.dp.toPx() / DrawerSampleFactor,
+        strongRadius = 68.dp.toPx() / DrawerSampleFactor,
+        edgeRadius = 32.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 16.dp.toPx() / DrawerSampleFactor,
     )
@@ -254,7 +239,6 @@ private fun Modifier.progressiveDrawerBlur(
         val step = (value * 192).roundToInt()
         if (step == 0) return@onDrawBehind
         val shift = drawerPageShift(size.width, value, rtl)
-        drawDrawerFrostBase(drawerWidth, value, rtl)
         if (step != previousStep) {
             previousStep = step
             layer.renderEffect = blur.effect(
@@ -291,21 +275,24 @@ internal fun LessonMenu(
     val accent = scheme.primary
     val hasBlur = backdrop != null
     val graphite = Color(0xFF202125)
-    val panelBrush = remember(rtl) {
+    val lightTheme = scheme.surface.luminance() > .5f
+    val panelBrush = remember(hasBlur, lightTheme, rtl) {
+        val dense = if (!hasBlur) .96f else if (lightTheme) .925f else .87f
+        val edge = if (!hasBlur) .92f else if (lightTheme) .88f else .77f
         val stops = listOf(0f to 0f, .25f to .16f, .55f to .52f, .8f to .84f, 1f to 1f)
             .map { (position, blend) ->
-                (if (rtl) 1f - position else position) to graphite.copy(alpha = 1f - .02f * blend)
+                (if (rtl) 1f - position else position) to graphite.copy(alpha = dense + (edge - dense) * blend)
             }
             .sortedBy { it.first }
         Brush.horizontalGradient(*stops.toTypedArray())
     }
     val scrimBrush = remember(graphite) {
         Brush.horizontalGradient(
-            0f to graphite,
-            .18f to graphite.copy(alpha = .98f),
-            .45f to graphite.copy(alpha = .93f),
-            .70f to graphite.copy(alpha = .82f),
-            .88f to graphite.copy(alpha = .58f),
+            0f to graphite.copy(alpha = .09f),
+            .18f to graphite.copy(alpha = .085f),
+            .45f to graphite.copy(alpha = .064f),
+            .70f to graphite.copy(alpha = .033f),
+            .88f to graphite.copy(alpha = .009f),
             1f to Color.Transparent,
             startX = 0f,
             endX = 1f,
@@ -329,7 +316,7 @@ internal fun LessonMenu(
                     if (feather > 0f) {
                         translate(left = if (rtl) size.width - covered else covered) {
                             scale(if (rtl) -feather else feather, 1f, pivot = Offset.Zero) {
-                                drawRect(scrimBrush, alpha = .95f * drawerGlassProgress(value), size = Size(1f, size.height))
+                                drawRect(scrimBrush, alpha = drawerGlassProgress(value), size = Size(1f, size.height))
                             }
                         }
                     }
@@ -346,12 +333,7 @@ internal fun LessonMenu(
                 .align(Alignment.CenterStart)
                 .graphicsLayer { translationX = drawerTranslation(progress()) }
                 .clip(shape)
-                .drawBehind {
-                    // Fade only the frosted surface, never the menu's text or touch targets.
-                    val start = if (hasBlur) .68f else .90f
-                    val density = start + (.95f - start) * drawerGlassProgress(progress())
-                    drawRect(panelBrush, alpha = density)
-                }
+                .background(panelBrush)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,

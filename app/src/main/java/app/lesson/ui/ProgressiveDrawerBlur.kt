@@ -94,6 +94,12 @@ half4 main(float2 pos) {
         color += (sampleScene(pos + delta) + sampleScene(pos - delta)) * half(weight);
         total += 2.0 * weight;
     }
-    return color * (opacity / half(total));
+    half4 filtered = color / half(total);
+    if (maskOutput > 0.5 && filtered.a > 0.001) {
+        // The filtered scene replaces the original within the feather mask.
+        // Restore coverage lost while sampling the edges of the render layer.
+        return half4(filtered.rgb / filtered.a, 1.0) * opacity;
+    }
+    return filtered * opacity;
 }
 """

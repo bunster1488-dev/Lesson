@@ -83,3 +83,5 @@ Dispatch follows current machine load and scope isolation. No lifetime dispatch 
 
 - Agent00/root: shared progressive under-panel/exposed frost, smooth radius/coverage/density, matte composite base, API36 pixel regressions and exact APK8.66 verification.
 - Agent05 replacement /root/drawer_render_review: one real scoped read-only rendering review,2 relevant source files + intermediate screenshots; found Android12 sharp-copy path and edge-detail defect. No files changed or tests run by the reviewer. Root applied the common-base fix to both paths and ran3 passing API36 tests; final arm64 physical/Android12 qualification remains open.
+
+- Drawer density follow-up. `/root/drawer_translucency_review` completed one read-only rendering review of both blur paths and the pixel test. Identified the opaque base and the 95% tint as separate contributors, and recommended the previous tint and a stronger background visibility assertion. No agent edits or builds.
