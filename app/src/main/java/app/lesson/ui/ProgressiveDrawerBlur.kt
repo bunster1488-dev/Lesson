@@ -13,7 +13,6 @@ internal class ProgressiveDrawerBlur(
     private val rtl: Boolean,
     private val strongRadius: Float,
     private val edgeRadius: Float,
-    private val exposedRadius: Float,
     private val transitionWidth: Float,
     prefilterRadius: Float,
 ) {
@@ -46,7 +45,7 @@ internal class ProgressiveDrawerBlur(
 
     private fun setGeometry(shader: RuntimeShader, covered: Float, shift: Float, featherWidth: Float) {
         shader.setFloatUniform("geometry", covered, shift, if (rtl) -1f else 1f, transitionWidth)
-        shader.setFloatUniform("radii", strongRadius, edgeRadius, exposedRadius)
+        shader.setFloatUniform("radii", strongRadius, edgeRadius)
         shader.setFloatUniform("featherWidth", featherWidth)
     }
 }
@@ -56,7 +55,7 @@ uniform shader scene;
 uniform float2 texSize;
 uniform float2 axis;
 uniform float4 geometry;
-uniform float3 radii;
+uniform float2 radii;
 uniform float maskOutput;
 uniform float featherWidth;
 
@@ -71,10 +70,10 @@ half4 main(float2 pos) {
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
     // Move and narrow the feather while retaining a constant blur under the drawer.
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
-    float fade = 1.0 - smoothstep(0.65, 1.0, exposed);
-    float radiusAtEdge = mix(radii.y, radii.x, inner);
-    float radius = mix(radiusAtEdge, radii.z, smoothstep(0.0, 0.22, exposed)) * fade;
-    half opacity = half(mix(1.0, fade, maskOutput));
+    float radius = mix(radii.y, radii.x, inner) * (1.0 - smoothstep(0.0, 1.0, exposed));
+    // Keep the sharp copy hidden until the continuous blur has already softened.
+    float opacityFade = 1.0 - smoothstep(0.40, 1.0, exposed);
+    half opacity = half(mix(1.0, opacityFade, maskOutput));
     if (radius < 0.05) {
         return sampleScene(pos) * opacity;
     }

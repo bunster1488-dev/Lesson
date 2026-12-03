@@ -5,3 +5,4 @@
 - Use one Gradle build and at most one emulator at a time. Record verification against the exact artifact. Keep local host state and credentials out of version control.
 - Apply data-model upgrades with additive migrations and backup compatibility tests. Keep Android and Wear results distinct.
 - Use FEATURE_MATRIX.md to track gaps. Complete Android acceptance before Wear synchronization and implementation.
+- After every user message about Lesson, before returning the result, refresh the project handoff with new decisions, verified results and open work. Use AI Memory when connected; otherwise update local .ai-memory/HANDOFF.md and update .ai-memory/STATE.md only for durable changes. Keep one current summary, skip repeated details, and never record credentials or personal data.
