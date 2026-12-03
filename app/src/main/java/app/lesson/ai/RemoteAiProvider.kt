@@ -69,8 +69,8 @@ internal class RemoteAiProvider(
                 val body = (if (status in 200..299) request.inputStream else request.errorStream)
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (status !in 200..299) {
-                    val message = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
-                    val failure = RemoteAiHttpException(status, "AI API ($status): ${message.ifBlank { "проверьте ключ, модель и квоту" }.take(180)}")
+                    val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
+                    val failure = request.httpFailure(status, error)
                     if (singleRequest) throw failure
                     if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
                         visionFallbackTried = true
@@ -88,6 +88,11 @@ internal class RemoteAiProvider(
                 }
                 val response = runCatching { JSONObject(body) }.getOrElse {
                     throw RemoteAiResponseException("AI API вернул некорректный ответ.")
+                }
+                if (singleRequest) response.optJSONObject("error")?.let { error ->
+                    val code = error.optInt("code")
+                    if (code in 400..599) throw request.httpFailure(code, error)
+                    throw RemoteAiResponseException("AI API вернул ошибку вместо результата.")
                 }
                 val choices = response.optJSONArray("choices") ?: throw RemoteAiResponseException("AI API вернул пустой ответ.")
                 val responseContent = choices.optJSONObject(0)?.optJSONObject("message")?.opt("content")
@@ -147,7 +152,34 @@ internal class RemoteAiProvider(
 
 internal data class RemoteBookPageImage(val title: String, val pageNumber: Int, val jpegBytes: ByteArray)
 
-internal class RemoteAiHttpException(val status: Int, message: String) : IOException(message) {
+private fun HttpURLConnection.httpFailure(status: Int, error: JSONObject?): RemoteAiHttpException {
+    val metadata = error?.optJSONObject("metadata")
+    val metadataHeaders = metadata?.optJSONObject("headers")
+    fun header(name: String): String? = getHeaderField(name)?.takeIf { it.isNotBlank() }
+        ?: metadataHeaders?.let { headers ->
+            headers.keys().asSequence().firstOrNull { it.equals(name, ignoreCase = true) }
+                ?.let { headers.optString(it).takeIf(String::isNotBlank) }
+        }
+    val message = error?.optString("message").orEmpty()
+    return RemoteAiHttpException(
+        status, "AI API ($status): ${message.ifBlank { "проверьте ключ, модель и квоту" }.take(180)}",
+        retryAfter = header("Retry-After"),
+        rateLimitReset = header("X-RateLimit-Reset"),
+        limitSource = metadata?.optString("limit_source").orEmpty().ifBlank { metadata?.optString("reason").orEmpty() },
+        errorCode = error?.optString("code").orEmpty(),
+        providerMessage = message.take(300),
+    )
+}
+
+internal class RemoteAiHttpException(
+    val status: Int,
+    message: String,
+    val retryAfter: String? = null,
+    val rateLimitReset: String? = null,
+    val limitSource: String = "",
+    val errorCode: String = "",
+    val providerMessage: String = "",
+) : IOException(message) {
     val retryable = status == 408 || status == 409 || status == 425 || status == 429 || status in 500..599
 }
 

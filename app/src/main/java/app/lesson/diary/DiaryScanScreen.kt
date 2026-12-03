@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
@@ -36,7 +37,11 @@ import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -68,23 +73,45 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
     var connecting by remember { mutableStateOf(false) }
     var connectionError by remember { mutableStateOf(false) }
     var connectionMessage by remember { mutableStateOf<String?>(null) }
+    val selectedProfile = namedProviders.firstOrNull { it.name == selectedProviderName }
+    val providerIdentity = endpoint.trim().trimEnd('/') to visionModel.trim()
+    val savedIdentity = if (selectedProviderName.isBlank()) savedProvider?.let { it.endpoint to it.model }
+        else selectedProfile?.let { it.endpoint to it.model }
+    val matchingSavedKey = if (selectedProviderName.isBlank()) savedProvider?.endpoint == providerIdentity.first
+        else selectedProfile?.endpoint == providerIdentity.first
+    var operation by remember { mutableStateOf<Job?>(null) }
+    var waitMillis by remember { mutableStateOf<Long?>(null) }
+    val cooldowns = remember { mutableStateMapOf<Pair<String, String>, Long>() }
+    val cooldown = cooldowns[providerIdentity]
+    var remainingSeconds by remember(cooldown) {
+        mutableLongStateOf(cooldown?.let(::remainingVisionSeconds) ?: 0L)
+    }
+    LaunchedEffect(cooldown) {
+        if (cooldown != null) {
+            while (remainingSeconds > 0L) {
+                delay(250L)
+                remainingSeconds = remainingVisionSeconds(cooldown)
+            }
+        }
+    }
     val configured = when (mode) {
         ScanMode.LOCAL -> true
         ScanMode.GOOGLE -> hasCloudKey
-        ScanMode.PROVIDER -> savedProvider?.let {
-            if (selectedProviderName.isNotBlank()) namedProviders.any { profile -> profile.name == selectedProviderName } && providerKey.isBlank()
-            else endpoint.trim().trimEnd('/') == it.endpoint && visionModel.trim() == it.model && providerKey.isBlank()
-        } == true || selectedProviderName.isNotBlank() && namedProviders.any { it.name == selectedProviderName } && providerKey.isBlank()
+        ScanMode.PROVIDER -> savedIdentity == providerIdentity && providerKey.isBlank()
+    }
+    val cooldownActive = mode == ScanMode.PROVIDER && remainingSeconds > 0L
+
+    suspend fun loadSelectedProvider() = withContext(Dispatchers.IO) {
+        if (selectedProviderName.isBlank()) RemoteAiConfigStore.load(context)
+        else RemoteAiConfigStore.loadNamed(context, selectedProviderName)
     }
 
     suspend fun verifyProvider() {
-        val saved = selectedProviderName.takeIf(String::isNotBlank)?.let { RemoteAiConfigStore.loadNamed(context, it) }
-            ?: RemoteAiConfigStore.load(context)
         val key = providerKey.ifBlank {
-            saved?.apiKey?.takeIf { saved.endpoint.equals(endpoint.trim().trimEnd('/'), ignoreCase = false) }.orEmpty()
+            loadSelectedProvider()?.takeIf { it.endpoint == providerIdentity.first }?.apiKey.orEmpty()
         }
         val config = RemoteAiConfigStore.validate(endpoint, visionModel, key)
-        RemoteDiaryOcr.checkConnection(config)
+        RemoteDiaryOcr.checkConnection(config) { waitMillis = it }
         withContext(Dispatchers.IO) {
             if (selectedProviderName.isNotBlank()) RemoteAiConfigStore.saveNamed(context, selectedProviderName, config.endpoint, config.model, config.apiKey)
             else RemoteAiConfigStore.save(context, config.endpoint, config.model, config.apiKey)
@@ -95,52 +122,70 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
     }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
 
-    suspend fun scan(bitmap: Bitmap) {
+    fun visionError(error: Exception): String {
+        if (error is RemoteAiHttpException && error.visionLimit() != null) {
+            error.visionServerWaitMillis(System.currentTimeMillis())?.takeIf { it > 0L }?.let { interval ->
+                val now = SystemClock.elapsedRealtime()
+                cooldowns[providerIdentity] = now + interval.coerceAtMost(Long.MAX_VALUE - now)
+            }
+        }
+        return describeVisionError(w, error)
+    }
+
+    suspend fun scan(image: Bitmap) {
         val ocr = when (mode) {
-            ScanMode.LOCAL -> DiaryOcr.recognize(context, bitmap)
-            ScanMode.GOOGLE -> CloudVisionOcr.recognize(context, bitmap)
+            ScanMode.LOCAL -> DiaryOcr.recognize(context, image)
+            ScanMode.GOOGLE -> CloudVisionOcr.recognize(context, image)
             ScanMode.PROVIDER -> {
-                val config = selectedProviderName.takeIf(String::isNotBlank)?.let { RemoteAiConfigStore.loadNamed(context, it) }
-                    ?: RemoteAiConfigStore.load(context)
-                    ?: error("Сначала проверьте и сохраните подключение.")
-                try {
-                    RemoteDiaryOcr.recognize(config, bitmap)
-                } catch (http: RemoteAiHttpException) {
-                    error(w.t("Vision API error ${http.status}. Check the key, model and quota.", "Ошибка Vision API ${http.status}. Проверьте ключ, модель и квоту.", "Eroare Vision API ${http.status}. Verifică cheia, modelul și cota."))
+                val config = loadSelectedProvider()
+                if (config == null || (config.endpoint to config.model) != providerIdentity || providerKey.isNotBlank()) {
+                    throw VisionConfigurationException()
                 }
+                RemoteDiaryOcr.recognize(config, image) { waitMillis = it }
             }
         }
         result = ocr
         text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
     }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            busy = true; problem = null; result = null
+
+    fun startScan(uri: Uri? = null, cameraCapture: Boolean = false) {
+        if (busy || connecting) return
+        busy = true
+        problem = null
+        result = null
+        text = ""
+        operation = scope.launch {
             try {
-                val decoded = withContext(Dispatchers.IO) { decodeBounded(context, uri) }
-                bitmap = decoded
-                scan(decoded)
-            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-            catch (e: Exception) { problem = e.message ?: w.t("Could not read this image. Try a clearer, evenly lit photo.", "Не удалось распознать снимок. Попробуйте более чёткое фото при ровном освещении.", "Imaginea nu a putut fi citită. Încearcă o fotografie mai clară și iluminată uniform.") }
-            finally { busy = false }
+                val image = if (uri == null) {
+                    bitmap ?: return@launch
+                } else {
+                    bitmap = null
+                    withContext(Dispatchers.IO) { decodeBounded(context, uri) }.also { bitmap = it }
+                }
+                scan(image)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                problem = if (mode == ScanMode.PROVIDER) visionError(error)
+                    else error.message ?: w.t("Could not recognize the photo.", "Не удалось распознать снимок.", "Fotografia nu a putut fi recunoscută.")
+            } finally {
+                if (cameraCapture && uri != null) {
+                    withContext(NonCancellable + Dispatchers.IO) { runCatching { context.contentResolver.delete(uri, null, null) } }
+                    cameraUri = null
+                }
+                waitMillis = null
+                busy = false
+            }
         }
+    }
+
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) startScan(uri)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
         val uri = cameraUri
-        if (captured && uri != null) scope.launch {
-            busy = true; problem = null; result = null
-            try {
-                val decoded = withContext(Dispatchers.IO) { decodeBounded(context, uri) }
-                bitmap = decoded
-                scan(decoded)
-            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-            catch (e: Exception) { problem = e.message ?: w.t("Could not recognize the photo. Try importing a higher-resolution image.", "Не удалось распознать снимок. Попробуйте импортировать фото в более высоком разрешении.", "Fotografia nu a putut fi recunoscută. Încearcă o imagine cu rezoluție mai mare.") }
-            finally {
-                withContext(Dispatchers.IO) { runCatching { context.contentResolver.delete(uri, null, null) } }
-                cameraUri = null
-                busy = false
-            }
-        } else if (uri != null) {
+        if (captured && uri != null) startScan(uri, cameraCapture = true)
+        else if (uri != null) {
             runCatching { context.contentResolver.delete(uri, null, null) }
             cameraUri = null
         }
@@ -211,14 +256,14 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                         ), style = MaterialTheme.typography.bodySmall)
                     }
                     ScanMode.PROVIDER -> {
-                        val editable = !busy && !connecting
+                        val editable = source == mode && !busy && !connecting
                         Text(w.t(
                             "Use a vision model with an OpenAI-compatible API. The connection check sends a test image. Scans go to the saved provider.",
                             "Нужна модель с поддержкой изображений и API, совместимым с OpenAI. Проверка отправляет тестовую картинку. Фото при сканировании получит сохранённый провайдер.",
                             "Alege un model cu suport pentru imagini și API compatibil OpenAI. Verificarea trimite o imagine de test.",
                         ), style = MaterialTheme.typography.bodySmall)
                         Box {
-                            OutlinedButton(onClick = { namedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { namedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = editable) {
                                 Text(if (selectedProviderName.isBlank()) w.t("Use active AI provider", "Использовать активный AI-провайдер", "Folosește furnizorul AI activ") else selectedProviderName)
                             }
                             DropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
@@ -243,29 +288,40 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                         LessonTextField(visionModel, { visionModel = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text(w.t("Vision model ID", "ID Vision-модели", "ID model Vision")) })
                         LessonTextField(providerKey, { providerKey = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true,
                             label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(),
-                            supportingText = { if (savedProvider != null && endpoint.trim().trimEnd('/') == savedProvider?.endpoint) Text(w.t("Leave blank to keep the saved key.", "Оставьте пустым, чтобы использовать сохранённый ключ.", "Lasă gol pentru a păstra cheia salvată.")) })
-                        if (connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            supportingText = { if (matchingSavedKey) Text(w.t("Leave blank to keep the saved key.", "Оставьте пустым, чтобы использовать сохранённый ключ.", "Lasă gol pentru a păstra cheia salvată.")) })
+                        if (connecting) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            waitMillis?.let { Text(visionWait(w, it)) }
+                            LessonTextButton(onClick = { operation?.cancel() }) { Text(w.cancel) }
+                        }
                         LessonButton(
-                            onClick = { scope.launch {
+                            onClick = {
                                 connecting = true
                                 connectionMessage = null
-                                try {
-                                    verifyProvider()
-                                    connectionError = false
-                                    connectionMessage = w.t("Vision works. Provider saved.", "Модель прочитала картинку. Провайдер сохранён.", "Modelul a citit imaginea. Furnizor salvat.")
-                                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-                                catch (http: RemoteAiHttpException) {
-                                    connectionError = true
-                                    connectionMessage = w.t("Vision request failed (${http.status}). Check the key, model and quota.", "Ошибка Vision API (${http.status}). Проверьте ключ, модель и квоту.", "Eroare Vision (${http.status}). Verifică cheia, modelul și cota.")
-                                } catch (error: Exception) {
-                                    connectionError = true
-                                    connectionMessage = if (error is IllegalArgumentException || error is IllegalStateException) error.message else null
-                                    if (connectionMessage.isNullOrBlank()) connectionMessage = w.t("Connection failed. Check the address and network.", "Не удалось подключиться. Проверьте адрес и сеть.", "Conexiunea a eșuat. Verifică adresa și rețeaua.")
-                                } finally { connecting = false }
-                            } },
-                            enabled = editable && endpoint.isNotBlank() && visionModel.isNotBlank() &&
-                                (providerKey.isNotBlank() || selectedProviderName.isNotBlank() || endpoint.trim().trimEnd('/') == savedProvider?.endpoint),
+                                operation = scope.launch {
+                                    try {
+                                        verifyProvider()
+                                        connectionError = false
+                                        connectionMessage = w.t("Vision works. Provider saved.", "Модель прочитала картинку. Провайдер сохранён.", "Modelul a citit imaginea. Furnizor salvat.")
+                                    } catch (cancel: CancellationException) {
+                                        throw cancel
+                                    } catch (error: Exception) {
+                                        connectionError = true
+                                        connectionMessage = visionError(error)
+                                    } finally {
+                                        waitMillis = null
+                                        connecting = false
+                                    }
+                                }
+                            },
+                            enabled = source == mode && editable && !cooldownActive &&
+                                endpoint.isNotBlank() && visionModel.isNotBlank() &&
+                                (providerKey.isNotBlank() || matchingSavedKey),
                         ) { Text(w.t("Check connection", "Проверить подключение", "Verifică conexiunea")) }
+                        if (cooldownActive && source == mode) {
+                            Text(w.t("Available in $remainingSeconds s", "Доступно через $remainingSeconds с", "Disponibil în $remainingSeconds s"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (selectedProviderName.isNotBlank()) LessonTextButton(onClick = {
                             RemoteAiConfigStore.deleteNamed(context, selectedProviderName)
                             namedProviders = RemoteAiConfigStore.namedProviders(context)
@@ -284,11 +340,32 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy && !connecting && configured) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
-            LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy && !connecting && configured) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
+            LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy && !connecting && configured && !cooldownActive) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
+            LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy && !connecting && configured && !cooldownActive) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
         }
-        if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (mode != ScanMode.LOCAL) w.t("Sending the selected page securely over HTTPS for handwriting recognition…", "Передаём выбранную страницу по HTTPS для распознавания почерка…", "Pagina aleasă este trimisă prin HTTPS pentru recunoașterea scrisului…") else w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            val wait = waitMillis
+            Text(
+                if (wait != null) visionWait(w, wait)
+                else if (mode != ScanMode.LOCAL) w.t("Recognizing the selected photo…", "Распознаём выбранное фото…", "Recunoaștem fotografia aleasă…")
+                else w.t("Loading local OCR models and reading lines…", "Загрузка локальных OCR-моделей и распознавание строк…", "Se încarcă modelele OCR locale și se citesc rândurile…"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LessonTextButton(onClick = { operation?.cancel() }) { Text(w.cancel) }
+        }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (bitmap != null && result == null && !busy && !connecting) {
+            val retryLabel = when (mode) {
+                ScanMode.LOCAL -> w.t("Read this photo on device", "Распознать это фото на устройстве", "Recunoaște fotografia pe dispozitiv")
+                ScanMode.GOOGLE -> w.t("Send this photo to Google Cloud Vision", "Отправить это фото в Google Cloud Vision", "Trimite fotografia la Google Cloud Vision")
+                ScanMode.PROVIDER -> {
+                    val host = runCatching { Uri.parse(providerIdentity.first).host }.getOrNull().orEmpty()
+                    w.t("Send this photo to $host again", "Отправить это фото в $host ещё раз", "Retrimite fotografia la $host")
+                }
+            }
+            LessonOutlinedButton(onClick = { startScan() }, enabled = configured && !cooldownActive) { Text(retryLabel) }
+        }
         result?.let { ocr ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
