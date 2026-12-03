@@ -36,8 +36,8 @@ android {
         applicationId = "app.lesson"
         minSdk = 26
         targetSdk = 36
-        versionCode = 61
-        versionName = "8.60"
+        versionCode = 62
+        versionName = "8.61"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

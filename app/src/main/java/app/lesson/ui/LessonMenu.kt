@@ -60,7 +60,8 @@ internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float
 
 private const val DrawerSampleFactor = 4f
 private fun drawerFeatherWidth(screenWidth: Float, drawerWidth: Float, progress: Float): Float =
-    (screenWidth - drawerWidth).coerceAtLeast(0f) * progress
+    // On full opening the feather finishes beyond the viewport, so the sharp page stays hidden.
+    (screenWidth - drawerWidth).coerceAtLeast(0f) * 1.55f * progress
 
 internal class DrawerBackdrop(
     val page: GraphicsLayer,
@@ -130,10 +131,10 @@ private fun Modifier.drawerBlurGradient(
         )
         fun exteriorMask(opacity: Float) = Brush.horizontalGradient(
             0f to Color.White.copy(alpha = opacity),
-            .17f to Color.White.copy(alpha = opacity * .85f),
-            .48f to Color.White.copy(alpha = opacity * .85f),
-            .70f to Color.White.copy(alpha = opacity * .52f),
-            .85f to Color.White.copy(alpha = opacity * .17f),
+            .18f to Color.White,
+            .65f to Color.White,
+            .78f to Color.White.copy(alpha = .69f),
+            .90f to Color.White.copy(alpha = .20f),
             1f to Color.Transparent,
             startX = 0f,
             endX = 1f,
@@ -143,7 +144,7 @@ private fun Modifier.drawerBlurGradient(
         val strongInside = gradient(1f, .68f)
         val strongOutside = exteriorMask(.68f)
         val strong = 44.dp.toPx() / DrawerSampleFactor
-        val soft = 21.dp.toPx() / DrawerSampleFactor
+        val soft = 25.dp.toPx() / DrawerSampleFactor
         backdrop.strong.renderEffect = BlurEffect(strong, strong, TileMode.Clamp)
         backdrop.soft.renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
 
@@ -205,6 +206,7 @@ private fun Modifier.progressiveDrawerBlur(
         rtl = rtl,
         strongRadius = 54.dp.toPx() / DrawerSampleFactor,
         edgeRadius = 23.dp.toPx() / DrawerSampleFactor,
+        exposedRadius = 52.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 8.dp.toPx() / DrawerSampleFactor,
     )
