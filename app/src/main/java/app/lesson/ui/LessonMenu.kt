@@ -127,8 +127,8 @@ private fun Modifier.drawerBlurGradient(
             startX = 0f,
             endX = 1f,
         )
-        val softInside = gradient(1f, .94f)
-        val softOutside = gradient(.94f, 0f)
+        val softInside = gradient(1f, .97f)
+        val softOutside = gradient(.97f, 0f)
         val strongInside = gradient(1f, .68f)
         val strongOutside = gradient(.68f, 0f)
         fun radiusSteps(maxRadius: Float): List<BlurEffect?> {
@@ -140,7 +140,7 @@ private fun Modifier.drawerBlurGradient(
             }
         }
         val strongRadii = radiusSteps(44.dp.toPx())
-        val softRadii = radiusSteps(18.dp.toPx())
+        val softRadii = radiusSteps(21.dp.toPx())
 
         onDrawBehind {
             val value = progress()
@@ -198,7 +198,7 @@ private fun Modifier.progressiveDrawerBlur(
         height = dimensions.height.toFloat(),
         rtl = rtl,
         strongRadius = 54.dp.toPx() / DrawerSampleFactor,
-        edgeRadius = 19.dp.toPx() / DrawerSampleFactor,
+        edgeRadius = 23.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 8.dp.toPx() / DrawerSampleFactor,
     )
@@ -246,9 +246,24 @@ internal fun LessonMenu(
     val hasBlur = backdrop != null
     val graphite = Color(0xFF202125)
     val panelBrush = remember(hasBlur, lightTheme, rtl) {
-        val dense = graphite.copy(alpha = if (!hasBlur) .98f else if (lightTheme) .95f else .90f)
-        val translucentEdge = graphite.copy(alpha = if (!hasBlur) .94f else if (lightTheme) .91f else .81f)
-        Brush.horizontalGradient(if (rtl) listOf(translucentEdge, dense) else listOf(dense, translucentEdge))
+        val dense = if (!hasBlur) .98f else if (lightTheme) .945f else .89f
+        val edge = if (!hasBlur) .94f else if (lightTheme) .90f else .79f
+        val stops = listOf(0f to 0f, .25f to .16f, .55f to .52f, .8f to .84f, 1f to 1f)
+            .map { (position, blend) ->
+                (if (rtl) 1f - position else position) to graphite.copy(alpha = dense + (edge - dense) * blend)
+            }
+            .sortedBy { it.first }
+        Brush.horizontalGradient(*stops.toTypedArray())
+    }
+    val scrimBrush = remember(graphite) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            .22f to graphite.copy(alpha = .17f),
+            .56f to graphite.copy(alpha = .13f),
+            1f to graphite.copy(alpha = .025f),
+            startX = 0f,
+            endX = 1f,
+        )
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = minOf(maxWidth * .80f, 390.dp)
@@ -265,11 +280,13 @@ internal fun LessonMenu(
                     val value = progress()
                     val covered = widthPx * value
                     val exposed = (size.width - covered).coerceAtLeast(0f)
-                    drawRect(
-                        Color.Black.copy(alpha = .23f * value),
-                        topLeft = Offset(if (rtl) 0f else covered, 0f),
-                        size = androidx.compose.ui.geometry.Size(exposed, size.height),
-                    )
+                    if (exposed > 0f && value > 0f) {
+                        translate(left = if (rtl) exposed else covered) {
+                            scale(if (rtl) -exposed else exposed, 1f, pivot = Offset.Zero) {
+                                drawRect(scrimBrush, size = Size(1f, size.height), alpha = value)
+                            }
+                        }
+                    }
                 }
                 .clickable(
                     role = Role.Button,

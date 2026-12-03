@@ -67,7 +67,8 @@ half4 main(float2 pos) {
     float leadingX = geometry.z > 0.0 ? screenX : texSize.x - screenX;
     float distance = leadingX - geometry.x;
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
-    float outer = 1.0 - smoothstep(0.0, max(1.0, texSize.x - geometry.x), distance);
+    float exposedFraction = distance / max(1.0, texSize.x - geometry.x);
+    float outer = 1.0 - smoothstep(0.08, 1.0, exposedFraction);
     float radius = mix(radii.y, radii.x, inner) * outer;
     half opacity = half(mix(1.0, smoothstep(0.0, 1.6, radius), maskOutput));
     if (radius < 0.05) {
