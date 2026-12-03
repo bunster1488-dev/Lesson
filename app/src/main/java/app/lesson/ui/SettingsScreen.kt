@@ -215,7 +215,7 @@ import java.time.LocalDate
         ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={LessonSwitch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(
             headlineContent={Text(w.t("Quick access during an active lesson","Быстрый доступ во время урока","Acces rapid în timpul lecției"))},
-            supportingContent={Text(w.t("Three downward swipes in a row on the active lesson card or lesson screen open quick access.", "Три свайпа вниз подряд по карточке текущего урока или экрану урока открывают быстрый доступ.", "Trei glisări în jos consecutiv pe cardul lecției active sau pe ecranul lecției deschid accesul rapid."))},
+            supportingContent={Text(w.t("Three upward swipes in a row on the active lesson card or lesson screen open quick access.", "Три свайпа вверх подряд по карточке текущего урока или экрану урока открывают быстрый доступ.", "Trei glisări în sus consecutiv pe cardul lecției active sau pe ecranul lecției deschid accesul rapid."))},
             trailingContent={LessonSwitch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )

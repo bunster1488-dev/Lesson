@@ -12,13 +12,15 @@ import kotlin.math.abs
 import app.lesson.ai.TripleSwipeCounter
 
 @Composable
-internal fun Modifier.tripleDownSwipeGesture(
+internal fun Modifier.tripleUpSwipeGesture(
     enabled: Boolean,
     onProgress: (Int) -> Unit,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    onWrongDirection: () -> Unit = {},
 ): Modifier {
     val latestProgress = rememberUpdatedState(onProgress)
     val latestComplete = rememberUpdatedState(onComplete)
+    val latestWrongDirection = rememberUpdatedState(onWrongDirection)
     return pointerInput(enabled) {
         if (!enabled) return@pointerInput
         val counter = TripleSwipeCounter(sequenceTimeoutMs = 3_000L)
@@ -38,9 +40,10 @@ internal fun Modifier.tripleDownSwipeGesture(
             val dx = last.position.x - down.position.x
             val dy = last.position.y - down.position.y
             val duration = last.uptimeMillis - down.uptimeMillis
-            val validDown = !multiTouch && !pointerLost && dy >= minDistance &&
-                abs(dx) <= maxHorizontalDrift && dy >= abs(dx) * 1.08f && duration in 0L..900L
-            val complete = counter.record(validDown, last.uptimeMillis)
+            val verticalSwipe = !multiTouch && !pointerLost && abs(dy) >= minDistance &&
+                abs(dx) <= maxHorizontalDrift && abs(dy) >= abs(dx) * 1.08f && duration in 0L..900L
+            val complete = counter.record(verticalSwipe && dy < 0, last.uptimeMillis)
+            if (verticalSwipe && dy > 0) latestWrongDirection.value()
             latestProgress.value(counter.count)
             if (complete) latestComplete.value()
         }

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.lerp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -79,6 +80,7 @@ internal fun LessonDock(
     val scope = rememberCoroutineScope()
     val latestSelect by rememberUpdatedState(onSelect)
     val latestSelected by rememberUpdatedState(selected)
+    var settleJob by remember { mutableStateOf<Job?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var fingerPosition by remember { mutableFloatStateOf(initial) }
     var fingerVelocity by remember { mutableFloatStateOf(0f) }
@@ -121,6 +123,7 @@ internal fun LessonDock(
     )
     LaunchedEffect(reducedMotion, rtl) {
         if (reducedMotion) {
+            settleJob?.cancel()
             dragging = false
             fingerVelocity = 0f
             position.snapTo(physical(selected.coerceIn(0, 2)).toFloat())
@@ -197,34 +200,29 @@ internal fun LessonDock(
                             val tracker = VelocityTracker()
                             tracker.addPosition(down.uptimeMillis, down.position)
                             val cell = pillWidth.toFloat().coerceAtLeast(1f) / 3f
-                            fun coordinate(x: Float): Float {
-                                val raw = x / cell - 0.5f
-                                // Edge resistance is bounded, so the lens never leaves the pill.
-                                return when {
-                                    raw < 0f -> (raw * 0.16f).coerceAtLeast(-0.13f)
-                                    raw > 2f -> 2f + ((raw - 2f) * 0.16f).coerceAtMost(0.13f)
-                                    else -> raw
-                                }
-                            }
                             val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
                                 change.consume()
                             }
                             if (start != null) {
-                                scope.launch { position.stop() }
+                                settleJob?.cancel()
+                                val origin = (if (dragging) fingerPosition else position.value).coerceIn(0f, 2f)
                                 dragging = true
-                                fingerPosition = coordinate(start.position.x)
+                                fingerPosition = origin
+                                fun coordinate(x: Float) = (origin + (x - start.position.x) / cell).coerceIn(0f, 2f)
                                 fingerVelocity = 0f
                                 tracker.addPosition(start.uptimeMillis, start.position)
                                 val released = horizontalDrag(start.id) { change ->
                                     change.consume()
                                     tracker.addPosition(change.uptimeMillis, change.position)
                                     val elapsed = (change.uptimeMillis - change.previousUptimeMillis).coerceAtLeast(1)
-                                    val instant = ((change.position.x - change.previousPosition.x) / cell * 1000f / elapsed)
+                                    val next = coordinate(change.position.x)
+                                    val instant = ((next - fingerPosition) * 1000f / elapsed)
                                         .coerceIn(-12f, 12f)
                                     fingerVelocity = fingerVelocity * 0.36f + instant * 0.64f
-                                    fingerPosition = coordinate(change.position.x)
+                                    fingerPosition = next
                                 }
-                                val velocity = (tracker.calculateVelocity().x / cell).coerceIn(-12f, 12f)
+                                val releaseVelocity = (tracker.calculateVelocity().x / cell).coerceIn(-12f, 12f)
+                                val velocity = releaseVelocity.coerceIn(-fingerPosition * 10f, (2f - fingerPosition) * 10f)
                                 val resting = if (released) (fingerPosition + velocity * 0.075f).roundToInt().coerceIn(0, 2)
                                     else physical(latestSelected.coerceIn(0, 2))
                                 val logical = if (rtl) 2 - resting else resting
@@ -235,7 +233,7 @@ internal fun LessonDock(
                                 }
                                 // The drag value becomes the initial spring displacement; release
                                 // velocity controls settling and deformation instead of a fixed tween.
-                                scope.launch {
+                                settleJob = scope.launch {
                                     position.snapTo(from)
                                     dragging = false
                                     position.animateTo(
@@ -251,13 +249,15 @@ internal fun LessonDock(
                 val lensPath = remember { Path() }
                 Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
                     val press = pressure.value.coerceIn(0f, 1f)
-                    val index = if (dragging) fingerPosition else position.value
+                    val index = (if (dragging) fingerPosition else position.value).coerceIn(0f, 2f)
                     val velocity = if (dragging) fingerVelocity else position.velocity
-                    val direction = if (reducedMotion) 0f else (velocity / 7f).coerceIn(-1f, 1f)
+                    val edgeRoom = minOf(index, 2f - index).div(.35f).coerceIn(0f, 1f)
+                    val edgeEase = edgeRoom * edgeRoom * (3f - 2f * edgeRoom)
+                    val direction = if (reducedMotion) 0f else (velocity / 7f).coerceIn(-1f, 1f) * edgeEase
                     val stretch = abs(direction) * 0.31f
                     val cell = size.width / 3f
                     val edgeInset = lerp(12.dp, 9.dp, collapse).toPx()
-                    val width = (cell - lerp(12.dp, 16.dp, collapse).toPx()) * (1f + stretch + 0.12f * press)
+                    val width = (cell - lerp(12.dp, 16.dp, collapse).toPx()) * (1f + stretch + 0.12f * press * edgeEase)
                     val height = (size.height - edgeInset) * (1f - 0.21f * stretch - 0.09f * press)
                     val centerX = (index + 0.5f + direction * 0.07f) * cell
                     val left = (centerX - width / 2f)

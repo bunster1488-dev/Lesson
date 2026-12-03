@@ -594,7 +594,7 @@ private fun ActiveLessonFocusScreen(
         Modifier.fillMaxSize()
             .background(Color.Black)
             .testTag("active-lesson-focus")
-            .tripleDownSwipeGesture(
+            .tripleUpSwipeGesture(
                 enabled = gestureEnabled,
                 onProgress = { swipeCount = it },
                 onComplete = onQuickAccess
@@ -703,7 +703,7 @@ private fun ActiveLessonCard(
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.65f)),
         contentColor = scheme.onSurface
     ) {
-        Column(Modifier.tripleDownSwipeGesture(
+        Column(Modifier.tripleUpSwipeGesture(
             enabled = gestureEnabled,
             onProgress = { swipeCount = it },
             onComplete = onQuickAccess

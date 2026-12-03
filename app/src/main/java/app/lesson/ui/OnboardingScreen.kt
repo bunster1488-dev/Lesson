@@ -1,126 +1,383 @@
 package app.lesson.ui
 
-import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.DragHandle
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.delay
 
-private val guideAccent = Color(0xFF73D7C8)
+private enum class GuidePage { Access, Plan, Lesson, Settings, Appearance, Widgets, Materials, Profile }
+private enum class GuidePhase { Intro, Demo, Practice, Done }
 
 @Composable
 internal fun LessonOnboardingScreen(
+    preferences: Preferences,
     initialName: String,
     initialClass: String,
-    onComplete: (name: String, schoolClass: String) -> Unit,
-    onClose: () -> Unit
+    onComplete: (name: String, schoolClass: String, theme: String, accent: Int?) -> Unit,
 ) {
-    val words = LocalWords.current
-    val hostView = LocalView.current
-    var page by rememberSaveable { mutableIntStateOf(0) }
+    val w = LocalWords.current
+    val reduced = LocalLessonReducedMotion.current
+    val scheme = MaterialTheme.colorScheme
+    var page by rememberSaveable { mutableStateOf(GuidePage.Access) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var schoolClass by rememberSaveable { mutableStateOf(initialClass) }
-    val pageCount = 5
-    val progress by animateFloatAsState((page + 1f) / pageCount, tween(240), label = "guide-progress")
-    fun finish() = onComplete(name.trim(), schoolClass.trim())
-    BackHandler(enabled = page > 0) { page -= 1 }
-    SideEffect {
-        (hostView.parent as? DialogWindowProvider)?.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+    var theme by rememberSaveable { mutableStateOf(preferences.theme) }
+    var accent by rememberSaveable { mutableStateOf<Int?>(null) }
+    var phase by rememberSaveable { mutableStateOf(GuidePhase.Intro) }
+    var demoStep by rememberSaveable { mutableIntStateOf(0) }
+    val cue = remember { Animatable(0f) }
+
+    fun goTo(target: GuidePage) {
+        phase = GuidePhase.Intro
+        demoStep = 0
+        page = target
+    }
+    fun finish() = onComplete(name.trim(), schoolClass.trim().uppercase(w.locale), theme, accent)
+    fun advance() {
+        val next = GuidePage.entries.getOrNull(page.ordinal + 1)
+        if (next == null) finish() else goTo(next)
+    }
+    BackHandler {
+        GuidePage.entries.getOrNull(page.ordinal - 1)?.let(::goTo) ?: finish()
+    }
+    LaunchedEffect(page, phase, reduced) {
+        if (phase != GuidePhase.Demo) return@LaunchedEffect
+        val actions = if (page == GuidePage.Lesson) 3 else 2
+        repeat(actions) {
+            demoStep = it
+            cue.snapTo(0f)
+            if (!reduced) cue.animateTo(1f, tween(420, easing = LinearOutSlowInEasing))
+            delay(if (reduced) 650 else 160)
+        }
+        demoStep = actions
+        delay(320)
+        phase = GuidePhase.Practice
     }
 
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF111214)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 18.dp)) {
+    Surface(Modifier.fillMaxSize().imePadding(), color = scheme.background) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("LESSON", style = MaterialTheme.typography.labelLarge, color = Color(0xFFB9C0C3), fontWeight = FontWeight.Medium)
+                Text("Lesson", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(12.dp))
-                Text("${page + 1} / $pageCount", style = MaterialTheme.typography.labelMedium, color = Color(0xFF858C90))
+                Text("${page.ordinal + 1} / ${GuidePage.entries.size}", color = scheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { finish(); onClose() }) { Text(words.t("Skip", "Пропустить", "Omite"), color = Color(0xFFB9C0C3)) }
+                LessonTextButton(onClick = ::finish) { Text(w.t("Skip tour", "Пропустить обучение", "Omite ghidul")) }
             }
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth().height(3.dp), color = guideAccent, trackColor = Color(0xFF303437))
-            Spacer(Modifier.height(24.dp))
+            LinearProgressIndicator(
+                progress = { (page.ordinal + 1f) / GuidePage.entries.size },
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+            )
             AnimatedContent(
                 targetState = page,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = {
-                    (fadeIn(tween(160)) + slideInHorizontally(tween(200)) { if (targetState > initialState) it / 18 else -it / 18 }) togetherWith
-                        (fadeOut(tween(100)) + slideOutHorizontally(tween(160)) { if (targetState > initialState) -it / 20 else it / 20 })
+                    val sign = if (targetState > initialState) 1 else -1
+                    val enter = fadeIn(tween(180))
+                    (if (reduced) enter else enter + slideInHorizontally(tween(240)) { sign * it / 12 }) togetherWith fadeOut(tween(110))
                 },
-                label = "lesson-guide-pages",
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                label = "guide-page",
             ) { current ->
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        when (current) {
-                            0 -> words.t("Your week, at a glance", "Неделя — целиком", "Săptămâna ta, dintr-o privire")
-                            1 -> words.t("A useful Home screen", "Главная по делу", "Un ecran principal util")
-                            2 -> words.t("Changes stay in context", "Замены с учётом класса", "Modificări în context")
-                            3 -> words.t("Study with your materials", "Учись по своим материалам", "Învață cu materialele tale")
-                            else -> words.t("Make Lesson yours", "Настрой Lesson под себя", "Personalizează Lesson")
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
-                        color = Color(0xFFF1F0EC),
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        when (current) {
-                            0 -> words.t("Your timetable starts empty. Add subjects and lesson times when you are ready. Your schedule stays on this phone.", "Расписание пока пустое. Добавь предметы и время уроков, когда будешь готов. Расписание хранится на этом телефоне.", "Orarul este gol la început. Adaugă disciplinele și orele când ești gata. Orarul rămâne pe acest telefon.")
-                            1 -> words.t("See your lessons and tasks together. During a lesson, swipe down three times in a row on its card or the lesson screen to open quick access.", "Здесь рядом расписание и задания. Во время урока трижды подряд проведи вниз по его карточке или экрану урока — откроется быстрый доступ.", "Vezi lecțiile și sarcinile împreună. În timpul lecției, glisează în jos de trei ori consecutiv pe cardul ei sau pe ecranul lecției pentru acces rapid.")
-                            2 -> words.t("Set your class once. Add a replacement by hand or scan the school notice.", "Укажи класс один раз. Замены можно внести вручную или отсканировать объявление.", "Setează clasa o singură dată. Adaugă înlocuiri manual sau scanează anunțul.")
-                            3 -> words.t("Import textbooks, search pages and attach a photo when asking your chosen AI provider.", "Импортируй учебник, ищи по страницам и прикрепляй фото к вопросу выбранному AI-провайдеру.", "Importă manuale, caută pagini și atașează fotografii către furnizorul AI ales.")
-                            else -> words.t("Reorder and resize Home widgets. Your name and class stay on this device.", "Переставляй и меняй размер виджетов. Имя и класс останутся только на этом устройстве.", "Reordonează și redimensionează widgeturile. Numele și clasa rămân pe acest dispozitiv.")
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFFAAB0B2),
-                        lineHeight = 24.sp
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (current > 0) OutlinedButton(onClick = { page -= 1 }, modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, Color(0xFF454A4D))) {
-                            Text(words.t("Back", "Назад", "Înapoi"), color = Color(0xFFD7D9D7))
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                ) {
+                    Text(guideTitle(current, w), style = MaterialTheme.typography.headlineMedium)
+                    Text(guideDescription(current, w), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    when (current) {
+                        GuidePage.Access -> GuidePermissions()
+                        GuidePage.Profile -> {
+                            LessonTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(),
+                                label = { Text(w.t("Name", "Имя", "Nume")) }, singleLine = true)
+                            LessonTextField(schoolClass, { schoolClass = it.take(30) }, Modifier.fillMaxWidth(),
+                                label = { Text(w.t("Class", "Класс", "Clasa")) }, singleLine = true)
                         }
-                        Button(
-                            onClick = { if (page < pageCount - 1) page += 1 else { finish(); onClose() } },
-                            modifier = (if (current == 0) Modifier.fillMaxWidth() else Modifier.weight(1f)).height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = guideAccent, contentColor = Color(0xFF10201E))
+                        else -> GuidePractice(
+                            current, if (current == page) phase else GuidePhase.Intro, demoStep, { cue.value }, reduced,
+                            preferences, theme, accent, onTheme = { theme = it }, onAccent = { accent = it }, onSuccess = { if (page == current) phase = GuidePhase.Done },
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (page.ordinal > 0) LessonTextButton(onClick = { goTo(GuidePage.entries[page.ordinal - 1]) }) {
+                    Text(w.t("Back", "Назад", "Înapoi"))
+                }
+                if (page != GuidePage.Profile && phase != GuidePhase.Done) LessonTextButton(onClick = ::advance) {
+                    Text(w.t("Skip step", "Пропустить шаг", "Omite pasul"))
+                }
+                Spacer(Modifier.weight(1f))
+                val hasPractice = page != GuidePage.Access && page != GuidePage.Profile
+                val ready = !hasPractice || phase == GuidePhase.Intro || phase == GuidePhase.Done
+                LessonButton(enabled = ready, onClick = {
+                    if (hasPractice && phase == GuidePhase.Intro) phase = GuidePhase.Demo else advance()
+                }) {
+                    Text(when {
+                        page == GuidePage.Profile -> w.t("Finish", "Готово", "Gata")
+                        else -> w.t("Next", "Далее", "Înainte")
+                    })
+                }
+            }
+        }
+    }
+}
+
+private fun guideTitle(page: GuidePage, w: Words) = when (page) {
+    GuidePage.Access -> w.t("Set up reminders", "Настрой уведомления", "Configurează notificările")
+    GuidePage.Plan -> w.t("Build your timetable", "Добавь урок в план", "Adaugă o lecție în orar")
+    GuidePage.Lesson -> w.t("Try an active lesson", "Попробуй режим урока", "Încearcă modul lecție")
+    GuidePage.Settings -> w.t("Find a setting", "Найди нужную настройку", "Găsește o setare")
+    GuidePage.Appearance -> w.t("Choose your look", "Выбери оформление", "Alege aspectul")
+    GuidePage.Widgets -> w.t("Arrange Home", "Настрой главную", "Aranjează ecranul principal")
+    GuidePage.Materials -> w.t("Find study tools", "Найди учебные инструменты", "Găsește instrumentele de studiu")
+    GuidePage.Profile -> w.t("Your profile", "Твой профиль", "Profilul tău")
+}
+
+private fun guideDescription(page: GuidePage, w: Words) = when (page) {
+    GuidePage.Access -> w.t("Android controls reminders, Live Updates and background timing. You can set each one now or later in Settings.", "Android управляет напоминаниями, Live Updates и точностью фонового расписания. Их можно настроить сейчас или позже в настройках.", "Android controlează mementourile, Live Updates și orarul în fundal. Le poți configura acum sau mai târziu.")
+    GuidePage.Plan -> w.t("Open Planner and tap Add. This example keeps your real timetable untouched.", "Открой «План» и нажми «Добавить». Это пример с отдельным расписанием.", "Deschide Planificatorul și apasă Adaugă. Exemplul folosește un orar separat.")
+    GuidePage.Lesson -> w.t("Swipe up three times in a row anywhere on the lesson preview to open quick access.", "Трижды подряд проведи снизу вверх по экрану пробного урока. Откроются две кнопки быстрого доступа.", "Glisează în sus de trei ori oriunde pe ecranul lecției de probă pentru a deschide accesul rapid.")
+    GuidePage.Settings -> w.t("Use search at the top of Settings. Try finding Appearance.", "Строка поиска находится вверху настроек. Попробуй найти «Оформление».", "Folosește căutarea din partea de sus a setărilor. Încearcă să găsești Aspect.")
+    GuidePage.Appearance -> w.t("Select the system theme, Light or AMOLED. Lesson can follow the system accent in Settings.", "Выбери системную тему, светлую или AMOLED. Автоцвет можно включить в разделе «Оформление».", "Alege tema sistemului, Luminoasă sau AMOLED. Accentul automat se configurează la Aspect.")
+    GuidePage.Widgets -> w.t("Open the widget editor from Home. Choose what stays on your dashboard.", "Открой редактор виджетов с главной. Там можно выбрать, что будет на экране.", "Deschide editorul de widgeturi și alege ce apare pe ecranul principal.")
+    GuidePage.Materials -> w.t("From the menu, open the Library to import textbooks, or Planner to scan timetable changes. Try opening the Library.", "Из меню можно открыть «Библиотеку» и импортировать учебник, а в «Плане» — отсканировать замены. Попробуй открыть «Библиотеку».", "Din meniu poți deschide Biblioteca pentru manuale sau Planificatorul pentru a scana schimbări. Încearcă Biblioteca.")
+    GuidePage.Profile -> w.t("Set your name and class. Lesson uses your class to match timetable changes.", "Укажи имя и класс. По классу Lesson отбирает подходящие замены.", "Introdu numele și clasa. Lesson folosește clasa pentru a potrivi schimbările de orar.")
+}
+
+@Composable
+private fun GuidePractice(
+    page: GuidePage,
+    phase: GuidePhase,
+    demoStep: Int,
+    cue: () -> Float,
+    reduced: Boolean,
+    preferences: Preferences,
+    theme: String,
+    accent: Int?,
+    onTheme: (String) -> Unit,
+    onAccent: (Int) -> Unit,
+    onSuccess: () -> Unit,
+) {
+    val w = LocalWords.current
+    val scheme = MaterialTheme.colorScheme
+    var stage by rememberSaveable(page) { mutableIntStateOf(0) }
+    var swipes by rememberSaveable(page) { mutableIntStateOf(0) }
+    var feedback by rememberSaveable(page) { mutableStateOf(false) }
+    var query by rememberSaveable(page) { mutableStateOf("") }
+    val practicing = phase == GuidePhase.Practice
+    val demo = phase == GuidePhase.Demo
+    val done = phase == GuidePhase.Done
+    val appearance = w.t("Appearance", "Оформление", "Aspect")
+    val matches = query.trim().let { it.isNotEmpty() && appearance.contains(it, ignoreCase = true) }
+    val subject = w.t("Mathematics", "Математика", "Matematică")
+
+    LaunchedEffect(phase) {
+        if (demo) {
+            stage = 0
+            swipes = 0
+            feedback = false
+            query = ""
+        }
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = scheme.surfaceContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                when {
+                    done -> w.t("Well done", "Получилось", "Ai reușit")
+                    demo -> w.t("Watch the example", "Смотри, как это сделать", "Privește exemplul")
+                    practicing -> w.t("Now you try", "Теперь попробуй сам", "Acum încearcă tu")
+                    else -> w.t("Practice screen", "Тренировка", "Ecran de probă")
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+            )
+            when (page) {
+                GuidePage.Lesson -> {
+                    if (stage > 0 || demo && demoStep == 3) {
+                        Text(w.t("Lesson quick access", "Быстрый доступ к уроку", "Acces rapid la lecție"),
+                            style = MaterialTheme.typography.titleLarge)
+                        LessonButton(enabled = practicing, onClick = { stage = 2; onSuccess() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(w.t("I’m taking a test now", "Сейчас контрольная", "Am un test acum"))
+                        }
+                        LessonOutlinedButton(enabled = practicing, onClick = { stage = 3; onSuccess() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(w.t("Leave lesson mode", "Выйти из режима урока", "Ieși din modul lecție"))
+                        }
+                        if (done) Text(
+                            if (stage == 2) w.t("This action opens the lesson helper.", "Эта кнопка открывает помощника по уроку.", "Această opțiune deschide asistentul lecției.")
+                            else w.t("This action returns you to Home.", "Эта кнопка возвращает на главный экран.", "Această opțiune te întoarce pe ecranul principal."),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().testTag("guide-lesson-preview")
+                                .tripleUpSwipeGesture(
+                                    enabled = practicing,
+                                    onProgress = { swipes = it; if (it > 0) feedback = false },
+                                    onComplete = { stage = 1; feedback = false },
+                                    onWrongDirection = { feedback = true },
+                                ),
+                            color = scheme.surface,
+                            shape = MaterialTheme.shapes.large,
                         ) {
-                            Text(if (current == pageCount - 1) words.t("Start using Lesson", "Начать работу", "Începe să folosești Lesson") else words.t("Continue", "Дальше", "Continuă"), fontWeight = FontWeight.Medium)
+                            Box(
+                                Modifier.fillMaxWidth().heightIn(min = 220.dp).padding(16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(subject, style = MaterialTheme.typography.titleLarge)
+                                    Text("24:36", style = MaterialTheme.typography.displayMedium)
+                                    LinearProgressIndicator(progress = { .45f }, Modifier.fillMaxWidth())
+                                    Text(w.t("Until break", "До перемены", "Până la pauză"), color = scheme.onSurfaceVariant)
+                                }
+                                if (!practicing || demo) Icon(
+                                    Icons.Outlined.ArrowUpward, contentDescription = w.t("Swipe up", "Свайп вверх", "Glisează în sus"),
+                                    tint = scheme.primary,
+                                    modifier = Modifier.align(Alignment.BottomEnd).size(32.dp).graphicsLayer {
+                                        translationY = if (demo && !reduced) -82.dp.toPx() * cue() else 0f
+                                    },
+                                )
+                            }
+                        }
+                        Text(
+                            if (feedback) w.t("That swipe went down. Start lower and move up.", "Ты провёл вниз. Начни ниже и проведи вверх.", "Ai glisat în jos. Pornește mai jos și glisează în sus.")
+                            else "${if (demo) demoStep else swipes} / 3",
+                            color = if (feedback) scheme.error else scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                GuidePage.Settings -> {
+                    LessonTextField(
+                        value = if (demo && demoStep > 0) appearance else query,
+                        onValueChange = { query = it; feedback = false },
+                        readOnly = !practicing,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(w.t("Search settings", "Поиск по настройкам", "Caută în setări")) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        singleLine = true,
+                    )
+                    if (matches || demo && demoStep > 0 || done) GuideAction(
+                        appearance, Icons.Outlined.Palette, practicing, demo && demoStep > 0, cue, onSuccess,
+                    )
+                    else if (query.isNotBlank()) Text(
+                        w.t("Try entering “Appearance”.", "Попробуй ввести «Оформление».", "Încearcă să scrii „Aspect”."),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                GuidePage.Appearance -> {
+                    val choices = listOf(
+                        "system" to w.t("System", "Системная", "Sistem"),
+                        "light" to w.t("Light", "Светлая", "Luminoasă"),
+                        "amoled" to "AMOLED",
+                    )
+                    val preview = preferences.copy(
+                        theme = if (demo && demoStep > 0) "light" else theme,
+                        accent = accent ?: preferences.accent,
+                        customAccentColor = if (accent == null) preferences.customAccentColor else null,
+                    )
+                    LessonTheme(preview) {
+                        val colors = MaterialTheme.colorScheme
+                        Surface(color = colors.surface, contentColor = colors.onSurface, shape = MaterialTheme.shapes.large) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(appearance, style = MaterialTheme.typography.titleMedium)
+                                Icon(Icons.Outlined.Palette, null, tint = colors.primary)
+                            }
                         }
                     }
-                    GuideIllustration(current, schoolClass, name, { name = it.take(60) }, { schoolClass = it.take(30) })
+                    choices.forEach { (id, title) ->
+                        GuideAction(
+                            title, if (theme == id) Icons.Outlined.Check else Icons.Outlined.Palette,
+                            practicing || done, demo && id == "light" && demoStep > 0, cue,
+                        ) {
+                            onTheme(id)
+                            onSuccess()
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val presets = listOf(
+                            0 to w.t("Auto colour", "Автоцвет", "Culoare automată"),
+                            2 to w.t("Blue", "Голубой", "Albastru"),
+                            3 to w.t("Orange", "Оранжевый", "Portocaliu"),
+                            6 to w.t("Teal", "Бирюзовый", "Turcoaz"),
+                        )
+                        val chosen = accent ?: preferences.accent.takeIf { preferences.customAccentColor == null }
+                        presets.forEach { (index, label) ->
+                            FilterChip(
+                                selected = chosen == index,
+                                enabled = practicing || done,
+                                onClick = { onAccent(index); onSuccess() },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    val firstLabel = when (page) {
+                        GuidePage.Plan -> w.planner
+                        GuidePage.Widgets -> w.t("Home widget editor", "Редактор виджетов", "Editor de widgeturi")
+                        else -> w.t("Lesson menu", "Меню Lesson", "Meniu Lesson")
+                    }
+                    val secondLabel = when (page) {
+                        GuidePage.Plan -> w.t("Add lesson", "Добавить урок", "Adaugă lecție")
+                        GuidePage.Widgets -> w.t("Clock widget", "Виджет часов", "Widget Ceas")
+                        else -> w.t("Library", "Библиотека", "Bibliotecă")
+                    }
+                    val firstIcon = when (page) {
+                        GuidePage.Plan -> Icons.Outlined.CalendarMonth
+                        GuidePage.Widgets -> Icons.Outlined.Widgets
+                        else -> Icons.Outlined.Menu
+                    }
+                    val secondIcon = when (page) {
+                        GuidePage.Plan -> Icons.Outlined.Add
+                        GuidePage.Widgets -> Icons.Outlined.Schedule
+                        else -> Icons.Outlined.AutoStories
+                    }
+                    GuideAction(firstLabel, firstIcon, practicing && stage == 0, demo && demoStep == 0, cue) {
+                        stage = 1
+                        feedback = false
+                    }
+                    if (stage > 0 || demo && demoStep > 0) {
+                        GuideAction(secondLabel, secondIcon, practicing, demo && demoStep > 0, cue) { onSuccess() }
+                        GuideAction(w.t("Close preview", "Закрыть пример", "Închide exemplul"), Icons.AutoMirrored.Outlined.ArrowBack, practicing, false, cue) {
+                            stage = 0
+                            feedback = true
+                        }
+                    }
+                    if (feedback) Text(
+                        w.t("Open “$firstLabel” and choose “$secondLabel”.", "Открой «$firstLabel» и выбери «$secondLabel».", "Deschide „$firstLabel” și alege „$secondLabel”."),
+                        color = scheme.error,
+                    )
                 }
             }
         }
@@ -128,96 +385,35 @@ internal fun LessonOnboardingScreen(
 }
 
 @Composable
-private fun ColumnScope.GuideIllustration(page: Int, schoolClass: String, name: String, onName: (String) -> Unit, onClass: (String) -> Unit) {
-    val words = LocalWords.current
+private fun GuideAction(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    highlighted: Boolean,
+    cue: () -> Float,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
     Surface(
-        Modifier.fillMaxWidth().weight(1f),
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xFF1B1E20),
-        border = BorderStroke(1.dp, Color(0xFF303538))
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().graphicsLayer {
+            val scale = if (highlighted) .96f + cue() * .04f else 1f
+            scaleX = scale
+            scaleY = scale
+        },
+        shape = MaterialTheme.shapes.medium,
+        color = if (highlighted) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        contentColor = if (highlighted) scheme.onPrimaryContainer else scheme.onSurface,
     ) {
-        when (page) {
-            0 -> Column(
-                Modifier.fillMaxSize().padding(20.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(Icons.Outlined.CalendarMonth, null, tint = guideAccent, modifier = Modifier.size(44.dp))
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    words.t("A clean start", "Начни с чистого листа", "Un început curat"),
-                    color = Color(0xFFE6E7E4), fontWeight = FontWeight.Medium,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    words.t("Your timetable will appear here after you add your first subject.",
-                        "Расписание появится здесь, когда ты добавишь первый предмет.",
-                        "Orarul va apărea aici după ce adaugi prima disciplină."),
-                    color = Color(0xFF92999B), style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            1 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(words.t("CURRENT LESSON", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = guideAccent, style = MaterialTheme.typography.labelSmall)
-                Text(words.t("Mathematics", "Математика", "Matematică"), color = Color(0xFFF0F0EC), fontSize = 26.sp, fontWeight = FontWeight.Medium)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.CalendarMonth, null, tint = Color(0xFFAAB0B2))
-                    Text("09:25–10:10", color = Color(0xFFAAB0B2), style = MaterialTheme.typography.bodyMedium)
-                }
-                LinearProgressIndicator(progress = { .58f }, Modifier.fillMaxWidth().height(3.dp), color = guideAccent, trackColor = Color(0xFF343A3C))
-                Text(words.t("Homework · 2 tasks due", "Домашние задания · 2 пункта", "Teme · 2 sarcini"), color = Color(0xFFB7BCBD), style = MaterialTheme.typography.bodyMedium)
-                Text(words.t("↓ × 3 · quick lesson access", "↓ × 3 · быстрый доступ к уроку", "↓ × 3 · acces rapid la lecție"), color = guideAccent, style = MaterialTheme.typography.bodyMedium)
-            }
-            2 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(words.t("CLASS", "КЛАСС", "CLASA"), color = Color(0xFF92999B), style = MaterialTheme.typography.labelSmall)
-                Surface(color = Color(0xFF262B2D), shape = RoundedCornerShape(9.dp), border = BorderStroke(1.dp, Color(0xFF42494B))) {
-                    Text(schoolClass.ifBlank { "9A" }, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color(0xFFF0F0EC), fontWeight = FontWeight.Medium)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Outlined.CameraAlt, null, tint = guideAccent)
-                    Text(words.t("Scan a replacement notice", "Сканировать объявление о заменах", "Scanează anunțul cu înlocuiri"), color = Color(0xFFE2E4E1))
-                }
-                Surface(color = Color(0xFF24282A), shape = RoundedCornerShape(12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.Check, null, tint = guideAccent, modifier = Modifier.size(18.dp))
-                        Text(words.t("Lesson 7 · sent home", "Урок 7 · домой", "Lecția 7 · acasă"), color = Color(0xFFD8DBD8), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            3 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Outlined.MenuBook, null, tint = guideAccent)
-                    Text(words.t("Your textbook", "Твой учебник", "Manualul tău"), color = Color(0xFFE8E9E5), fontWeight = FontWeight.Medium)
-                }
-                Surface(color = Color(0xFF24282A), shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Color(0xFF353B3D))) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(words.t("Biology · page 84", "Биология · страница 84", "Biologie · pagina 84"), color = Color(0xFFC5CBCC), style = MaterialTheme.typography.labelMedium)
-                        Text(words.t("Cell structure and function…", "Строение и функции клетки…", "Structura și funcția celulei…"), color = Color(0xFFE2E4E1), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                Surface(color = Color(0xFF272C2E), shape = RoundedCornerShape(12.dp)) {
-                    Text(words.t("How does this example work?  [photo]", "Как работает этот пример?  [фото]", "Cum funcționează exemplul?  [poză]"), Modifier.padding(12.dp), color = Color(0xFFCED2D0), style = MaterialTheme.typography.bodyMedium)
-                }
-                Text(words.t("Choose or connect a provider in AI settings", "Провайдера можно выбрать в настройках AI", "Alege un furnizor în setările AI"), color = Color(0xFF92999B), style = MaterialTheme.typography.labelSmall)
-            }
-            else -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.Widgets, null, tint = guideAccent)
-                    Text(words.t("Home widgets", "Виджеты главной", "Widgeturi principale"), color = Color(0xFFE7E9E5), fontWeight = FontWeight.Medium)
-                }
-                listOf("Расписание", "Домашние задания", "LessCards").forEachIndexed { index, label ->
-                    Surface(color = Color(0xFF24282A), shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Color(0xFF353B3D))) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.DragHandle, null, tint = Color(0xFF92999B), modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(label, Modifier.weight(1f), color = Color(0xFFDDE0DD), style = MaterialTheme.typography.bodyMedium)
-                            Text(listOf("M", "S", "L")[index], color = guideAccent, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-                LessonTextField(name, onName, Modifier.fillMaxWidth(), label = { Text(words.t("Name", "Имя", "Nume")) }, singleLine = true)
-                LessonTextField(schoolClass, onClass, Modifier.fillMaxWidth(), label = { Text(words.t("Class", "Класс", "Clasa")) }, singleLine = true)
-            }
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, modifier = Modifier.size(20.dp))
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            if (highlighted) Icon(Icons.Outlined.TouchApp, null, tint = scheme.primary)
         }
     }
 }

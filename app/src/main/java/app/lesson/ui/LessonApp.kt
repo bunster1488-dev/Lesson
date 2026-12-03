@@ -169,7 +169,7 @@ import java.util.Locale
         // Keep our setup hint out from underneath Android's notification permission sheet.
         while (notificationPromptActive) delay(250)
         val setupPrefs = context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
-        if (setupPrefs.getBoolean("background-check-shown", false)) return@LaunchedEffect
+        if (!prefs.profileSetupComplete || setupPrefs.getBoolean("background-check-shown", false)) return@LaunchedEffect
         val missing = mutableListOf<String>().apply {
             if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) add(w.t("notifications", "уведомления", "notificări"))
             if (android.os.Build.VERSION.SDK_INT >= 36 && !runCatching { context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications() }.getOrDefault(false)) add(w.t("Live Updates", "Live Updates", "Live Updates"))
@@ -720,6 +720,33 @@ $recognized"""
         }
     }
     BackHandler(enabled = drawerVisible) { closeDrawer() }
+    if (onboardingOpen) {
+        CompositionLocalProvider(LocalWords provides Words(Locale.getDefault().language)) {
+            LessonOnboardingScreen(
+                preferences = prefs,
+                initialName = onboardingName,
+                initialClass = onboardingClass,
+                onComplete = { name, schoolClass, theme, accent ->
+                    onboardingOpen = false
+                    onboardingSeen = true
+                    context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("product-tour-seen", true).apply()
+                    onboardingName = name
+                    onboardingClass = schoolClass
+                    vm.preferences(prefs.copy(
+                        studentName = name,
+                        schoolClass = schoolClass,
+                        theme = theme,
+                        accent = accent ?: prefs.accent,
+                        customAccentColor = if (accent == null) prefs.customAccentColor else null,
+                        profileSetupComplete = true,
+                    ))
+                },
+            )
+        }
+        return
+    }
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         val backTranslation = if (trackingBack) fingerBackOffset else backOffset.value
@@ -1261,38 +1288,7 @@ $recognized"""
         vm.repository.importJson(json)
         portableImport?.let { PortableLessonBackup.restore(context, it) }
     };portableImport=null;pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null;portableImport=null}){Text(w.cancel)}}) }
-    if (onboardingOpen) androidx.compose.ui.window.Dialog(
-        onDismissRequest = {},
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        CompositionLocalProvider(LocalWords provides Words(Locale.getDefault().language)) {
-            LessonOnboardingScreen(
-                initialName = onboardingName,
-                initialClass = onboardingClass,
-                onComplete = { name, schoolClass ->
-                    onboardingSeen = true
-                    context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("product-tour-seen", true).apply()
-                    onboardingName = name
-                    onboardingClass = schoolClass
-                    vm.preferences(prefs.copy(studentName = name, schoolClass = schoolClass, profileSetupComplete = true))
-                },
-                // Completing or skipping the first-run guide both count as seen. It can still be
-                // replayed explicitly from the menu, but never blocks/repeats on later launches.
-                onClose = {
-                    onboardingOpen = false
-                    onboardingSeen = true
-                    context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("product-tour-seen", true).apply()
-                    if (!prefs.profileSetupComplete) vm.preferences(prefs.copy(profileSetupComplete = true))
-                }
-            )
-        }
-    }
+
 }
 
 @Composable fun SectionTitle(title:String,action:String?=null,onAction:()->Unit={}) {
