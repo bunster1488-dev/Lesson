@@ -1,5 +1,6 @@
 package app.lesson.diary
 
+import app.lesson.ui.LessonTextField
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -192,7 +193,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                     ScanMode.GOOGLE -> {
                         Text(w.t("Use your Google Cloud Vision key.", "Укажите ключ Google Cloud Vision.", "Folosește cheia Google Cloud Vision."), style = MaterialTheme.typography.bodySmall)
                 if (!hasCloudKey || cloudKeyInput.isNotBlank()) {
-                    OutlinedTextField(value = cloudKeyInput, onValueChange = { cloudKeyInput = it }, modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text(w.t("Google Cloud API key", "Ключ API Google Cloud", "Cheie API Google Cloud")) }, visualTransformation = PasswordVisualTransformation(), supportingText = { Text(if (hasCloudKey) w.t("Enter a new key to replace the saved key.", "Введите новый ключ, чтобы заменить сохранённый.", "Introdu o cheie nouă pentru a o înlocui pe cea salvată.") else w.t("Encrypted with Android Keystore on this device.", "Ключ будет зашифрован Android Keystore на этом телефоне.", "Cheia va fi criptată local cu Android Keystore.")) })
+                    LessonTextField(value = cloudKeyInput, onValueChange = { cloudKeyInput = it }, modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text(w.t("Google Cloud API key", "Ключ API Google Cloud", "Cheie API Google Cloud")) }, visualTransformation = PasswordVisualTransformation(), supportingText = { Text(if (hasCloudKey) w.t("Enter a new key to replace the saved key.", "Введите новый ключ, чтобы заменить сохранённый.", "Introdu o cheie nouă pentru a o înlocui pe cea salvată.") else w.t("Encrypted with Android Keystore on this device.", "Ключ будет зашифрован Android Keystore на этом телефоне.", "Cheia va fi criptată local cu Android Keystore.")) })
                 } else Text(w.t("API key is saved securely on this phone.", "API-ключ сохранён в защищённом хранилище телефона.", "Cheia API este salvată securizat pe acest telefon."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (cloudKeyInput.isNotBlank()) LessonButton(onClick = {
@@ -238,9 +239,9 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                                 }) }
                             }
                         }
-                        OutlinedTextField(endpoint, { endpoint = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text("Base URL") })
-                        OutlinedTextField(visionModel, { visionModel = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text(w.t("Vision model ID", "ID Vision-модели", "ID model Vision")) })
-                        OutlinedTextField(providerKey, { providerKey = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true,
+                        LessonTextField(endpoint, { endpoint = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text("Base URL") })
+                        LessonTextField(visionModel, { visionModel = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text(w.t("Vision model ID", "ID Vision-модели", "ID model Vision")) })
+                        LessonTextField(providerKey, { providerKey = it; connectionMessage = null }, Modifier.fillMaxWidth(), enabled = editable, singleLine = true,
                             label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(),
                             supportingText = { if (savedProvider != null && endpoint.trim().trimEnd('/') == savedProvider?.endpoint) Text(w.t("Leave blank to keep the saved key.", "Оставьте пустым, чтобы использовать сохранённый ключ.", "Lasă gol pentru a păstra cheia salvată.")) })
                         if (connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -305,7 +306,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                     }
                 }
             }
-            OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })
+            LessonTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })
             LessonButton(onClick = { onAnalyze(text) }, enabled = text.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Create diary records automatically", "Автоматически создать записи", "Creează automat înregistrări") else w.t("Review substitution suggestions", "Проверить черновики замен", "Verifică sugestiile de înlocuire"))
             }

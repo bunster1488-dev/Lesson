@@ -84,7 +84,7 @@ import java.io.File
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 96.dp)) {
         item {
-            OutlinedTextField(query,onQuery,Modifier.fillMaxWidth(),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
+            LessonTextField(query,onQuery,Modifier.fillMaxWidth(),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
             Spacer(Modifier.height(16.dp))
             ListItem(headlineContent={Text(w.t("Study assistant","Учебный помощник","Asistent de studiu"),fontWeight=FontWeight.Medium)},supportingContent={Text(w.t("Notes, textbooks and AI","Заметки, учебники и ИИ","Notițe, manuale și IA"))},leadingContent={Icon(Icons.Outlined.AutoAwesome,null,tint=MaterialTheme.colorScheme.primary)},trailingContent={Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,null)},modifier=Modifier.background(MaterialTheme.colorScheme.surface,RoundedCornerShape(24.dp)).clickable(onClick=onAi),colors=ListItemDefaults.colors(containerColor=androidx.compose.ui.graphics.Color.Transparent))
             SectionTitle(w.t("My textbooks", "Мои учебники", "Manualele mele"), w.t("Import","Импорт","Importă")) {

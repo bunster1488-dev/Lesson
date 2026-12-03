@@ -58,7 +58,7 @@ fun ScheduleChangesScreen(
             LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }
         Text(w.t("Set your class once. Changes affect only that class and date, including the live lesson countdown.", "Укажите свой класс. Замены влияют только на выбранный класс и дату, включая Live Update текущего урока.", "Setează clasa. Modificările afectează doar clasa și data alese, inclusiv Live Update."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(selectedClass, { selectedClass = it.take(30); onClassChange(it) }, Modifier.fillMaxWidth(), label = { Text(w.t("My class (e.g. 7A)", "Мой класс (например, 7А)", "Clasa mea (ex. 7A)")) }, singleLine = true)
+        LessonTextField(selectedClass, { selectedClass = it.take(30); onClassChange(it) }, Modifier.fillMaxWidth(), label = { Text(w.t("My class (e.g. 7A)", "Мой класс (например, 7А)", "Clasa mea (ex. 7A)")) }, singleLine = true)
         LessonOutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) { Text(w.t("Date: ", "Дата: ", "Data: ") + selectedDate) }
         LessonOutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(w.t("Scan replacement notice", "Сканировать лист замен", "Scanează lista de înlocuiri")) }
 
@@ -92,7 +92,7 @@ fun ScheduleChangesScreen(
         HorizontalDivider()
         Text(if (editingId == 0L) w.t("Add a change", "Добавить изменение", "Adaugă o modificare") else w.t("Edit change", "Изменить запись", "Editează modificarea"), style = MaterialTheme.typography.titleMedium)
         ExposedDropdownMenuBox(expanded = kindMenu, onExpandedChange = { kindMenu = !kindMenu }) {
-            OutlinedTextField(value = changeTitle(kind, w), onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text(w.t("Change type", "Тип изменения", "Tipul modificării")) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kindMenu) })
+            LessonTextField(value = changeTitle(kind, w), onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text(w.t("Change type", "Тип изменения", "Tipul modificării")) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kindMenu) })
             ExposedDropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) {
                 listOf("REPLACEMENT", "CANCELLED", "HOME", "ROOM_CHANGE").forEach { type ->
                     DropdownMenuItem(text = { Text(changeTitle(type, w)) }, onClick = { kind = type; kindMenu = false })
@@ -100,16 +100,16 @@ fun ScheduleChangesScreen(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(lessonNumber, { lessonNumber = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("From lesson #", "Урок №", "Lecția nr.")) }, singleLine = true)
-            if (kind == "CANCELLED") OutlinedTextField(throughLesson, { throughLesson = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("Through #", "По урок №", "Până la nr.")) }, singleLine = true)
+            LessonTextField(lessonNumber, { lessonNumber = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("From lesson #", "Урок №", "Lecția nr.")) }, singleLine = true)
+            if (kind == "CANCELLED") LessonTextField(throughLesson, { throughLesson = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(w.t("Through #", "По урок №", "Până la nr.")) }, singleLine = true)
         }
         if (kind == "HOME") LessonTextButton(onClick = { if (lessonCount > 0) lessonNumber = lessonCount.toString() }) { Text(w.t("Set to last scheduled lesson", "Выбрать последний урок по расписанию", "Alege ultima lecție din orar")) }
-        if (kind == "REPLACEMENT") OutlinedTextField(subject, { subject = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(w.t("Replacement subject", "Новый предмет", "Disciplina înlocuitoare")) }, singleLine = true)
+        if (kind == "REPLACEMENT") LessonTextField(subject, { subject = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(w.t("Replacement subject", "Новый предмет", "Disciplina înlocuitoare")) }, singleLine = true)
         if (kind == "REPLACEMENT" || kind == "ROOM_CHANGE") {
-            OutlinedTextField(room, { room = it.take(100) }, Modifier.fillMaxWidth(), label = { Text(w.t("Room (optional)", "Кабинет (необязательно)", "Sala (opțional)")) }, singleLine = true)
-            OutlinedTextField(teacher, { teacher = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(w.t("Teacher (optional)", "Учитель (необязательно)", "Profesor (opțional)")) }, singleLine = true)
+            LessonTextField(room, { room = it.take(100) }, Modifier.fillMaxWidth(), label = { Text(w.t("Room (optional)", "Кабинет (необязательно)", "Sala (opțional)")) }, singleLine = true)
+            LessonTextField(teacher, { teacher = it.take(200) }, Modifier.fillMaxWidth(), label = { Text(w.t("Teacher (optional)", "Учитель (необязательно)", "Profesor (opțional)")) }, singleLine = true)
         }
-        OutlinedTextField(note, { note = it.take(1000) }, Modifier.fillMaxWidth(), label = { Text(w.t("Note / source text", "Примечание / текст объявления", "Notă / textul anunțului")) }, minLines = 2)
+        LessonTextField(note, { note = it.take(1000) }, Modifier.fillMaxWidth(), label = { Text(w.t("Note / source text", "Примечание / текст объявления", "Notă / textul anunțului")) }, minLines = 2)
         if (formError) Text(w.t("Enter a class and a valid lesson number. A replacement also needs a subject.", "Укажите класс и правильный номер урока. Для замены нужен новый предмет.", "Introdu clasa și numărul lecției. O înlocuire necesită disciplina nouă."), color = MaterialTheme.colorScheme.error)
         LessonButton(onClick = {
             val start = lessonNumber.toIntOrNull()

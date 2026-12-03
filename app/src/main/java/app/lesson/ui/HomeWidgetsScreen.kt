@@ -123,7 +123,7 @@ fun HomeWidgetsScreen(
                         }
                     } else {
                         Text(w.t("Describe what you want to see. Lesson uses the local model, or a remote provider only with your consent.", "Опиши, что должно быть на главной. Lesson использует локальную модель, а удалённую — только после твоего согласия.", "Descrie ce vrei să vezi. Lesson folosește modelul local sau un furnizor la distanță doar cu acordul tău."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedTextField(widgetPrompt, { widgetPrompt = it }, Modifier.fillMaxWidth(), label = { Text(w.t("For example: a weekly study plan", "Например: план подготовки на неделю", "De exemplu: plan de studiu săptămânal")) }, minLines = 2, maxLines = 4)
+                        LessonTextField(widgetPrompt, { widgetPrompt = it }, Modifier.fillMaxWidth(), label = { Text(w.t("For example: a weekly study plan", "Например: план подготовки на неделю", "De exemplu: plan de studiu săptămânal")) }, minLines = 2, maxLines = 4)
                         if (aiState.remoteEnabled) Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(allowRemoteWidgetGeneration, { allowRemoteWidgetGeneration = it })
                             Text(w.t("Allow sending this request to my API provider", "Разрешить отправить этот запрос моему API-провайдеру", "Permite trimiterea cererii către furnizorul meu API"), style = MaterialTheme.typography.bodySmall)

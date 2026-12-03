@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonTextField
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -185,7 +186,7 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            LessonTextField(
                 value = draft, onValueChange = { draft = it.take(4000) },
                 modifier = Modifier.weight(1f), maxLines = 4,
                 label = { Text(w.t("Message", "Сообщение", "Mesaj")) },

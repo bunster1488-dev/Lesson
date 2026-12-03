@@ -124,11 +124,11 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             if(needsSubject) {
                 if(subjects.isEmpty()){Text(w.t("Add a subject first, then connect your schoolwork to it.","Сначала добавьте предмет, чтобы связать с ним учебные записи.","Adaugă mai întâi o disciplină pentru a organiza activitățile."));LessonButton(onClick=onAddSubject){Text(w.t("Add subject","Добавить предмет","Adaugă disciplină"))}}
                 else{var expanded by remember{mutableStateOf(false)};ExposedDropdownMenuBox(expanded,{expanded=!expanded}) {
-                    OutlinedTextField(subjects.firstOrNull{it.id==subjectId}?.name?:"",{},readOnly=true,label={Text(w.subject)},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
+                    LessonTextField(subjects.firstOrNull{it.id==subjectId}?.name?:"",{},readOnly=true,label={Text(w.subject)},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
                     ExposedDropdownMenu(expanded,{expanded=false}) {subjects.forEach{s->DropdownMenuItem(text={Text(s.name)},onClick={subjectId=s.id;expanded=false;dirty=true})}}
                 }}
             }
-            if(request.type!="lesson")OutlinedTextField(name,{name=it;dirty=true;error=false},Modifier.fillMaxWidth(),label={Text(when(request.type){"subject"->w.t("Subject name","Название предмета","Numele disciplinei");"grade"->w.t("Assessment label (optional)","Название работы (необязательно)","Denumirea evaluării (opțional)");"homework"->w.t("What needs to be done?","Что нужно сделать?","Ce trebuie făcut?");else->w.t("Title","Заголовок","Titlu")})},singleLine=request.type!="homework",minLines=if(request.type=="homework")3 else 1)
+            if(request.type!="lesson")LessonTextField(name,{name=it;dirty=true;error=false},Modifier.fillMaxWidth(),label={Text(when(request.type){"subject"->w.t("Subject name","Название предмета","Numele disciplinei");"grade"->w.t("Assessment label (optional)","Название работы (необязательно)","Denumirea evaluării (opțional)");"homework"->w.t("What needs to be done?","Что нужно сделать?","Ce trebuie făcut?");else->w.t("Title","Заголовок","Titlu")})},singleLine=request.type!="homework",minLines=if(request.type=="homework")3 else 1)
             when(request.type){
                 "homework"->{
                     Text(w.t("Assignment type", "Тип задания", "Tipul sarcinii"), color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -176,7 +176,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         }
                     }
                     var timePicker by remember{mutableStateOf(false)}
-                    OutlinedTextField(
+                    LessonTextField(
                         value = start.filter(Char::isDigit),
                         onValueChange = { raw ->
                             start = raw.filter(Char::isDigit).take(4)
@@ -195,7 +195,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         trailingIcon = { LessonIconButton(onClick = { timePicker = true }) { Icon(Icons.Outlined.Schedule, w.t("Choose time", "Выбрать время", "Alege ora")) } }
                     )
                     if(timePicker){val clock=rememberTimePickerState(initialHour=(minute?:480)/60,initialMinute=(minute?:480)%60,is24Hour=true);AlertDialog(onDismissRequest={timePicker=false},confirmButton={LessonTextButton(onClick={val selected=clock.hour*60+clock.minute;start=time(selected);if(!endEdited&&selected+baseDuration<=1440)end=time(selected+baseDuration);dirty=true;timePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={timePicker=false}){Text(w.cancel)}},text={TimePicker(clock)})}
-                    OutlinedTextField(
+                    LessonTextField(
                         value = end.filter(Char::isDigit),
                         onValueChange = { raw -> end = raw.filter(Char::isDigit).take(4); endEdited = true; dirty = true },
                         modifier = Modifier.fillMaxWidth(),
@@ -206,8 +206,8 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         isError = durationProblem,
                         supportingText = { if(durationProblem) Text(w.t("End after start, before midnight", "Окончание позже начала и до полуночи", "Încheierea trebuie să fie după început și înainte de miezul nopții")) }
                     )
-                    OutlinedTextField(room,{room=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Room or location","Кабинет или место","Sala sau locul"))},singleLine=true)
-                    OutlinedTextField(
+                    LessonTextField(room,{room=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Room or location","Кабинет или место","Sala sau locul"))},singleLine=true)
+                    LessonTextField(
                         teacher,
                         { teacher = it; dirty = true },
                         Modifier.fillMaxWidth(),
@@ -222,9 +222,9 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     )
                 }
                 "grade"->{
-                    OutlinedTextField(value,{value=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Grade value","Балл","Valoarea notei"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=value.isNotEmpty()&&valueProblem,supportingText={if(value.isNotEmpty()&&valueProblem)Text(w.t("Use a number from zero to the maximum","Введите число от нуля до максимума","Introdu un număr între zero și maxim"))})
-                    OutlinedTextField(max,{max=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Maximum · 5, 10, 20, 100…","Максимум · 5, 10, 20, 100…","Maxim · 5, 10, 20, 100…"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=maximumProblem,supportingText={if(maximumProblem)Text(w.t("Maximum must be a positive number","Максимум должен быть положительным числом","Maximul trebuie să fie un număr pozitiv"))})
-                    OutlinedTextField(weight,{weight=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Weight","Вес оценки","Pondere"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=weightProblem,supportingText={if(weightProblem)Text(w.t("Weight must be greater than 0 and at most 10000","Вес должен быть больше 0 и не больше 10000","Ponderea trebuie să fie mai mare decât 0 și cel mult 10000"))})
+                    LessonTextField(value,{value=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Grade value","Балл","Valoarea notei"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=value.isNotEmpty()&&valueProblem,supportingText={if(value.isNotEmpty()&&valueProblem)Text(w.t("Use a number from zero to the maximum","Введите число от нуля до максимума","Introdu un număr între zero și maxim"))})
+                    LessonTextField(max,{max=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Maximum · 5, 10, 20, 100…","Максимум · 5, 10, 20, 100…","Maxim · 5, 10, 20, 100…"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=maximumProblem,supportingText={if(maximumProblem)Text(w.t("Maximum must be a positive number","Максимум должен быть положительным числом","Maximul trebuie să fie un număr pozitiv"))})
+                    LessonTextField(weight,{weight=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Weight","Вес оценки","Pondere"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=weightProblem,supportingText={if(weightProblem)Text(w.t("Weight must be greater than 0 and at most 10000","Вес должен быть больше 0 и не больше 10000","Ponderea trebuie să fie mai mare decât 0 și cel mult 10000"))})
                 }
                 "note"->{
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,7 +245,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     }
                     if(draft.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     val noteLimit = if (entity is NoteEntity) 200000 else 1200
-                    OutlinedTextField(text,{if(it.length<=noteLimit){draftViewModel.update(draftToken,it);dirty=true}},Modifier.fillMaxWidth(),enabled=!draft.loading,label={Text(w.t("Short note (optional)","Короткая заметка (необязательно)","Notiță scurtă (opțional)"))},minLines=2,maxLines=4,supportingText={
+                    LessonTextField(text,{if(it.length<=noteLimit){draftViewModel.update(draftToken,it);dirty=true}},Modifier.fillMaxWidth(),enabled=!draft.loading,label={Text(w.t("Short note (optional)","Короткая заметка (необязательно)","Notiță scurtă (opțional)"))},minLines=2,maxLines=4,supportingText={
                         if(draft.problem) Text(w.t("Draft autosave failed. Keep this editor open or save the note now.","Черновик не сохранён. Не закрывайте редактор или сохраните конспект сейчас.","Salvarea ciornei a eșuat. Păstrează editorul deschis sau salvează notița acum."),color=MaterialTheme.colorScheme.error)
                         else if (entity !is NoteEntity) Text("${text.length}/$noteLimit · ${w.t("Add a quick reminder to the photo.","Добавьте к фото короткое напоминание.","Adaugă o notiță scurtă la fotografie.")}", color=MaterialTheme.colorScheme.onSurfaceVariant)
                     })
@@ -253,7 +253,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             }
             if(request.type in listOf("homework","grade")) {
                 var datePicker by remember {mutableStateOf(false)}
-                OutlinedTextField(due,{due=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Date · YYYY-MM-DD","Дата · ГГГГ-ММ-ДД","Data · AAAA-LL-ZZ"))},singleLine=true,isError=dueDay==null,supportingText={if(dueDay==null)Text(w.t("Use a valid date, for example 2026-11-28","Введите действительную дату, например 2026-11-28","Introdu o dată validă, de exemplu 2026-11-28"))},trailingIcon={LessonIconButton(onClick={datePicker=true}){Icon(Icons.Outlined.CalendarMonth,w.t("Choose date","Выбрать дату","Alege data"))}})
+                LessonTextField(due,{due=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Date · YYYY-MM-DD","Дата · ГГГГ-ММ-ДД","Data · AAAA-LL-ZZ"))},singleLine=true,isError=dueDay==null,supportingText={if(dueDay==null)Text(w.t("Use a valid date, for example 2026-11-28","Введите действительную дату, например 2026-11-28","Introdu o dată validă, de exemplu 2026-11-28"))},trailingIcon={LessonIconButton(onClick={datePicker=true}){Icon(Icons.Outlined.CalendarMonth,w.t("Choose date","Выбрать дату","Alege data"))}})
                 if(datePicker){val state=rememberDatePickerState(initialSelectedDateMillis=(dueDay?:date)*86400000,yearRange=1..9999);DatePickerDialog(onDismissRequest={datePicker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{due=LocalDate.ofEpochDay(Math.floorDiv(it,86400000)).toString();dirty=true};datePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={datePicker=false}){Text(w.cancel)}}){DatePicker(state)}}
             }
             if(entity is SubjectEntity)LessonTextButton(onClick={onDeleteSubject(entity)},enabled=!saving,modifier=Modifier.fillMaxWidth()){Text(w.delete,color=MaterialTheme.colorScheme.error)}

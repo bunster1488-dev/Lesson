@@ -380,7 +380,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 }
             }
             }
-            if(!todayMode) OutlinedTextField(plannerQuery,{plannerQuery=it},Modifier.fillMaxWidth().padding(top=16.dp),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
+            if(!todayMode) LessonTextField(plannerQuery,{plannerQuery=it},Modifier.fillMaxWidth().padding(top=16.dp),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
             Spacer(Modifier.height(12.dp))
             if (todayMode && !showLessonFocus && lessonState is LessonContextState.Active) {
                 LessonButton(onClick = onResumeLessonFocus, modifier = Modifier.fillMaxWidth()) {

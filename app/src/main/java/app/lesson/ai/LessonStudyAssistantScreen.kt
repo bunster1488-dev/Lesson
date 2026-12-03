@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonTextField
 import app.lesson.ui.LessonSwitch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -255,7 +256,7 @@ fun LessonStudyAssistantScreen(
                     }
                 } else {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        OutlinedTextField(
+                        LessonTextField(
                             value = prompt,
                             onValueChange = { if (it.length <= 4000) prompt = it },
                             modifier = Modifier.weight(1f),

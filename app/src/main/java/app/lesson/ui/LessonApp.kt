@@ -1120,7 +1120,7 @@ $recognized"""
         title = { Text(if (extraClassEditId != null) w.edit else w.t("Add an extra class", "Добавить дополнительное занятие", "Adaugă o lecție suplimentară")) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(extraClassTitle, { extraClassTitle = it.take(100); extraClassError = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Activity or subject", "Занятие или предмет", "Activitate sau disciplină")) })
+                LessonTextField(extraClassTitle, { extraClassTitle = it.take(100); extraClassError = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Activity or subject", "Занятие или предмет", "Activitate sau disciplină")) })
                 LessonOutlinedButton(onClick = { extraClassDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(w.t("Starts", "Первое занятие", "Prima lecție") + " · " +
                         LocalDate.parse(extraClassDate).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", w.locale)))
@@ -1139,10 +1139,10 @@ $recognized"""
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(extraClassStart, { extraClassStart = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("Start", "Начало", "Început")) })
-                    OutlinedTextField(extraClassEnd, { extraClassEnd = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("End", "Конец", "Sfârșit")) })
+                    LessonTextField(extraClassStart, { extraClassStart = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("Start", "Начало", "Început")) })
+                    LessonTextField(extraClassEnd, { extraClassEnd = it; extraClassError = null }, Modifier.weight(1f), singleLine = true, label = { Text(w.t("End", "Конец", "Sfârșit")) })
                 }
-                OutlinedTextField(extraClassLocation, { extraClassLocation = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Place (optional)", "Место (необязательно)", "Loc (opțional)")) })
+                LessonTextField(extraClassLocation, { extraClassLocation = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(w.t("Place (optional)", "Место (необязательно)", "Loc (opțional)")) })
                 extraClassError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -1213,7 +1213,7 @@ $recognized"""
                         "Минимум 8 символов. Этот пароль понадобится, чтобы восстановить данные и API-ключи.",
                         "Folosește cel puțin 8 caractere. Parola va fi necesară pentru a restaura datele și cheile API.",
                     ))
-                    OutlinedTextField(
+                    LessonTextField(
                         value = backupPassword, onValueChange = { backupPassword = it.take(256) },
                         enabled = !busy, singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),

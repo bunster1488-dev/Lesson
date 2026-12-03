@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonTextField
 import app.lesson.ui.LessonSwitch
 import androidx.compose.animation.AnimatedVisibility
 import android.content.Intent
@@ -205,9 +206,9 @@ import kotlinx.coroutines.withContext
                             ) }
                         }
                     }
-                    OutlinedTextField(providerName, { providerName = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Provider name", "Название провайдера", "Numele furnizorului")) }, singleLine = true, enabled = canEditRemote)
-                    OutlinedTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
-                    OutlinedTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
+                    LessonTextField(providerName, { providerName = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Provider name", "Название провайдера", "Numele furnizorului")) }, singleLine = true, enabled = canEditRemote)
+                    LessonTextField(remoteEndpoint, { remoteEndpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true, enabled = canEditRemote)
+                    LessonTextField(remoteModel, { remoteModel = it }, modifier = Modifier.fillMaxWidth(), label = { Text(w.t("Model ID", "Модель", "ID model")) }, singleLine = true, enabled = canEditRemote)
                     if (remoteEndpoint.contains("openrouter.ai", ignoreCase = true)) {
                         val capability = officialModelInfo
                         Text(
@@ -220,7 +221,7 @@ import kotlinx.coroutines.withContext
                             }, style = MaterialTheme.typography.bodySmall, color = if (capability?.acceptsImages == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedTextField(
+                    LessonTextField(
                         value = remoteKey,
                         onValueChange = { remoteKey = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -400,7 +401,7 @@ import kotlinx.coroutines.withContext
             }
         }
         item {
-            OutlinedTextField(value = prompt, onValueChange = { if (it.length <= 4000) prompt = it }, label = { Text(w.t("What are you studying?", "Что вы изучаете?", "Ce studiezi?")) }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, minLines = 3, supportingText = { Text("${prompt.length}/4000") })
+            LessonTextField(value = prompt, onValueChange = { if (it.length <= 4000) prompt = it }, label = { Text(w.t("What are you studying?", "Что вы изучаете?", "Ce studiezi?")) }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, minLines = 3, supportingText = { Text("${prompt.length}/4000") })
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

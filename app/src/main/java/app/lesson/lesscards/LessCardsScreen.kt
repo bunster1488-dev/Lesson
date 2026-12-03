@@ -1,5 +1,6 @@
 package app.lesson.lesscards
 
+import app.lesson.ui.LessonTextField
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -392,7 +393,7 @@ private fun LessCardsEditor(
                 Modifier.imePadding().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
+                LessonTextField(
                     front, { if (it.length <= maxLength) front = it }, modifier = Modifier.fillMaxWidth(),
                     label = {
                         Text(if (isCard) words.t("Question", "Вопрос", "Întrebare")
@@ -400,7 +401,7 @@ private fun LessCardsEditor(
                     }, minLines = if (isCard) 2 else 1, singleLine = !isCard, enabled = !saving
                 )
                 if (isCard) {
-                    OutlinedTextField(
+                    LessonTextField(
                         back, { if (it.length <= maxLength) back = it }, modifier = Modifier.fillMaxWidth(),
                         label = { Text(words.t("Answer", "Ответ", "Răspuns")) }, minLines = 2, enabled = !saving
                     )

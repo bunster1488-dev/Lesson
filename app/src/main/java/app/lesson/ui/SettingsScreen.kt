@@ -11,6 +11,10 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import java.text.Normalizer
+import java.util.Locale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
@@ -51,9 +55,44 @@ import java.time.LocalDate
     val parsedAccent = parseAccentHex(accentHex)
     var nameDraft by rememberSaveable(p.studentName) { mutableStateOf(p.studentName) }
     var classDraft by rememberSaveable(p.schoolClass) { mutableStateOf(p.schoolClass) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(bottom=40.dp)) {
-        SectionTitle(w.t("Your profile", "Профиль", "Profilul tău"))
-        OutlinedTextField(
+    var query by rememberSaveable { mutableStateOf("") }
+    val sections = listOf(
+        SettingsCategory(w.t("Profile", "Профиль", "Profil"), w.t("Name, class, guided tour", "Имя, класс, обучение", "Nume, clasă, ghid"), Icons.Outlined.Person),
+        SettingsCategory(w.t("Appearance", "Оформление", "Aspect"), w.t("Theme, accent colour, wallpaper", "Тема, цвет акцента, обои", "Temă, culoare, fundal"), Icons.Outlined.Palette),
+        SettingsCategory(w.t("Motion and touch", "Движение и касания", "Mișcare și atingere"), w.t("Animations, vibration, lesson gesture", "Анимации, вибрация, свайпы и быстрый доступ к уроку", "Animații, vibrații, gestul lecției"), Icons.Outlined.TouchApp),
+        SettingsCategory(w.t("Home screen", "Главный экран", "Ecran principal"), w.t("Widgets, timetable, assignments", "Виджеты, расписание, задания", "Widgeturi, orar, teme"), Icons.Outlined.Widgets),
+        SettingsCategory(w.t("Notifications", "Уведомления", "Notificări"), w.t("Live Updates, silent mode, alarms", "Live Updates, тихий режим, будильники, не беспокоить", "Live Updates, mod silențios, alarme"), Icons.Outlined.NotificationsNone),
+        SettingsCategory(w.t("Timetable", "Расписание", "Orar"), w.t("Temporary hours, shortened lessons and breaks", "Сокращённые уроки, перемены и время звонков", "Ore temporare, lecții scurtate și pauze"), Icons.Outlined.CalendarMonth),
+        SettingsCategory(w.t("AI", "ИИ", "AI"), w.t("Models, providers, API keys", "Модели, провайдеры, AI, API ключи, OpenRouter", "Modele, furnizori, chei API"), Icons.Outlined.SmartToy),
+        SettingsCategory(w.t("Language", "Язык", "Limbă"), w.t("System, English, Russian, Romanian", "Системный, русский, румынский, английский", "Sistem, română, rusă, engleză"), Icons.Outlined.Language),
+        SettingsCategory(w.t("Data and backups", "Данные и резервные копии", "Date și copii"), w.t("Backup, export, import, restore", "Резервная копия, экспорт, импорт, восстановление", "Copie de siguranță, export, import, restaurare"), Icons.Outlined.Folder),
+        SettingsCategory(w.t("System access", "Системные разрешения", "Acces sistem"), w.t("Battery, reminders, notification permissions", "Батарея, напоминания, разрешения, уведомления, фон", "Baterie, mementouri, notificări, permisiuni"), Icons.Outlined.Security),
+    )
+    val scroll = rememberScrollState()
+    LaunchedEffect(query) { scroll.scrollTo(0) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        LessonTextField(
+            value = query, onValueChange = { query = it.take(100) },
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            label = { Text(w.t("Search settings", "Поиск по настройкам", "Caută în setări")) },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) ({
+                IconButton(onClick = { query = "" }) {
+                    Icon(Icons.Outlined.Clear, w.t("Clear search", "Очистить поиск", "Șterge căutarea"))
+                }
+            }) else null,
+            singleLine = true,
+        )
+        Column(
+            Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (sections.none { it.matches(query) }) {
+                Text(w.t("No matching settings", "Ничего не найдено", "Nu s-au găsit setări"),
+                    modifier = Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        SettingsGroup(sections[0], query) {
+        LessonTextField(
             value = nameDraft,
             onValueChange = { nameDraft = it.take(60) },
             modifier = Modifier.fillMaxWidth(),
@@ -61,7 +100,7 @@ import java.time.LocalDate
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
+        LessonTextField(
             value = classDraft,
             onValueChange = { classDraft = it.take(30) },
             modifier = Modifier.fillMaxWidth(),
@@ -81,7 +120,8 @@ import java.time.LocalDate
         LessonOutlinedButton(onClick = onReplayGuide, modifier = Modifier.fillMaxWidth()) {
             Text(w.t("Show the guided tour", "Показать обучение", "Arată ghidul introductiv"))
         }
-        SectionTitle(w.t("Appearance","Оформление","Aspect"))
+        }
+        SettingsGroup(sections[1], query) {
         Text(w.t("Theme","Тема","Temă"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->FilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
@@ -145,7 +185,7 @@ import java.time.LocalDate
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(w.t("Enter a six-digit HEX colour.", "Введите цвет в HEX из шести символов.", "Introdu o culoare HEX din șase caractere."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
+                    LessonTextField(
                         value = accentHex,
                         onValueChange = { accentHex = it.filter { ch -> ch.isDigit() || ch.lowercaseChar() in 'a'..'f' }.take(6).uppercase() },
                         label = { Text("HEX") },
@@ -169,6 +209,8 @@ import java.time.LocalDate
             },
             dismissButton = { LessonTextButton(onClick = { editAccentColor = false }) { Text(w.cancel) } }
         )
+        }
+        SettingsGroup(sections[2], query) {
         ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={LessonSwitch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={LessonSwitch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
         ListItem(
@@ -177,6 +219,28 @@ import java.time.LocalDate
             trailingContent={LessonSwitch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
             colors=ListItemDefaults.colors(containerColor=Color.Transparent)
         )
+        }
+        SettingsGroup(sections[3], query) {
+        LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
+        ListItem(
+            headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
+            supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
+            trailingContent={LessonSwitch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
+        ListItem(
+            headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
+            trailingContent={LessonSwitch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
+        ListItem(
+            headlineContent={Text(w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului"))},
+            supportingContent={Text(w.t("Choose the order of the two Home screen sections.","Измените порядок двух блоков на главном экране.","Alege ordinea celor două secțiuni de pe ecranul principal."))},
+            trailingContent={LessonSwitch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})},
+            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
+        )
+        }
+        SettingsGroup(sections[4], query) {
         ListItem(
             headlineContent={Text(w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor"))},
             supportingContent={Text(w.t("Silences calls and notifications during class; alarms remain available.", "Во время урока приглушает звонки и уведомления; будильники остаются доступны.", "Reduce la tăcere apelurile și notificările în timpul orei; alarmele rămân active."))},
@@ -204,34 +268,15 @@ import java.time.LocalDate
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
-        SectionTitle(w.t("Home screen","Главный экран","Ecran principal"))
-        LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
-        ListItem(
-            headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
-            supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
-            trailingContent={LessonSwitch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
-        ListItem(
-            headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
-            trailingContent={LessonSwitch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
-        ListItem(
-            headlineContent={Text(w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului"))},
-            supportingContent={Text(w.t("Choose the order of the two Home screen sections.","Измените порядок двух блоков на главном экране.","Alege ordinea celor două secțiuni de pe ecranul principal."))},
-            trailingContent={LessonSwitch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
-        SectionTitle(w.t("Background Live Updates", "Фоновые Live Updates", "Live Updates în fundal"))
-        LessonOutlinedButton(onClick=onOpenAiProvider,modifier=Modifier.fillMaxWidth()){Text(w.t("AI providers and API keys","AI-провайдеры и API-ключи","Furnizori AI și chei API"))}
+
         Text(w.t("Lesson schedules only the next class boundary. Android's countdown keeps ticking without a background service; if exact alarms are unavailable, the system may delay the update to save battery.", "Lesson ставит сигнал только на ближайшую границу урока. Секундомер Android продолжает идти без фонового сервиса; без точных будильников система может задержать обновление ради экономии батареи.", "Lesson programează doar următoarea limită a lecției. Cronometrul Android continuă fără serviciu în fundal; fără alarme exacte, sistemul poate întârzia actualizarea pentru a economisi bateria."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             LessonOutlinedButton(onClick=onRequestPreciseSchedule, modifier=Modifier.fillMaxWidth()) {
                 Text(w.t("Allow precise schedule updates", "Разрешить точные обновления расписания", "Permite actualizări precise ale orarului"))
             }
         }
-        SectionTitle(w.t("One-off shortened timetable", "Разовое сокращённое расписание", "Orar scurtat temporar"))
+        }
+        SettingsGroup(sections[5], query) {
         Text(w.t("Choose one day, one week or two weeks. Existing lesson entries are kept; the bell times are recalculated for these dates only.", "Выберите один день, неделю или две. Существующие уроки сохранятся, а время звонков пересчитается только на выбранные даты.", "Alege o zi, o săptămână sau două. Lecțiile existente rămân; orele se recalculează doar pentru datele selectate."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
         LessonOutlinedButton(onClick={chooseShortStart=true}, modifier=Modifier.fillMaxWidth()) {
             Text(w.t("Starts: ", "Начало: ", "Începe: ") + LocalDate.ofEpochDay(shortStartDay))
@@ -258,8 +303,8 @@ import java.time.LocalDate
             }
         }
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value=shortLessonMinutes,onValueChange={shortLessonMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Lesson min","Урок, мин","Lecție, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
-            OutlinedTextField(value=shortBreakMinutes,onValueChange={shortBreakMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Break min","Перемена, мин","Pauză, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            LessonTextField(value=shortLessonMinutes,onValueChange={shortLessonMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Lesson min","Урок, мин","Lecție, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            LessonTextField(value=shortBreakMinutes,onValueChange={shortBreakMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Break min","Перемена, мин","Pauză, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
         }
         val lessonValue = shortLessonMinutes.toIntOrNull()
         val breakValue = shortBreakMinutes.toIntOrNull()
@@ -274,11 +319,16 @@ import java.time.LocalDate
                 colors=ListItemDefaults.colors(containerColor=Color.Transparent)
             )
         }
-        SectionTitle(w.t("Language","Язык","Limbă"))
+        }
+        SettingsGroup(sections[6], query) {
+        LessonOutlinedButton(onClick=onOpenAiProvider,modifier=Modifier.fillMaxWidth()){Text(w.t("AI providers and API keys","AI-провайдеры и API-ключи","Furnizori AI și chei API"))}
+        }
+        SettingsGroup(sections[7], query) {
         listOf("system" to w.t("Follow system","Как в системе","Limba sistemului"),"ru" to "Русский","ro" to "Română","en" to "English").forEach{(key,title)->
             Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}
         }
-        SectionTitle(w.t("Your data","Ваши данные","Datele tale"))
+        }
+        SettingsGroup(sections[8], query) {
         Text(w.t(
             "Before uninstalling, save a password-protected backup to Files or Drive. It includes your profile, chats and API keys. After reinstalling, open this file from Restore backup.",
             "Перед удалением сохрани копию с паролем в «Файлы» или на Диск. В ней будут профиль, чаты и API-ключи. После установки выбери этот файл через «Восстановить копию».",
@@ -287,9 +337,63 @@ import java.time.LocalDate
         Spacer(Modifier.height(12.dp));LessonOutlinedButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileUpload,null);Spacer(Modifier.width(8.dp));Text(w.t("Export backup","Сохранить резервную копию","Exportă copia de siguranță"))}
         LessonOutlinedButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.FileDownload,null);Spacer(Modifier.width(8.dp));Text(w.t("Restore backup","Восстановить копию","Restabilește copia"))}
         LessonOutlinedButton(onClick=onRecover,enabled=canRecover,modifier=Modifier.fillMaxWidth()){Text(w.t("Undo school data restore","Отменить восстановление учебных данных","Anulează restaurarea datelor școlare"))}
-        app.lesson.system.SystemSettings(hasTimetableData)
-        SectionTitle("Lesson")
-        Text(w.t("Development build · 0.1.0\nOne app. All features free. Offline first.","Сборка для разработки · 0.1.0\nОдно приложение. Всё бесплатно. Работает офлайн.","Versiune de dezvoltare · 0.1.0\nO singură aplicație. Totul gratuit. Funcționează offline."),color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SettingsGroup(sections[9], query) {
+            app.lesson.system.SystemSettings(hasTimetableData)
+        }
+        }
+    }
+}
+
+private data class SettingsCategory(val title: String, val keywords: String, val icon: ImageVector) {
+    fun matches(query: String): Boolean {
+        fun normalize(text: String) = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
+        val indexed = normalize("$title $keywords")
+        return normalize(query).split(Regex("""\s+""")).filter { it.isNotBlank() }.all { it in indexed }
+    }
+}
+
+@Composable
+private fun SettingsGroup(category: SettingsCategory, query: String, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (!category.matches(query)) return
+    val searching = query.isNotBlank()
+    val visible = expanded || searching
+    val scheme = MaterialTheme.colorScheme
+    val w = LocalWords.current
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        color = scheme.surfaceContainer,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth()
+                    .semantics { stateDescription = if (visible) w.t("Expanded", "Развёрнуто", "Extins") else w.t("Collapsed", "Свёрнуто", "Restrâns") }
+                    .clickable(enabled = !searching, role = Role.Button) { expanded = !expanded }
+                    .heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = scheme.surfaceContainerHighest) {
+                    Icon(category.icon, contentDescription = null, modifier = Modifier.padding(8.dp).size(20.dp), tint = scheme.primary)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(category.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                    Text(category.keywords, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                if (!searching) Icon(if (visible) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null, tint = scheme.onSurfaceVariant)
+            }
+            if (visible) {
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .55f))
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    content()
+                }
+            }
+        }
     }
 }
 

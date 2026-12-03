@@ -215,8 +215,8 @@ private fun ColumnScope.GuideIllustration(page: Int, schoolClass: String, name: 
                         }
                     }
                 }
-                OutlinedTextField(name, onName, Modifier.fillMaxWidth(), label = { Text(words.t("Name", "Имя", "Nume")) }, singleLine = true)
-                OutlinedTextField(schoolClass, onClass, Modifier.fillMaxWidth(), label = { Text(words.t("Class", "Класс", "Clasa")) }, singleLine = true)
+                LessonTextField(name, onName, Modifier.fillMaxWidth(), label = { Text(words.t("Name", "Имя", "Nume")) }, singleLine = true)
+                LessonTextField(schoolClass, onClass, Modifier.fillMaxWidth(), label = { Text(words.t("Class", "Класс", "Clasa")) }, singleLine = true)
             }
         }
     }

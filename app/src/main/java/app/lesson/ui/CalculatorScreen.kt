@@ -65,7 +65,7 @@ internal fun CalculatorScreen(prefs: Preferences, history: List<String>, onCalcu
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        OutlinedTextField(
+        LessonTextField(
             value = expression,
             onValueChange = {
                 if (it.text.length <= Calculator.MAX_INPUT_LENGTH) {
