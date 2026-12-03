@@ -230,7 +230,7 @@ private fun Modifier.progressiveDrawerBlur(
         edgeRadius = 38.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 10.dp.toPx() / DrawerSampleFactor,
-        distortion = 9.dp.toPx() / DrawerSampleFactor,
+        distortion = 23.dp.toPx() / DrawerSampleFactor,
     )
     var previousStep = -1
     onDrawBehind {
