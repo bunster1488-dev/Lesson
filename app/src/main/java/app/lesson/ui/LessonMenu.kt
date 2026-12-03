@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -57,6 +58,7 @@ internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float
     width * .065f * progress * if (rtl) -1f else 1f
 
 private const val DrawerSampleFactor = 4f
+private const val DrawerBlurSteps = 64
 
 internal class DrawerBackdrop(
     val page: GraphicsLayer,
@@ -82,10 +84,6 @@ internal fun Modifier.lessonDrawerBackdrop(backdrop: DrawerBackdrop?): Modifier 
     if (backdrop == null) return this
     return drawWithCache {
         val sampleSize = drawerSampleSize(size)
-        val strongRadius = 25.dp.toPx() / DrawerSampleFactor
-        val softRadius = 8.dp.toPx() / DrawerSampleFactor
-        backdrop.strong.renderEffect = BlurEffect(strongRadius, strongRadius, TileMode.Clamp)
-        backdrop.soft.renderEffect = BlurEffect(softRadius, softRadius, TileMode.Clamp)
         onDrawWithContent {
             backdrop.page.record { this@onDrawWithContent.drawContent() }
             drawLayer(backdrop.page)
@@ -124,17 +122,33 @@ private fun Modifier.drawerBlurGradient(
             startX = 0f,
             endX = 1f,
         )
-        val softInside = gradient(.95f, .82f)
-        val softOutside = gradient(.82f, 0f)
-        val strongInside = gradient(1f, .54f)
-        val strongOutside = gradient(.54f, 0f)
+        val softInside = gradient(1f, .94f)
+        val softOutside = gradient(.94f, 0f)
+        val strongInside = gradient(1f, .68f)
+        val strongOutside = gradient(.68f, 0f)
+        fun radiusSteps(maxRadius: Float): List<BlurEffect?> {
+            return List(DrawerBlurSteps + 1) { index ->
+                if (index == 0) null else {
+                    val radius = maxRadius * index / DrawerBlurSteps / DrawerSampleFactor
+                    BlurEffect(radius, radius, TileMode.Clamp)
+                }
+            }
+        }
+        val strongRadii = radiusSteps(44.dp.toPx())
+        val softRadii = radiusSteps(18.dp.toPx())
 
         onDrawBehind {
             val value = progress()
             if (value <= 0f) return@onDrawBehind
             val covered = (drawerWidth * value / DrawerSampleFactor).coerceIn(0f, width)
             val shift = drawerPageShift(size.width, value, rtl) / DrawerSampleFactor
-            paint.alpha = value
+            // Animate radius as well as coverage so details soften continuously with the drag.
+            val strength = value * value * (3f - 2f * value)
+            val radiusStep = (strength * DrawerBlurSteps).roundToInt().coerceIn(0, DrawerBlurSteps)
+            if (radiusStep == 0) return@onDrawBehind
+            backdrop.strong.renderEffect = strongRadii[radiusStep]
+            backdrop.soft.renderEffect = softRadii[radiusStep]
+            paint.alpha = (strength * 3f).coerceAtMost(1f)
             backdrop.composite.record(size = sampleSize) {
                 fun mask(brush: Brush, start: Float, span: Float) {
                     if (span <= 0f) return
