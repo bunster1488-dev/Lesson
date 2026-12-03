@@ -30,9 +30,9 @@ internal class ProgressiveDrawerBlur(
         setFloatUniform("maskOutput", 0f)
     }
 
-    fun effect(covered: Float, shift: Float, featherWidth: Float): RenderEffect {
-        setGeometry(vertical, covered, shift, featherWidth)
-        setGeometry(horizontal, covered, shift, featherWidth)
+    fun effect(covered: Float, shift: Float, featherWidth: Float, strength: Float): RenderEffect {
+        setGeometry(vertical, covered, shift, featherWidth, strength)
+        setGeometry(horizontal, covered, shift, featherWidth, strength)
         val verticalPass = android.graphics.RenderEffect.createChainEffect(
             android.graphics.RenderEffect.createRuntimeShaderEffect(vertical, "scene"),
             prefilter,
@@ -43,10 +43,11 @@ internal class ProgressiveDrawerBlur(
         ).asComposeRenderEffect()
     }
 
-    private fun setGeometry(shader: RuntimeShader, covered: Float, shift: Float, featherWidth: Float) {
+    private fun setGeometry(shader: RuntimeShader, covered: Float, shift: Float, featherWidth: Float, strength: Float) {
         shader.setFloatUniform("geometry", covered, shift, if (rtl) -1f else 1f, transitionWidth)
         shader.setFloatUniform("radii", strongRadius, edgeRadius)
         shader.setFloatUniform("featherWidth", featherWidth)
+        shader.setFloatUniform("strength", strength)
     }
 }
 
@@ -58,9 +59,13 @@ uniform float4 geometry;
 uniform float2 radii;
 uniform float maskOutput;
 uniform float featherWidth;
+uniform float strength;
 
 half4 sampleScene(float2 pos) {
-    return scene.eval(clamp(pos, float2(0.5), texSize - float2(0.5)));
+    // Stay inside the downsampled layer's antialiased boundary. Sampling the
+    // outermost half-pixel can reintroduce the sharp scene through its alpha.
+    float2 guard = min(float2(2.0), texSize * 0.5);
+    return scene.eval(clamp(pos, guard, texSize - guard));
 }
 
 half4 main(float2 pos) {
@@ -70,9 +75,10 @@ half4 main(float2 pos) {
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
     // Move and narrow the feather while retaining a constant blur under the drawer.
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
-    float radius = mix(radii.y, radii.x, inner) * (1.0 - smoothstep(0.0, 1.0, exposed));
+    float outerRadius = mix(radii.y, radii.x, strength);
+    float radius = mix(outerRadius, radii.x, inner) * strength * (1.0 - smoothstep(0.0, 1.0, exposed));
     // Keep the sharp copy hidden until the continuous blur has already softened.
-    float opacityFade = 1.0 - smoothstep(0.40, 1.0, exposed);
+    float opacityFade = 1.0 - smoothstep(0.80, 1.0, exposed);
     half opacity = half(mix(1.0, opacityFade, maskOutput));
     if (radius < 0.05) {
         return sampleScene(pos) * opacity;

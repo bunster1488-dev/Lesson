@@ -3,9 +3,9 @@ package app.lesson.ai
 import org.junit.Assert.*
 import org.junit.Test
 
-class TripleUpSwipeCounterTest {
+class TripleSwipeCounterTest {
     @Test fun opensOnlyAfterThreeSeparateValidUpSwipesWithinThreeSeconds() {
-        val counter = TripleUpSwipeCounter()
+        val counter = TripleSwipeCounter()
         assertFalse(counter.record(true, 100))
         assertEquals(1, counter.count)
         assertFalse(counter.record(true, 500))
@@ -15,7 +15,7 @@ class TripleUpSwipeCounterTest {
     }
 
     @Test fun aWrongGestureResetsTheSequence() {
-        val counter = TripleUpSwipeCounter()
+        val counter = TripleSwipeCounter()
         counter.record(true, 100)
         assertFalse(counter.record(false, 300))
         assertEquals(0, counter.count)
@@ -23,7 +23,7 @@ class TripleUpSwipeCounterTest {
     }
 
     @Test fun sequenceExpiresAfterItsTimeWindow() {
-        val counter = TripleUpSwipeCounter(sequenceTimeoutMs = 1_800)
+        val counter = TripleSwipeCounter(sequenceTimeoutMs = 1_800)
         counter.record(true, 100)
         counter.record(true, 500)
         assertFalse(counter.record(true, 2_400))
@@ -32,7 +32,7 @@ class TripleUpSwipeCounterTest {
     }
 
     @Test fun thirdSwipeAfterThreeSecondsStartsANewSequence() {
-        val counter = TripleUpSwipeCounter()
+        val counter = TripleSwipeCounter()
         assertFalse(counter.record(true, 100))
         assertFalse(counter.record(true, 1_000))
         assertFalse(counter.record(true, 4_101))

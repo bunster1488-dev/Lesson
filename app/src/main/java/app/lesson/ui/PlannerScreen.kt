@@ -589,7 +589,7 @@ private fun ActiveLessonFocusScreen(
         Modifier.fillMaxSize()
             .background(Color.Black)
             .testTag("active-lesson-focus")
-            .tripleUpSwipeGesture(
+            .tripleDownSwipeGesture(
                 enabled = gestureEnabled,
                 onProgress = { swipeCount = it },
                 onComplete = onQuickAccess
@@ -694,18 +694,19 @@ private fun ActiveLessonCard(
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("active-lesson-card"),
         shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainerHigh,
+        color = scheme.surface,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.65f)),
         contentColor = scheme.onSurface
     ) {
-        Column(Modifier.tripleUpSwipeGesture(
+        Column(Modifier.tripleDownSwipeGesture(
             enabled = gestureEnabled,
             onProgress = { swipeCount = it },
             onComplete = onQuickAccess
         ).fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(scheme.primary, CircleShape))
+                Box(Modifier.size(8.dp).background(scheme.onSurface, CircleShape))
                 Spacer(Modifier.width(9.dp))
-                Text(words.t("IN CLASS", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = scheme.primary, style = MaterialTheme.typography.labelLarge)
+                Text(words.t("IN CLASS", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = scheme.onSurface, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.weight(1f))
                 Text("${time(state.lesson.startMinute)} — ${time(state.lesson.startMinute + state.lesson.durationMinutes)}", style = MaterialTheme.typography.labelMedium)
             }
@@ -723,7 +724,7 @@ private fun ActiveLessonCard(
             LinearProgressIndicator(
                 progress = { LessonTimetable.progressAt(state.lesson, now.hour * 60 + now.minute, now.second) },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                color = scheme.primary,
+                color = scheme.onSurface,
                 trackColor = scheme.outlineVariant
             )
             Text(
@@ -739,7 +740,14 @@ private fun ActiveLessonCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant
             )
-            LessonButton(onClick = onStudy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            LessonButton(
+                onClick = onStudy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = scheme.surfaceContainerHighest,
+                    contentColor = scheme.onSurface
+                )
+            ) {
                 Text(words.t("Study this lesson", "Помощник по уроку", "Învață pentru această lecție"))
             }
             if (gestureEnabled) Text(

@@ -9,10 +9,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-import app.lesson.ai.TripleUpSwipeCounter
+import app.lesson.ai.TripleSwipeCounter
 
 @Composable
-internal fun Modifier.tripleUpSwipeGesture(
+internal fun Modifier.tripleDownSwipeGesture(
     enabled: Boolean,
     onProgress: (Int) -> Unit,
     onComplete: () -> Unit
@@ -21,7 +21,7 @@ internal fun Modifier.tripleUpSwipeGesture(
     val latestComplete = rememberUpdatedState(onComplete)
     return pointerInput(enabled) {
         if (!enabled) return@pointerInput
-        val counter = TripleUpSwipeCounter(sequenceTimeoutMs = 3_000L)
+        val counter = TripleSwipeCounter(sequenceTimeoutMs = 3_000L)
         val minDistance = 40.dp.toPx()
         val maxHorizontalDrift = 140.dp.toPx()
         awaitEachGesture {
@@ -38,9 +38,9 @@ internal fun Modifier.tripleUpSwipeGesture(
             val dx = last.position.x - down.position.x
             val dy = last.position.y - down.position.y
             val duration = last.uptimeMillis - down.uptimeMillis
-            val validUp = !multiTouch && !pointerLost && -dy >= minDistance &&
-                abs(dx) <= maxHorizontalDrift && -dy >= abs(dx) * 1.08f && duration in 0L..900L
-            val complete = counter.record(validUp, last.uptimeMillis)
+            val validDown = !multiTouch && !pointerLost && dy >= minDistance &&
+                abs(dx) <= maxHorizontalDrift && dy >= abs(dx) * 1.08f && duration in 0L..900L
+            val complete = counter.record(validDown, last.uptimeMillis)
             latestProgress.value(counter.count)
             if (complete) latestComplete.value()
         }

@@ -389,7 +389,7 @@ class EditorAndHomeworkTest {
         assertFalse(prefs.homeAssignments)
     }
 
-    @Test fun tripleUpSwipeOpensQuickAccessOnlyAfterThreeSeparateSwipesOnCompactScreen() {
+    @Test fun tripleDownSwipeOpensQuickAccessOnlyAfterThreeSeparateSwipesOnCompactScreen() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
@@ -410,11 +410,13 @@ class EditorAndHomeworkTest {
         }
         val focus = compose.onNodeWithTag("active-lesson-focus")
         focus.assertIsDisplayed()
-        focus.performTouchInput { swipeUp() }
+        focus.performTouchInput { swipeUp(); swipeUp(); swipeUp() }
         compose.onNodeWithText("Quick access open").assertDoesNotExist()
-        focus.performTouchInput { swipeUp() }
+        focus.performTouchInput { swipeDown() }
         compose.onNodeWithText("Quick access open").assertDoesNotExist()
-        focus.performTouchInput { swipeUp() }
+        focus.performTouchInput { swipeDown() }
+        compose.onNodeWithText("Quick access open").assertDoesNotExist()
+        focus.performTouchInput { swipeDown() }
         compose.onNodeWithText("Quick access open").assertIsDisplayed()
     }
 
@@ -423,7 +425,7 @@ class EditorAndHomeworkTest {
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
-                    Box(Modifier.fillMaxSize().tripleUpSwipeGesture(true, {}, { opened = true }).testTag("gesture-root")) {
+                    Box(Modifier.fillMaxSize().tripleDownSwipeGesture(true, {}, { opened = true }).testTag("gesture-root")) {
                         Column(Modifier.fillMaxSize()) {
                             repeat(3) { index ->
                                 Box(
@@ -437,15 +439,15 @@ class EditorAndHomeworkTest {
             }
         }
         compose.onNodeWithTag("gesture-root").performTouchInput {
-            swipe(Offset(width * .07f, height * .31f), Offset(width * .07f, height * .06f), durationMillis = 300)
+            swipe(Offset(width * .07f, height * .06f), Offset(width * .07f, height * .31f), durationMillis = 300)
         }
         assertFalse(opened)
         compose.onNodeWithTag("gesture-root").performTouchInput {
-            swipe(Offset(width * .93f, height * .59f), Offset(width * .93f, height * .34f), durationMillis = 300)
+            swipe(Offset(width * .93f, height * .34f), Offset(width * .93f, height * .59f), durationMillis = 300)
         }
         assertFalse(opened)
         compose.onNodeWithTag("gesture-root").performTouchInput {
-            swipe(Offset(width * .5f, height * .9f), Offset(width * .5f, height * .62f), durationMillis = 300)
+            swipe(Offset(width * .5f, height * .62f), Offset(width * .5f, height * .9f), durationMillis = 300)
         }
         compose.runOnIdle { assertTrue(opened) }
     }
@@ -467,16 +469,16 @@ class EditorAndHomeworkTest {
             }
         }
         compose.onNodeWithTag("active-lesson-focus").performTouchInput {
-            swipeUp(); swipeUp(); swipeUp()
+            swipeDown(); swipeDown(); swipeDown()
         }
         assertFalse(opened)
         compose.runOnIdle { clock.value = LocalDateTime.of(2026, 11, 28, 8, 0) }
         compose.onNodeWithTag("active-lesson-focus").assertDoesNotExist()
-        compose.onRoot().performTouchInput { swipeUp(); swipeUp(); swipeUp() }
+        compose.onRoot().performTouchInput { swipeDown(); swipeDown(); swipeDown() }
         assertFalse(opened)
     }
 
-    @Test fun examQuickAccessAppearsOnlyAfterThreeUpSwipes() {
+    @Test fun examQuickAccessAppearsOnlyAfterThreeDownSwipes() {
         val subject = SubjectEntity(1, "Mathematics")
         val lesson = LessonEntity(5, 1, 6, 9 * 60, 45)
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
@@ -496,22 +498,22 @@ class EditorAndHomeworkTest {
         val focus = compose.onNodeWithTag("active-lesson-focus")
         focus.performTouchInput {
             val x = width * .12f
-            swipe(Offset(x, height * .38f), Offset(x, height * .08f), durationMillis = 220)
+            swipe(Offset(x, height * .08f), Offset(x, height * .38f), durationMillis = 220)
         }
         assertFalse(opened)
         focus.performTouchInput {
             val x = width * .84f
-            swipe(Offset(x, height * .68f), Offset(x, height * .40f), durationMillis = 220)
+            swipe(Offset(x, height * .40f), Offset(x, height * .68f), durationMillis = 220)
         }
         assertFalse(opened)
         focus.performTouchInput {
             val x = width * .48f
-            swipe(Offset(x, height * .96f), Offset(x, height * .66f), durationMillis = 220)
+            swipe(Offset(x, height * .66f), Offset(x, height * .96f), durationMillis = 220)
         }
         compose.runOnIdle { assertTrue(opened) }
     }
 
-    @Test fun tripleUpSwipeOpensQuickAccessOnWideScreen() {
+    @Test fun tripleDownSwipeOpensQuickAccessOnWideScreen() {
         val subject = SubjectEntity(1, "Biology")
         val lesson = LessonEntity(6, 1, 6, 9 * 60, 45)
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
@@ -532,7 +534,7 @@ class EditorAndHomeworkTest {
         }
         val focus = compose.onNodeWithTag("active-lesson-focus")
         focus.assertIsDisplayed()
-        focus.performTouchInput { swipeUp(); swipeUp(); swipeUp() }
+        focus.performTouchInput { swipeDown(); swipeDown(); swipeDown() }
         compose.onNodeWithText("Quick access open").assertIsDisplayed()
     }
 

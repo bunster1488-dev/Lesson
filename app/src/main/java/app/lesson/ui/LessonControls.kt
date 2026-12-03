@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.IconButton as MaterialIconButton
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.TextButton as MaterialTextButton
 import androidx.compose.foundation.BorderStroke
@@ -52,6 +53,7 @@ fun LessonButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    colors: ButtonColors? = null,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -66,7 +68,7 @@ fun LessonButton(
             .lessonReflectiveEdge(source, motion, cornerRadiusDp = corner.value, enabled = enabled, edgeInsetDp = 3.5f),
         enabled = enabled,
         shape = shape,
-        colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
+        colors = colors ?: ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.88f)),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
         interactionSource = source,

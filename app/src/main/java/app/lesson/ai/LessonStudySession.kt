@@ -17,14 +17,14 @@ internal data class LessonStudySession(
     val pendingAttachments: List<AiChatAttachment> = emptyList()
 )
 
-/** Counts only three separate valid upward swipes inside a short sequence window. */
-internal class TripleUpSwipeCounter(private val sequenceTimeoutMs: Long = 3_000L) {
+/** Counts three separate valid swipes; direction is validated by the gesture handler. */
+internal class TripleSwipeCounter(private val sequenceTimeoutMs: Long = 3_000L) {
     var count: Int = 0
         private set
     private var lastSwipeAt = Long.MIN_VALUE
 
-    fun record(validSwipeUp: Boolean, atMillis: Long): Boolean {
-        if (!validSwipeUp || atMillis < lastSwipeAt) {
+    fun record(validSwipe: Boolean, atMillis: Long): Boolean {
+        if (!validSwipe || atMillis < lastSwipeAt) {
             reset()
             return false
         }

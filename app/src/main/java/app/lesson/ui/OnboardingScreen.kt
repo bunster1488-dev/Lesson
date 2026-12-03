@@ -98,7 +98,7 @@ internal fun LessonOnboardingScreen(
                     Text(
                         when (current) {
                             0 -> words.t("Seven periods each day. The times and subjects are already saved on this phone and watch.", "Семь уроков каждый день. Время и предметы уже сохранены на телефоне и часах.", "Șapte ore pe zi. Orele și disciplinele sunt salvate pe telefon și ceas.")
-                            1 -> words.t("See the next class, the remaining time and today's tasks together.", "Здесь рядом расписание, время до следующего урока и задания на сегодня.", "Vezi următoarea lecție, timpul rămas și sarcinile zilei împreună.")
+                            1 -> words.t("See your lessons and tasks together. During a lesson, swipe down three times in a row on its card or the lesson screen to open quick access.", "Здесь рядом расписание и задания. Во время урока трижды подряд проведи вниз по его карточке или экрану урока — откроется быстрый доступ.", "Vezi lecțiile și sarcinile împreună. În timpul lecției, glisează în jos de trei ori consecutiv pe cardul ei sau pe ecranul lecției pentru acces rapid.")
                             2 -> words.t("Set your class once. Add a replacement by hand or scan the school notice.", "Укажи класс один раз. Замены можно внести вручную или отсканировать объявление.", "Setează clasa o singură dată. Adaugă înlocuiri manual sau scanează anunțul.")
                             3 -> words.t("Import textbooks, search pages and attach a photo when asking your chosen AI provider.", "Импортируй учебник, ищи по страницам и прикрепляй фото к вопросу выбранному AI-провайдеру.", "Importă manuale, caută pagini și atașează fotografii către furnizorul AI ales.")
                             else -> words.t("Reorder and resize Home widgets. Your name and class stay on this device.", "Переставляй и меняй размер виджетов. Имя и класс останутся только на этом устройстве.", "Reordonează și redimensionează widgeturile. Numele și clasa rămân pe acest dispozitiv.")
@@ -159,14 +159,15 @@ private fun ColumnScope.GuideIllustration(page: Int, schoolClass: String, name: 
                 }
             }
             1 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(words.t("UP NEXT", "СЛЕДУЮЩИЙ УРОК", "URMĂTOAREA LECȚIE"), color = guideAccent, style = MaterialTheme.typography.labelSmall)
-                Text("Математика", color = Color(0xFFF0F0EC), fontSize = 26.sp, fontWeight = FontWeight.Medium)
+                Text(words.t("CURRENT LESSON", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = guideAccent, style = MaterialTheme.typography.labelSmall)
+                Text(words.t("Mathematics", "Математика", "Matematică"), color = Color(0xFFF0F0EC), fontSize = 26.sp, fontWeight = FontWeight.Medium)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.CalendarMonth, null, tint = Color(0xFFAAB0B2))
                     Text("09:25–10:10", color = Color(0xFFAAB0B2), style = MaterialTheme.typography.bodyMedium)
                 }
                 LinearProgressIndicator(progress = { .58f }, Modifier.fillMaxWidth().height(3.dp), color = guideAccent, trackColor = Color(0xFF343A3C))
                 Text(words.t("Homework · 2 tasks due", "Домашние задания · 2 пункта", "Teme · 2 sarcini"), color = Color(0xFFB7BCBD), style = MaterialTheme.typography.bodyMedium)
+                Text(words.t("↓ × 3 · quick lesson access", "↓ × 3 · быстрый доступ к уроку", "↓ × 3 · acces rapid la lecție"), color = guideAccent, style = MaterialTheme.typography.bodyMedium)
             }
             2 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(words.t("CLASS", "КЛАСС", "CLASA"), color = Color(0xFF92999B), style = MaterialTheme.typography.labelSmall)

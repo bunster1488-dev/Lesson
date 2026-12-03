@@ -77,3 +77,9 @@ Dispatch follows current machine load and scope isolation. No lifetime dispatch 
 - Root implemented compact active-lesson focus screen, API 36 Live Update notification, first-run notification permission request and global Unbounded / Google Sans Flex typography. Unbounded and Google Sans Flex are local variable font resources with OFL notices; obsolete Manrope/Inter resources were removed.
 - Targeted API 36 verification: compact/wide triple-swipe and disabled-state tests, active screen content/minimal navigation test, and Live Update notification privacy/countdown test passed. OCR + Room tests had passed earlier and were not repeated.
 - APK 8.8 arm64 and x86_64 assembled and launched/tested on API 36. See `LIVE_STATUS.md` and `FEATURE_MATRIX.md`. Physical-device lock-screen and OEM promotion behavior remain unverified.
+
+
+### 2026-12-03 · Drawer effect correction
+
+- Agent00/root: shared progressive under-panel/exposed frost, smooth radius/coverage/density, matte composite base, API36 pixel regressions and exact APK8.66 verification.
+- Agent05 replacement /root/drawer_render_review: one real scoped read-only rendering review,2 relevant source files + intermediate screenshots; found Android12 sharp-copy path and edge-detail defect. No files changed or tests run by the reviewer. Root applied the common-base fix to both paths and ran3 passing API36 tests; final arm64 physical/Android12 qualification remains open.

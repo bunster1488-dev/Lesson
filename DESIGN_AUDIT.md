@@ -108,3 +108,13 @@ Keep the current hierarchy, fonts, black AMOLED background, charcoal panels and 
 - Android 16 promotion was rechecked against the official qualification list. The previous fallback turned colorization on, which disqualifies a Live Update; that fallback is removed and Settings now opens Android's actual notification-promotion settings action.
 - Launcher home screen uses a real resizable Lesson widget. Its active lesson and break timers are native countdowns; timetable-state transitions refresh the widget without per-second background wakeups. Android launcher confirmation is still required to place it.
 - The emulator disconnected during the broad API 36 run. The partial failures included stale expectations after the redesigned active lesson and one ambiguous `Today` selector; assertions were updated, but a fresh instrumented run is still required.
+
+
+## Карточка «Сейчас урок» · 03.12.2026 · 8.65
+
+Повторное замечание пользователя: оранжевая карточка и малоконтрастные подписи в Planner. Теперь сама карточка, индикатор, подписи и действие помощника монохромны при любом выбранном акценте. Использованы нейтральные роли surface/onSurface/onSurfaceVariant/outlineVariant, а для кнопки — surfaceContainerHighest/onSurface. Два пиксельных UI-теста с оранжевым акцентом прошли на API36; AMOLED/светлый снимки просмотрены. Скриншоты — `outputs/8.65/active-lesson-amoled.png` и `active-lesson-light.png`. Физическое устройство и полная дизайн-приёмка остаются отдельными проверками.
+
+
+## Уточнение меню пользователем · 03.12.2026 · 8.66
+
+Градиент общий под графитовой панелью и справа. По мере открытия увеличиваются площадь, радиус и матовость; в конце нужна примерно95% графитовая frost-поверхность почти на всём экране. Это заменяет прежнее требование держать матовость лицевой панели неизменной во время свайпа. Фоновые слои, а не текст и кнопки меню, получают изменение плотности. Резкий фон не должен проступать через прозрачные пиксели фильтрованного края; добавлена общая матовая основа. API36:3 адресных теста прошли; контраст диагностических полос у края падает до0.045, а широкие детали просвечивают. Реальные кадры QA-композиции — outputs/8.66/drawer-blur-{half,mostly-open,full}.png. Физическая дизайн-приёмка и Android12 fallback остаются открыты.
