@@ -127,8 +127,8 @@ private fun Modifier.drawerBlurGradient(
             startX = 0f,
             endX = 1f,
         )
-        val softInside = gradient(1f, .97f)
-        val softOutside = gradient(.97f, 0f)
+        val softInside = gradient(1f, .86f)
+        val softOutside = gradient(.86f, 0f)
         val strongInside = gradient(1f, .68f)
         val strongOutside = gradient(.68f, 0f)
         fun radiusSteps(maxRadius: Float): List<BlurEffect?> {
@@ -140,7 +140,7 @@ private fun Modifier.drawerBlurGradient(
             }
         }
         val strongRadii = radiusSteps(44.dp.toPx())
-        val softRadii = radiusSteps(21.dp.toPx())
+        val softRadii = radiusSteps(17.dp.toPx())
 
         onDrawBehind {
             val value = progress()
@@ -198,7 +198,7 @@ private fun Modifier.progressiveDrawerBlur(
         height = dimensions.height.toFloat(),
         rtl = rtl,
         strongRadius = 54.dp.toPx() / DrawerSampleFactor,
-        edgeRadius = 23.dp.toPx() / DrawerSampleFactor,
+        edgeRadius = 18.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
         prefilterRadius = 8.dp.toPx() / DrawerSampleFactor,
     )
@@ -257,10 +257,11 @@ internal fun LessonMenu(
     }
     val scrimBrush = remember(graphite) {
         Brush.horizontalGradient(
-            0f to Color.Transparent,
-            .22f to graphite.copy(alpha = .17f),
-            .56f to graphite.copy(alpha = .13f),
-            1f to graphite.copy(alpha = .025f),
+            0f to graphite.copy(alpha = .12f),
+            .25f to graphite.copy(alpha = .105f),
+            .50f to graphite.copy(alpha = .06f),
+            .75f to graphite.copy(alpha = .02f),
+            1f to Color.Transparent,
             startX = 0f,
             endX = 1f,
         )

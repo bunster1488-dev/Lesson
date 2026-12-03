@@ -67,10 +67,12 @@ half4 main(float2 pos) {
     float leadingX = geometry.z > 0.0 ? screenX : texSize.x - screenX;
     float distance = leadingX - geometry.x;
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
-    float exposedFraction = distance / max(1.0, texSize.x - geometry.x);
-    float outer = 1.0 - smoothstep(0.08, 1.0, exposedFraction);
-    float radius = mix(radii.y, radii.x, inner) * outer;
-    half opacity = half(mix(1.0, smoothstep(0.0, 1.6, radius), maskOutput));
+    // Start easing at the panel edge. Fade over the entire exposed width, independently
+    // of the radius, so the sharp scene is never revealed by a late opacity threshold.
+    float exposed = clamp(distance / max(1.0, texSize.x - geometry.x), 0.0, 1.0);
+    float fade = 1.0 - smoothstep(0.0, 1.0, exposed);
+    float radius = mix(radii.y, radii.x, inner) * fade;
+    half opacity = half(mix(1.0, fade, maskOutput));
     if (radius < 0.05) {
         return sampleScene(pos) * opacity;
     }
