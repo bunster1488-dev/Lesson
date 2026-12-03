@@ -689,11 +689,13 @@ private fun ActiveLessonCard(
     onQuickAccess: () -> Unit
 ) {
     val words = LocalWords.current
+    val scheme = MaterialTheme.colorScheme
     var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("active-lesson-card"),
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.primaryContainer
+        color = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface
     ) {
         Column(Modifier.tripleUpSwipeGesture(
             enabled = gestureEnabled,
@@ -701,9 +703,9 @@ private fun ActiveLessonCard(
             onComplete = onQuickAccess
         ).fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                Box(Modifier.size(8.dp).background(scheme.primary, CircleShape))
                 Spacer(Modifier.width(9.dp))
-                Text(words.t("IN CLASS", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Text(words.t("IN CLASS", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = scheme.primary, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.weight(1f))
                 Text("${time(state.lesson.startMinute)} — ${time(state.lesson.startMinute + state.lesson.durationMinutes)}", style = MaterialTheme.typography.labelMedium)
             }
@@ -721,12 +723,12 @@ private fun ActiveLessonCard(
             LinearProgressIndicator(
                 progress = { LessonTimetable.progressAt(state.lesson, now.hour * 60 + now.minute, now.second) },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                color = scheme.primary,
+                trackColor = scheme.outlineVariant
             )
             Text(
                 words.t("${state.remainingMinutes} min until the break", "До перемены ${state.remainingMinutes} мин", "${state.remainingMinutes} min până la pauză"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
@@ -735,7 +737,7 @@ private fun ActiveLessonCard(
                     else -> words.t("Last lesson today", "Последний урок сегодня", "Ultima lecție de azi")
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant
             )
             LessonButton(onClick = onStudy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(words.t("Study this lesson", "Помощник по уроку", "Învață pentru această lecție"))
@@ -751,7 +753,7 @@ private fun ActiveLessonCard(
                     "Gest de acces rapid · $swipeCount/3"
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant
             )
         }
     }
