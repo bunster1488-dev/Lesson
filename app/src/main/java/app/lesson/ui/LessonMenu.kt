@@ -92,7 +92,9 @@ internal fun Modifier.lessonDrawerBackdrop(backdrop: DrawerBackdrop?): Modifier 
                 scale(scale, scale, pivot = Offset.Zero) { drawLayer(backdrop.page) }
             }
             backdrop.strong.record(size = sampleSize) { drawLayer(backdrop.sample) }
-            backdrop.soft.record(size = sampleSize) { drawLayer(backdrop.sample) }
+            if (Build.VERSION.SDK_INT < 33) {
+                backdrop.soft.record(size = sampleSize) { drawLayer(backdrop.sample) }
+            }
         }
     }
 }
@@ -110,6 +112,9 @@ private fun Modifier.drawerBlurGradient(
     progress: () -> Float,
 ): Modifier {
     if (backdrop == null) return this
+    if (Build.VERSION.SDK_INT >= 33) {
+        return progressiveDrawerBlur(backdrop.strong, drawerWidth, rtl, progress)
+    }
     return drawWithCache {
         val sampleSize = drawerSampleSize(size)
         val width = size.width / DrawerSampleFactor
@@ -176,6 +181,44 @@ private fun Modifier.drawerBlurGradient(
             scale(DrawerSampleFactor, DrawerSampleFactor, pivot = Offset.Zero) {
                 drawLayer(backdrop.composite)
             }
+        }
+    }
+}
+
+@androidx.annotation.RequiresApi(33)
+private fun Modifier.progressiveDrawerBlur(
+    layer: GraphicsLayer,
+    drawerWidth: Float,
+    rtl: Boolean,
+    progress: () -> Float,
+): Modifier = drawWithCache {
+    val dimensions = drawerSampleSize(size)
+    val blur = ProgressiveDrawerBlur(
+        width = dimensions.width.toFloat(),
+        height = dimensions.height.toFloat(),
+        rtl = rtl,
+        strongRadius = 54.dp.toPx() / DrawerSampleFactor,
+        edgeRadius = 19.dp.toPx() / DrawerSampleFactor,
+        transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
+        prefilterRadius = 8.dp.toPx() / DrawerSampleFactor,
+    )
+    var previousStep = -1
+    onDrawBehind {
+        val value = progress()
+        val step = (value * 192).roundToInt()
+        if (step == 0) return@onDrawBehind
+        val shift = drawerPageShift(size.width, value, rtl)
+        if (step != previousStep) {
+            previousStep = step
+            val strength = value * value * (3f - 2f * value)
+            layer.renderEffect = blur.effect(
+                covered = drawerWidth * value / DrawerSampleFactor,
+                shift = shift / DrawerSampleFactor,
+                strength = strength,
+            )
+        }
+        translate(left = shift) {
+            scale(DrawerSampleFactor, DrawerSampleFactor, pivot = Offset.Zero) { drawLayer(layer) }
         }
     }
 }
