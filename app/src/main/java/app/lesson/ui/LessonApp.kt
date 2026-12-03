@@ -714,6 +714,7 @@ $recognized"""
     Box(Modifier.fillMaxSize().graphicsLayer {
         val backTranslation = if (trackingBack) fingerBackOffset else backOffset.value
         translationX = backTranslation + drawerPageShift(size.width, drawerProgress(), rtlNavigation)
+        clip = true
     }.lessonDrawerBackdrop(drawerBackdrop)) {
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)

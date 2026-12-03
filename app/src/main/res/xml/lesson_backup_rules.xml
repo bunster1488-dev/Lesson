@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <include domain="database" path="lesson.db" requireFlags="clientSideEncryption" />
-    <include domain="file" path="datastore/" requireFlags="clientSideEncryption" />
-    <include domain="sharedpref" path="lesson-first-run.xml" requireFlags="clientSideEncryption" />
+    <!-- Keep device-local school data from following a Play/device migration. -->
 </full-backup-content>

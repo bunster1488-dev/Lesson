@@ -20,7 +20,8 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     private val prefs = PreferencesStore(application)
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { if (StarterTimetable.seedIfEmpty(database)) LessonWidget.refresh(application) }
+            // A new install starts with an empty timetable. Users may import or add one
+            // through the normal schedule editor when they are ready.
         }
     }
     private fun <T> safe(flow:Flow<T>)=flow.catch{error->if(error is CancellationException)throw error;errors.tryEmit(Unit)}

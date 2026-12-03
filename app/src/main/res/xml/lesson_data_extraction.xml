@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup disableIfNoEncryptionCapabilities="true">
-        <include domain="database" path="lesson.db" />
-        <include domain="file" path="datastore/" />
-        <include domain="sharedpref" path="lesson-first-run.xml" />
-    </cloud-backup>
-    <device-transfer>
-        <include domain="database" path="lesson.db" />
-        <include domain="file" path="datastore/" />
-        <include domain="sharedpref" path="lesson-first-run.xml" />
-    </device-transfer>
+    <!-- Cloud backup stays excluded. Explicit encrypted portable backups remain available in-app. -->
+    <cloud-backup disableIfNoEncryptionCapabilities="true" />
+    <device-transfer />
 </data-extraction-rules>

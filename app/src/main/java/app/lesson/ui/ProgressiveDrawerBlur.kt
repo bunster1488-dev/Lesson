@@ -14,6 +14,7 @@ internal class ProgressiveDrawerBlur(
     private val strongRadius: Float,
     private val edgeRadius: Float,
     private val transitionWidth: Float,
+    private val distortion: Float,
     prefilterRadius: Float,
 ) {
     private val prefilter = android.graphics.RenderEffect.createBlurEffect(
@@ -48,6 +49,7 @@ internal class ProgressiveDrawerBlur(
         shader.setFloatUniform("radii", strongRadius, edgeRadius)
         shader.setFloatUniform("featherWidth", featherWidth)
         shader.setFloatUniform("strength", strength)
+        shader.setFloatUniform("distortion", distortion)
     }
 }
 
@@ -60,6 +62,7 @@ uniform float2 radii;
 uniform float maskOutput;
 uniform float featherWidth;
 uniform float strength;
+uniform float distortion;
 
 half4 sampleScene(float2 pos) {
     // Stay inside the downsampled layer's antialiased boundary. Sampling the
@@ -72,29 +75,38 @@ half4 main(float2 pos) {
     float screenX = pos.x + geometry.y;
     float leadingX = geometry.z > 0.0 ? screenX : texSize.x - screenX;
     float distance = leadingX - geometry.x;
+    float exposedDistance = max(distance, 0.0);
     float inner = 1.0 - smoothstep(-geometry.w, 0.0, distance);
     // Move and narrow the feather while retaining a constant blur under the drawer.
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
-    float outerRadius = mix(radii.y, radii.x, strength);
-    float visibleTail = max(1.0, texSize.x - geometry.x);
-    float outerSoftening = 1.0 - 0.15 * smoothstep(0.0, visibleTail, distance);
-    float radius = mix(outerRadius, radii.x, inner) * strength *
-        (1.0 - smoothstep(0.0, 1.0, exposed)) * outerSoftening;
+    float edgeAmount = 1.0 - smoothstep(0.0, 1.0, exposed);
+    float radius = mix(radii.y, radii.x, inner) * strength * edgeAmount;
     // Keep the sharp copy hidden until the continuous blur has already softened.
-    float opacityFade = 1.0 - smoothstep(0.80, 1.0, exposed);
+    float opacityFade = 1.0 - smoothstep(0.985, 1.0, exposed);
     half opacity = half(mix(1.0, opacityFade, maskOutput));
-    if (radius < 0.05) {
-        return sampleScene(pos) * opacity;
-    }
+    float2 spacing = axis * (max(radius, 0.05) / 8.0);
+    // Small, strength-driven refraction stretches the backdrop horizontally.
+    // The shift decays smoothly through the glass tail and never affects the drawer surface.
+    float direction = geometry.z;
+    float glassStrength = strength * edgeAmount;
+    float refractShape = exp(-exposedDistance / max(featherWidth * 0.72, 1.0));
+    float refractedX = pos.x + direction * distortion * glassStrength * refractShape;
+    float stretchY = 0.10 * distortion * glassStrength * refractShape *
+        sin((pos.y / max(texSize.y, 1.0)) * 6.2831853);
+    float2 samplePos = float2(refractedX, pos.y + stretchY);
 
-    float2 spacing = axis * (radius / 8.0);
-    half4 color = sampleScene(pos);
+    // The screen edge stays inside the glass. Only a tiny residual fades at
+    // the final pixel so the long transition never becomes a hard cutoff.
+    float tailKeep = mix(0.985, 1.0, edgeAmount);
+    float glassOpacity = mix(0.015, 1.0, glassStrength) * tailKeep;
+    if (maskOutput > 0.5) opacity = half(glassOpacity);
+    half4 color = sampleScene(samplePos);
     float total = 1.0;
     for (int i = 1; i <= 8; ++i) {
         float offset = float(i);
         float weight = exp(-offset * offset * 0.0581095);
         float2 delta = offset * spacing;
-        color += (sampleScene(pos + delta) + sampleScene(pos - delta)) * half(weight);
+        color += (sampleScene(samplePos + delta) + sampleScene(samplePos - delta)) * half(weight);
         total += 2.0 * weight;
     }
     half4 filtered = color / half(total);

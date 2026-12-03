@@ -97,7 +97,7 @@ internal fun LessonOnboardingScreen(
                     )
                     Text(
                         when (current) {
-                            0 -> words.t("Seven periods each day. The times and subjects are already saved on this phone and watch.", "Семь уроков каждый день. Время и предметы уже сохранены на телефоне и часах.", "Șapte ore pe zi. Orele și disciplinele sunt salvate pe telefon și ceas.")
+                            0 -> words.t("Your timetable starts empty. Add subjects and lesson times when you are ready. Your schedule stays on this phone.", "Расписание пока пустое. Добавь предметы и время уроков, когда будешь готов. Расписание хранится на этом телефоне.", "Orarul este gol la început. Adaugă disciplinele și orele când ești gata. Orarul rămâne pe acest telefon.")
                             1 -> words.t("See your lessons and tasks together. During a lesson, swipe down three times in a row on its card or the lesson screen to open quick access.", "Здесь рядом расписание и задания. Во время урока трижды подряд проведи вниз по его карточке или экрану урока — откроется быстрый доступ.", "Vezi lecțiile și sarcinile împreună. În timpul lecției, glisează în jos de trei ori consecutiv pe cardul ei sau pe ecranul lecției pentru acces rapid.")
                             2 -> words.t("Set your class once. Add a replacement by hand or scan the school notice.", "Укажи класс один раз. Замены можно внести вручную или отсканировать объявление.", "Setează clasa o singură dată. Adaugă înlocuiri manual sau scanează anunțul.")
                             3 -> words.t("Import textbooks, search pages and attach a photo when asking your chosen AI provider.", "Импортируй учебник, ищи по страницам и прикрепляй фото к вопросу выбранному AI-провайдеру.", "Importă manuale, caută pagini și atașează fotografii către furnizorul AI ales.")
@@ -137,26 +137,25 @@ private fun ColumnScope.GuideIllustration(page: Int, schoolClass: String, name: 
         border = BorderStroke(1.dp, Color(0xFF303538))
     ) {
         when (page) {
-            0 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Schedule, null, tint = guideAccent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(words.t("Monday", "Понедельник", "Luni"), color = Color(0xFFE6E7E4), fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.weight(1f))
-                    Text("7 ${words.t("lessons", "уроков", "lecții")}", color = Color(0xFF92999B), style = MaterialTheme.typography.labelMedium)
-                }
-                listOf(
-                    "08:30" to "Химия", "09:25" to "Математика", "10:20" to "История",
-                    "11:15" to "Информатика", "12:15" to "Румынский", "13:20" to "Немецкий", "14:15" to "Биология"
-                ).forEachIndexed { index, (time, subject) ->
-                    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(time, color = if (index == 0) guideAccent else Color(0xFF969DA0), style = MaterialTheme.typography.labelMedium)
-                        Spacer(Modifier.width(14.dp))
-                        Box(Modifier.width(2.dp).height(22.dp).background(if (index == 0) guideAccent else Color(0xFF4A5053)))
-                        Spacer(Modifier.width(12.dp))
-                        Text(subject, color = Color(0xFFE7E7E4), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+            0 -> Column(
+                Modifier.fillMaxSize().padding(20.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(Icons.Outlined.CalendarMonth, null, tint = guideAccent, modifier = Modifier.size(44.dp))
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    words.t("A clean start", "Начни с чистого листа", "Un început curat"),
+                    color = Color(0xFFE6E7E4), fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    words.t("Your timetable will appear here after you add your first subject.",
+                        "Расписание появится здесь, когда ты добавишь первый предмет.",
+                        "Orarul va apărea aici după ce adaugi prima disciplină."),
+                    color = Color(0xFF92999B), style = MaterialTheme.typography.bodyMedium,
+                )
             }
             1 -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(words.t("CURRENT LESSON", "СЕЙЧАС УРОК", "LECȚIE ÎN CURS"), color = guideAccent, style = MaterialTheme.typography.labelSmall)
