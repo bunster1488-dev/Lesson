@@ -202,6 +202,20 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         return
     }
 
+    var pendingHomeworkChecks by remember { mutableStateOf(emptySet<Long>()) }
+    var homeworkCompletionEvent by remember { mutableIntStateOf(0) }
+    var homeworkCelebrationEvent by remember { mutableIntStateOf(0) }
+    val todayEpoch = today.toEpochDay()
+    val allDoneToday = allHomeworkDoneToday(homework, todayEpoch)
+    LaunchedEffect(homework, pendingHomeworkChecks, todayEpoch) {
+        val completed = homework.filter { it.id in pendingHomeworkChecks && it.completed }
+        if (completed.isNotEmpty()) {
+            pendingHomeworkChecks -= completed.map { it.id }.toSet()
+            if (allDoneToday && completed.any { it.kind != "EXAM" && it.dueEpochDay == todayEpoch }) homeworkCelebrationEvent++
+            else homeworkCompletionEvent++
+        }
+    }
+
     val assignmentContent: LazyListScope.() -> Unit = {
         if (!todayMode || showHomeAssignments) {
         val assignmentRows = if (todayMode && filter == 0) todayTasks else tasks
@@ -215,11 +229,15 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
                 listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
             }
-            if(assignmentRows.isEmpty())Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
+            HomeworkCompletionFeedback(allDoneToday, homeworkCompletionEvent, homeworkCelebrationEvent)
+            if(assignmentRows.isEmpty() && !allDoneToday)Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
         }
         items(assignmentRows.take(assignmentLimit),key={"homework-${it.id}"}) { task->
             Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
+                Checkbox(checked = task.completed, onCheckedChange = { checked ->
+                    pendingHomeworkChecks = if (checked) pendingHomeworkChecks + task.id else pendingHomeworkChecks - task.id
+                    onToggle(task)
+                }, modifier = Modifier.semantics { contentDescription = task.text })
                 Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
                     if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})

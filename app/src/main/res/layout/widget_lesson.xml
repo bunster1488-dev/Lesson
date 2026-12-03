@@ -8,4 +8,5 @@
     <Chronometer android:id="@+id/widget_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:maxLines="1" android:ellipsize="end" android:textColor="#F2F2F4" android:textSize="14sp" android:fontFamily="@font/google_sans_flex_variable"/>
     <TextView android:id="@+id/widget_count" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" android:textColor="#C4C4CC" android:textSize="12sp"/>
     <TextView android:id="@+id/widget_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:maxLines="2" android:ellipsize="end" android:textColor="#C4C4CC" android:textSize="13sp" android:fontFamily="@font/google_sans_flex_variable"/>
+    <LinearLayout android:id="@+id/widget_custom_blocks" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"/>
 </LinearLayout>
