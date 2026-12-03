@@ -60,19 +60,14 @@ internal fun drawerPageShift(width: Float, progress: Float, rtl: Boolean): Float
 
 private const val DrawerSampleFactor = 4f
 private fun drawerGlassProgress(progress: Float): Float {
-    val value = progress.coerceIn(0f, 1f)
+    val value = (progress / .74f).coerceIn(0f, 1f)
     return value * value * (3f - 2f * value)
 }
 
 private fun drawerBlurFeatherWidth(screenWidth: Float, drawerWidth: Float, progress: Float): Float {
-    val value = progress.coerceIn(0f, 1f)
-    val settling = ((value - .35f) / .55f).coerceIn(0f, 1f)
-    val smoothSettling = settling * settling * (3f - 2f * settling)
-    // At full opening the far screen edge samples x=1/7.4 of the blur's smoothstep
-    // gradient: 1-smoothstep(1/7.4) ~= .95. Widen early enough to cover the exposed
-    // screen once the moving panel has passed its midpoint, including under-panel blur.
-    return (screenWidth - drawerWidth).coerceAtLeast(0f) *
-        (1.25f + 6.15f * smoothSettling) * value
+    // Cover the exposed page from the start; the shared gesture controls the blur radius.
+    val exposed = (screenWidth - drawerWidth * progress).coerceAtLeast(0f)
+    return exposed * 3.4f
 }
 
 internal class DrawerBackdrop(
@@ -231,11 +226,11 @@ private fun Modifier.progressiveDrawerBlur(
         width = dimensions.width.toFloat(),
         height = dimensions.height.toFloat(),
         rtl = rtl,
-        strongRadius = 68.dp.toPx() / DrawerSampleFactor,
-        edgeRadius = 32.dp.toPx() / DrawerSampleFactor,
+        strongRadius = 60.dp.toPx() / DrawerSampleFactor,
+        edgeRadius = 38.dp.toPx() / DrawerSampleFactor,
         transitionWidth = 96.dp.toPx() / DrawerSampleFactor,
-        prefilterRadius = 16.dp.toPx() / DrawerSampleFactor,
-        distortion = 10.dp.toPx() / DrawerSampleFactor,
+        prefilterRadius = 10.dp.toPx() / DrawerSampleFactor,
+        distortion = 4.dp.toPx() / DrawerSampleFactor,
     )
     var previousStep = -1
     onDrawBehind {
@@ -321,7 +316,7 @@ internal fun LessonMenu(
                     if (feather > 0f) {
                         translate(left = if (rtl) size.width - covered else covered) {
                             scale(if (rtl) -feather else feather, 1f, pivot = Offset.Zero) {
-                                drawRect(scrimBrush, alpha = drawerGlassProgress(value), size = Size(1f, size.height))
+                                drawRect(scrimBrush, alpha = value, size = Size(1f, size.height))
                             }
                         }
                     }

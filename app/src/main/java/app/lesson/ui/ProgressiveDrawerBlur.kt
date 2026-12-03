@@ -38,9 +38,17 @@ internal class ProgressiveDrawerBlur(
             android.graphics.RenderEffect.createRuntimeShaderEffect(vertical, "scene"),
             prefilter,
         )
-        return android.graphics.RenderEffect.createChainEffect(
+        val gaussianBlur = android.graphics.RenderEffect.createChainEffect(
             android.graphics.RenderEffect.createRuntimeShaderEffect(horizontal, "scene"),
             verticalPass,
+        )
+        return android.graphics.RenderEffect.createChainEffect(
+            gaussianBlur,
+            android.graphics.RenderEffect.createBlurEffect(
+                4.0f * strength,
+                2.6f * strength,
+                android.graphics.Shader.TileMode.CLAMP,
+            ),
         ).asComposeRenderEffect()
     }
 
@@ -81,25 +89,11 @@ half4 main(float2 pos) {
     float exposed = clamp(distance / max(0.001, featherWidth), 0.0, 1.0);
     float edgeAmount = 1.0 - smoothstep(0.0, 1.0, exposed);
     float radius = mix(radii.y, radii.x, inner) * strength * edgeAmount;
-    // Keep the sharp copy hidden until the continuous blur has already softened.
-    float opacityFade = 1.0 - smoothstep(0.985, 1.0, exposed);
-    half opacity = half(mix(1.0, opacityFade, maskOutput));
     float2 spacing = axis * (max(radius, 0.05) / 8.0);
-    // Small, strength-driven refraction stretches the backdrop horizontally.
-    // The shift decays smoothly through the glass tail and never affects the drawer surface.
-    float direction = geometry.z;
-    float glassStrength = strength * edgeAmount;
     float refractShape = exp(-exposedDistance / max(featherWidth * 0.72, 1.0));
-    float refractedX = pos.x + direction * distortion * glassStrength * refractShape;
-    float stretchY = 0.10 * distortion * glassStrength * refractShape *
-        sin((pos.y / max(texSize.y, 1.0)) * 6.2831853);
-    float2 samplePos = float2(refractedX, pos.y + stretchY);
+    float displacement = distortion * strength * edgeAmount * refractShape * maskOutput;
+    float2 samplePos = pos + float2(geometry.z * displacement, 0.0);
 
-    // The screen edge stays inside the glass. Only a tiny residual fades at
-    // the final pixel so the long transition never becomes a hard cutoff.
-    float tailKeep = mix(0.985, 1.0, edgeAmount);
-    float glassOpacity = mix(0.015, 1.0, glassStrength) * tailKeep;
-    if (maskOutput > 0.5) opacity = half(glassOpacity);
     half4 color = sampleScene(samplePos);
     float total = 1.0;
     for (int i = 1; i <= 8; ++i) {
@@ -113,8 +107,8 @@ half4 main(float2 pos) {
     if (maskOutput > 0.5 && filtered.a > 0.001) {
         // The filtered scene replaces the original within the feather mask.
         // Restore coverage lost while sampling the edges of the render layer.
-        return half4(filtered.rgb / filtered.a, 1.0) * opacity;
+        return half4(filtered.rgb / filtered.a, 1.0);
     }
-    return filtered * opacity;
+    return filtered;
 }
 """
