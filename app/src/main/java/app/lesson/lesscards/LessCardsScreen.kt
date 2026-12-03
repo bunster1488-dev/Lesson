@@ -2,6 +2,7 @@ package app.lesson.lesscards
 
 import app.lesson.ui.LessonTextField
 import androidx.activity.compose.BackHandler
+import app.lesson.ui.LocalLessonPageActive
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -46,7 +47,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, onBack: () -> Unit) {
+internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBack: Boolean = true, onBack: () -> Unit) {
     val words = LocalWords.current
     val scope = rememberCoroutineScope()
     val clock by rememberLessonTime()
@@ -123,7 +124,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, onBack: () -
         }
     }
 
-    BackHandler(onBack = ::goBack)
+    BackHandler(enabled = LocalLessonPageActive.current && (handleRootBack || queue != null || deckId != 0L || editing != null || saving), onBack = ::goBack)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)

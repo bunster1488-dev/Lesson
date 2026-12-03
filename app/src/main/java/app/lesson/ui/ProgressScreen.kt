@@ -135,7 +135,7 @@ import java.time.format.DateTimeFormatter
         }
         items(visibleSubjects,key={"subject-${it.id}"}){subject->
             val result=subjectMeans[subject.id]?.div(100.0)
-            Column(Modifier.fillMaxWidth().padding(vertical=16.dp)) {
+            Column(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(8.dp).background(Color(subject.color),CircleShape));Spacer(Modifier.width(12.dp));Text(subject.name,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(result?.let{number(it*100)+"%"}?:"—",fontSize=20.sp,color=MaterialTheme.colorScheme.primary)}
                 if(result!=null){Spacer(Modifier.height(12.dp));LinearProgressIndicator(progress={result.toFloat()},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.surfaceVariant)}
             }
@@ -144,7 +144,7 @@ import java.time.format.DateTimeFormatter
         if (grades.isNotEmpty()) item{SectionTitle(w.t("Grade journal","Журнал оценок","Catalog de note"));if(filtered.isEmpty())Text(w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
         if (grades.isNotEmpty()) items(filtered,key={"grade-${it.id}"}){grade->
             val dateLabel=remember(grade.dateEpochDay,dateFormatter){LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter)}
-            Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f).clickable{onEdit(EditRequest("grade",grade))}.padding(vertical=8.dp)) {
                     Text(subjectsById[grade.subjectId]?.name?:"",fontWeight=FontWeight.Medium)
                     Text(listOf(grade.label,dateLabel,"×${number(grade.weight)}").filter{it.isNotBlank()}.joinToString(" · "),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)

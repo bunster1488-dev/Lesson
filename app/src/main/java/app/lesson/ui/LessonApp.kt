@@ -692,7 +692,7 @@ $recognized"""
     val rtlNavigation = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tabEase = CubicBezierEasing(.25f, 1f, .5f, 1f)
     val dayEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
-    PredictiveBackHandler(enabled = !drawerVisible && (settings || tab != 0)) { events ->
+    PredictiveBackHandler(enabled = !drawerVisible && !settings && tab != 0) { events ->
         val heldPosition = if (trackingBack) fingerBackOffset else backOffset.value
         backReturn?.cancel()
         backOffset.stop()
@@ -706,7 +706,7 @@ $recognized"""
             }
             fingerBackOffset = 0f
             backOffset.snapTo(0f)
-            if (settings) settings = false else tab = 0
+            tab = 0
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             val position = fingerBackOffset
             if (position != 0f) backReturn = scope.launch {
@@ -753,6 +753,13 @@ $recognized"""
         translationX = backTranslation + drawerPageShift(size.width, drawerProgress(), rtlNavigation)
         clip = true
     }.lessonDrawerBackdrop(drawerBackdrop)) {
+    GraphiteNavigation(
+        page = settings,
+        backPage = if (settings) false else null,
+        backEnabled = !drawerVisible,
+        onBack = { settings = false },
+    ) { showSettings ->
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(dockScrollConnection).lessonDockBackdrop(dockBackdrop)
             .background(MaterialTheme.colorScheme.background),
@@ -769,7 +776,7 @@ $recognized"""
                     start = padding.calculateLeftPadding(layoutDirection),
                     top = padding.calculateTopPadding(),
                     end = padding.calculateRightPadding(layoutDirection),
-                    bottom = if (!settings && !activeLessonFocus) 0.dp else padding.calculateBottomPadding()
+                    bottom = if (!showSettings && !activeLessonFocus) 0.dp else padding.calculateBottomPadding()
                 )
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .widthIn(max = 900.dp)
@@ -777,10 +784,10 @@ $recognized"""
         ) {
             if (!activeLessonFocus) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                val title = if (settings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
+                val title = if (showSettings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
                 val heading: @Composable () -> Unit = {
                     Column {
-                        Text(if (settings) "Lesson" else today.format(DateTimeFormatter.ofPattern("EEE, d MMM", w.locale))
+                        Text(if (showSettings) "Lesson" else today.format(DateTimeFormatter.ofPattern("EEE, d MMM", w.locale))
                             .replaceFirstChar { it.titlecase(w.locale) }, fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         Text(title, style = MaterialTheme.typography.headlineMedium, fontSize = 30.sp,
@@ -789,21 +796,21 @@ $recognized"""
                 }
                 val actions: @Composable () -> Unit = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!settings && tab == 0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
+                        if (!showSettings && tab == 0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
                             Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
                         }
-                        if (!settings) LessonIconButton(onClick = { diaryScanOpen = true }) {
+                        if (!showSettings) LessonIconButton(onClick = { diaryScanOpen = true }) {
                             Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda"))
                         }
-                        if (!settings && (subjects.isNotEmpty() || tab >= 2)) LessonIconButton(onClick = { addMenu = true }) {
+                        if (!showSettings && (subjects.isNotEmpty() || tab >= 2)) LessonIconButton(onClick = { addMenu = true }) {
                             Icon(Icons.Outlined.Add, w.add)
                         }
-                        LessonIconButton(onClick = { settings = !settings }) {
-                            Icon(if (settings) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune, if (settings) w.cancel else w.settings)
+                        LessonIconButton(onClick = { settings = !showSettings }) {
+                            Icon(if (showSettings) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune, if (showSettings) w.cancel else w.settings)
                         }
                     }
                 }
-                if (maxWidth >= 420.dp || settings) {
+                if (maxWidth >= 420.dp || showSettings) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { heading() }
                         actions()
@@ -817,18 +824,6 @@ $recognized"""
             }
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            AnimatedContent(
-                targetState = settings,
-                transitionSpec = {
-                    if (prefs.reducedMotion) fadeIn(tween(90)) togetherWith fadeOut(tween(90))
-                    else {
-                        val direction = if (rtlNavigation) -1 else 1
-                        (fadeIn(tween(130, easing = tabEase)) + slideInHorizontally(tween(130, easing = tabEase)) { if (targetState) direction * it / 36 else -direction * it / 36 }) togetherWith
-                            (fadeOut(tween(100, easing = tabEase)) + slideOutHorizontally(tween(130, easing = tabEase)) { if (targetState) -direction * it / 36 else direction * it / 36 })
-                    }
-                },
-                label = "settings-screen-transition"
-            ) { showSettings ->
             if(showSettings) {
                 SettingsScreen(prefs,{vm.preferences(it)},onExport={backupPassword="";exportPasswordDialog=true},onImport={import.launch(arrayOf("application/json","text/plain"))},canRecover=vm.repository.hasRecoverySnapshot(),onRecover={confirmRecovery=true},dndAccessGranted=dndAccess,onRequestDndAccess={requestDndAccess()},onRequestPreciseSchedule={
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
@@ -839,12 +834,8 @@ $recognized"""
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        if (prefs.reducedMotion) fadeIn(tween(90)) togetherWith fadeOut(tween(90))
-                        else {
-                            val direction = (if (targetState > initialState) 1 else -1) * if (rtlNavigation) -1 else 1
-                            (fadeIn(tween(140, easing = tabEase)) + slideInHorizontally(tween(140, easing = tabEase)) { direction * it / 40 }) togetherWith
-                                (fadeOut(tween(100, easing = tabEase)) + slideOutHorizontally(tween(140, easing = tabEase)) { -direction * it / 40 })
-                        }
+                        // Instant tab switch — simple crossfade, no slide/cover effect
+                        fadeIn(tween(80, easing = tabEase)) togetherWith fadeOut(tween(60, easing = tabEase))
                     },
                     label = "main-tab-transition"
                 ) { destinationTab ->
@@ -854,12 +845,8 @@ $recognized"""
                     0, 1 -> AnimatedContent(
                         targetState = if (destinationTab == 1) plannerDate else today.toEpochDay(),
                         transitionSpec = {
-                            if (prefs.reducedMotion) fadeIn(tween(90)) togetherWith fadeOut(tween(90))
-                            else {
-                                val direction = (if (targetState > initialState) 1 else -1) * if (rtlNavigation) -1 else 1
-                                (fadeIn(tween(160, easing = dayEase)) + slideInHorizontally(tween(160, easing = dayEase)) { direction * it / 24 }) togetherWith
-                                    (fadeOut(tween(120, easing = dayEase)) + slideOutHorizontally(tween(160, easing = dayEase)) { -direction * it / 24 })
-                            }
+                            // Instant day switch — simple crossfade
+                            fadeIn(tween(80, easing = dayEase)) togetherWith fadeOut(tween(60, easing = dayEase))
                         },
                         label = "planner-day-transition",
                     ) { displayedDay ->
@@ -992,10 +979,9 @@ $recognized"""
                 } }
                 }
             }
-            }
         }
     }
-    if (showDock) {
+    if (!showSettings && !activeLessonFocus) {
         LessonDock(
             modifier = Modifier.align(Alignment.BottomCenter),
             collapseProgress = dockProgress,
@@ -1006,6 +992,8 @@ $recognized"""
             reducedMotion = prefs.reducedMotion,
             menuOpen = mainMenu,
         )
+    }
+    }
     }
     }
     if (drawerVisible) LessonMenu(

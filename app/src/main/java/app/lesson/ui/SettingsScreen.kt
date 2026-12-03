@@ -1,6 +1,9 @@
 package app.lesson.ui
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
@@ -12,7 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.vector.ImageVector
 import java.text.Normalizer
 import java.util.Locale
 import androidx.compose.ui.graphics.Color
@@ -22,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.lesson.data.TemporaryBellOverrideEntity
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,27 +60,33 @@ import java.time.LocalDate
     var classDraft by rememberSaveable(p.schoolClass) { mutableStateOf(p.schoolClass) }
     var query by rememberSaveable { mutableStateOf("") }
     val sections = listOf(
-        SettingsCategory(w.t("Profile", "Профиль", "Profil"), w.t("Name, class, guided tour", "Имя, класс, обучение", "Nume, clasă, ghid"), Icons.Outlined.Person),
-        SettingsCategory(w.t("Appearance", "Оформление", "Aspect"), w.t("Theme, accent colour, wallpaper", "Тема, цвет акцента, обои", "Temă, culoare, fundal"), Icons.Outlined.Palette),
-        SettingsCategory(w.t("Motion and touch", "Движение и касания", "Mișcare și atingere"), w.t("Animations, vibration, lesson gesture", "Анимации, вибрация, свайпы и быстрый доступ к уроку", "Animații, vibrații, gestul lecției"), Icons.Outlined.TouchApp),
-        SettingsCategory(w.t("Home screen", "Главный экран", "Ecran principal"), w.t("Widgets, timetable, assignments", "Виджеты, расписание, задания", "Widgeturi, orar, teme"), Icons.Outlined.Widgets),
-        SettingsCategory(w.t("Notifications", "Уведомления", "Notificări"), w.t("Live Updates, silent mode, alarms", "Live Updates, тихий режим, будильники, не беспокоить", "Live Updates, mod silențios, alarme"), Icons.Outlined.NotificationsNone),
-        SettingsCategory(w.t("Timetable", "Расписание", "Orar"), w.t("Temporary hours, shortened lessons and breaks", "Сокращённые уроки, перемены и время звонков", "Ore temporare, lecții scurtate și pauze"), Icons.Outlined.CalendarMonth),
-        SettingsCategory(w.t("AI", "ИИ", "AI"), w.t("Models, providers, API keys", "Модели, провайдеры, AI, API ключи, OpenRouter", "Modele, furnizori, chei API"), Icons.Outlined.SmartToy),
-        SettingsCategory(w.t("Language", "Язык", "Limbă"), w.t("System, English, Russian, Romanian", "Системный, русский, румынский, английский", "Sistem, română, rusă, engleză"), Icons.Outlined.Language),
-        SettingsCategory(w.t("Data and backups", "Данные и резервные копии", "Date și copii"), w.t("Backup, export, import, restore", "Резервная копия, экспорт, импорт, восстановление", "Copie de siguranță, export, import, restaurare"), Icons.Outlined.Folder),
-        SettingsCategory(w.t("System access", "Системные разрешения", "Acces sistem"), w.t("Battery, reminders, notification permissions", "Батарея, напоминания, разрешения, уведомления, фон", "Baterie, mementouri, notificări, permisiuni"), Icons.Outlined.Security),
+        SettingsCategory(w.t("Profile", "Профиль", "Profil"), w.t("Name, class, guided tour", "Имя, класс, обучение", "Nume, clasă, ghid"), SettingsSymbol.Profile),
+        SettingsCategory(w.t("Appearance", "Оформление", "Aspect"), w.t("Theme, accent colour, wallpaper", "Тема, цвет акцента, обои", "Temă, culoare, fundal"), SettingsSymbol.Appearance),
+        SettingsCategory(w.t("Motion and touch", "Движение и касания", "Mișcare și atingere"), w.t("Animations, vibration, lesson gesture", "Анимации, вибрация, свайпы и быстрый доступ к уроку", "Animații, vibrații, gestul lecției"), SettingsSymbol.Touch),
+        SettingsCategory(w.t("Home screen", "Главный экран", "Ecran principal"), w.t("Widgets, timetable, assignments", "Виджеты, расписание, задания", "Widgeturi, orar, teme"), SettingsSymbol.Home),
+        SettingsCategory(w.t("Notifications", "Уведомления", "Notificări"), w.t("Live Updates, silent mode, alarms", "Live Updates, тихий режим, будильники, не беспокоить", "Live Updates, mod silențios, alarme"), SettingsSymbol.Notifications),
+        SettingsCategory(w.t("Timetable", "Расписание", "Orar"), w.t("Temporary hours, shortened lessons and breaks", "Сокращённые уроки, перемены и время звонков", "Ore temporare, lecții scurtate și pauze"), SettingsSymbol.Calendar),
+        SettingsCategory(w.t("AI", "ИИ", "AI"), w.t("Models, providers, API keys", "Модели, провайдеры, AI, API ключи, OpenRouter", "Modele, furnizori, chei API"), SettingsSymbol.Intelligence),
+        SettingsCategory(w.t("Language", "Язык", "Limbă"), w.t("System, English, Russian, Romanian", "Системный, русский, румынский, английский", "Sistem, română, rusă, engleză"), SettingsSymbol.Language),
+        SettingsCategory(w.t("Data and backups", "Данные и резервные копии", "Date și copii"), w.t("Backup, export, import, restore", "Резервная копия, экспорт, импорт, восстановление", "Copie de siguranță, export, import, restaurare"), SettingsSymbol.Backup),
+        SettingsCategory(w.t("System access", "Системные разрешения", "Acces sistem"), w.t("Battery, reminders, notification permissions", "Батарея, напоминания, разрешения, уведомления, фон", "Baterie, mementouri, notificări, permisiuni"), SettingsSymbol.Access),
     )
     val scroll = rememberScrollState()
-    LaunchedEffect(query) { scroll.scrollTo(0) }
+    val scope = rememberCoroutineScope()
+    fun search(text: String) {
+        val next = text.take(100)
+        if (next == query) return
+        query = next
+        scope.launch { scroll.scrollTo(0) }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         LessonTextField(
-            value = query, onValueChange = { query = it.take(100) },
+            value = query, onValueChange = ::search,
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             label = { Text(w.t("Search settings", "Поиск по настройкам", "Caută în setări")) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = if (query.isNotEmpty()) ({
-                IconButton(onClick = { query = "" }) {
+                IconButton(onClick = { search("") }) {
                     Icon(Icons.Outlined.Clear, w.t("Clear search", "Очистить поиск", "Șterge căutarea"))
                 }
             }) else null,
@@ -345,7 +354,7 @@ import java.time.LocalDate
     }
 }
 
-private data class SettingsCategory(val title: String, val keywords: String, val icon: ImageVector) {
+private data class SettingsCategory(val title: String, val keywords: String, val icon: SettingsSymbol) {
     fun matches(query: String): Boolean {
         fun normalize(text: String) = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
@@ -360,8 +369,20 @@ private fun SettingsGroup(category: SettingsCategory, query: String, content: @C
     if (!category.matches(query)) return
     val searching = query.isNotBlank()
     val visible = expanded || searching
+    val reduced = LocalLessonReducedMotion.current
+    val iconProgress = animateFloatAsState(
+        if (visible) 1f else 0f,
+        if (reduced) snap() else spring(dampingRatio = .63f, stiffness = 360f),
+        label = "settings-icon",
+    )
+    val bodyProgress = animateFloatAsState(
+        if (visible) 1f else 0f,
+        if (reduced) snap() else tween(360, easing = LinearOutSlowInEasing),
+        label = "settings-glass",
+    )
     val scheme = MaterialTheme.colorScheme
     val w = LocalWords.current
+    val slideDistance = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         color = scheme.surfaceContainer,
@@ -370,27 +391,44 @@ private fun SettingsGroup(category: SettingsCategory, query: String, content: @C
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().graphiteScrollReveal()
                     .semantics { stateDescription = if (visible) w.t("Expanded", "Развёрнуто", "Extins") else w.t("Collapsed", "Свёрнуто", "Restrâns") }
                     .clickable(enabled = !searching, role = Role.Button) { expanded = !expanded }
                     .heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = scheme.surfaceContainerHighest) {
-                    Icon(category.icon, contentDescription = null, modifier = Modifier.padding(8.dp).size(20.dp), tint = scheme.primary)
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier.graphiteVeil(scheme.onSurface) { iconProgress.value * .06f },
+                ) {
+                    Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+                        SettingsGlyph(category.icon, scheme.primary) { if (reduced) 0f else iconProgress.value }
+                    }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(category.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                     Text(category.keywords, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
-                if (!searching) Icon(if (visible) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null, tint = scheme.onSurfaceVariant)
+                if (!searching) Icon(
+                    Icons.Outlined.ExpandMore, contentDescription = null, tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = 180f * iconProgress.value },
+                )
             }
-            if (visible) {
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .55f))
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    content()
+            AnimatedVisibility(
+                visible = visible,
+                enter = if (reduced) EnterTransition.None else expandVertically(tween(290, easing = LinearOutSlowInEasing)) +
+                    slideInVertically(tween(310, easing = LinearOutSlowInEasing)) { -it.coerceAtMost(slideDistance) },
+                exit = if (reduced) ExitTransition.None else shrinkVertically(tween(240, easing = FastOutSlowInEasing)),
+            ) {
+                Column(Modifier.fillMaxWidth().graphiteVeil(scheme.surfaceContainerHighest, vertical = true) {
+                    if (reduced) 0f else (1f - bodyProgress.value) * .67f
+                }) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .55f))
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        content()
+                    }
                 }
             }
         }

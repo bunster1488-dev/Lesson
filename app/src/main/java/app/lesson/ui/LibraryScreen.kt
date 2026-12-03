@@ -128,7 +128,7 @@ import java.io.File
                         }
                     }
                 },
-                modifier = Modifier.clickable { onOpen(book, 0) },
+                modifier = Modifier.graphiteScrollReveal().clickable { onOpen(book, 0) },
                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
             )
         }
@@ -140,7 +140,7 @@ import java.io.File
                 headlineContent = { Text(if (book?.mimeType == "text/plain") hit.title
                     else "${hit.title} · ${w.t("page", "стр.", "pag.")} ${hit.pageNumber}") },
                 supportingContent = { Text(hit.text, maxLines = 3) },
-                modifier = Modifier.clickable(enabled = book != null) { book?.let { onOpen(it, hit.pageNumber - 1) } }
+                modifier = Modifier.graphiteScrollReveal().clickable(enabled = book != null) { book?.let { onOpen(it, hit.pageNumber - 1) } }
             )
         }
         item{SectionTitle(w.t("Study notes","Конспекты","Notițe de studiu"),w.add,onAdd)
@@ -150,7 +150,7 @@ import java.io.File
         items(notes.filter{(it.title+it.text).contains(query,true)},key={"note-${it.id}"}){note->
             Surface(
                 onClick = { onEdit(note) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical = 6.dp),
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

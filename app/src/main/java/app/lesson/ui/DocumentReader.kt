@@ -38,9 +38,9 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 /** A real offline PDF reader. Only one rendered page is retained; zoom is a GPU transform. */
-@Composable fun DocumentReader(book:BookEntity,onBack:()->Unit, initialPage:Int = 0) {
+@Composable fun DocumentReader(book:BookEntity,onBack:()->Unit, initialPage:Int = 0, handleBack: Boolean = true) {
     if (book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)) {
-        TextDocumentReader(book, onBack)
+        TextDocumentReader(book, onBack, handleBack)
         return
     }
     val w=LocalWords.current;val context=LocalContext.current
@@ -50,7 +50,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
     var problem by remember(book.uri){mutableStateOf(false)}
     var loading by remember(book.uri){mutableStateOf(true)}
     var zoom by remember(page){mutableFloatStateOf(1f)};var panX by remember(page){mutableFloatStateOf(0f)};var panY by remember(page){mutableFloatStateOf(0f)}
-    BackHandler(onBack=onBack)
+    BackHandler(enabled = handleBack, onBack=onBack)
     LaunchedEffect(book.uri) {
         var opened:PdfSession?=null
         try {
@@ -94,7 +94,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 @Composable
-private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit) {
+private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack: Boolean) {
     val words = LocalWords.current
     val context = LocalContext.current
     var content by remember(book.uri) { mutableStateOf<String?>(null) }
@@ -105,7 +105,7 @@ private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit) {
             else -> failed = true
         }
     }
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = handleBack, onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }

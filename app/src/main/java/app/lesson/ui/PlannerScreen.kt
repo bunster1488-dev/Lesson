@@ -218,7 +218,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             if(assignmentRows.isEmpty())Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
         }
         items(assignmentRows.take(assignmentLimit),key={"homework-${it.id}"}) { task->
-            Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Checkbox(checked=task.completed,onCheckedChange={onToggle(task)},modifier=Modifier.semantics {contentDescription=task.text})
                 Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
                     if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -257,7 +257,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                     .lessonTopRim(MaterialTheme.colorScheme.onSurface, 18f)
             ) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.width(timeWidth)) {
                         Text(time(extra.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                         Text(time(extra.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -288,7 +288,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 val subject=subjectFor(lesson)
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
                 val alreadyPacked = subject?.id in lastSchoolDaySubjectIds
-                Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
                     Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!changed){onEdit(EditRequest("lesson",lesson))}.padding(start=16.dp,top=6.dp,bottom=6.dp)) {

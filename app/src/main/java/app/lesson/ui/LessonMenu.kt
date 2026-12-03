@@ -391,7 +391,7 @@ internal fun LessonMenu(
                     val rowColor = if (entry.selected) accent.copy(alpha = .24f) else Color.Transparent
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)
-                            .background(rowColor)
+                            .graphiteScrollReveal().background(rowColor)
                             .clickable(enabled = isOpen && !isDragging, role = Role.Button) { onSelect(entry) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,

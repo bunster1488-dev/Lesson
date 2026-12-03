@@ -261,7 +261,19 @@ private fun GuidePractice(
                                     LinearProgressIndicator(progress = { .45f }, Modifier.fillMaxWidth())
                                     Text(w.t("Until break", "До перемены", "Până la pauză"), color = scheme.onSurfaceVariant)
                                 }
-                                if (!practicing || demo) Icon(
+                                if (practicing) {
+                                    Icon(
+                                        Icons.Outlined.ArrowUpward,
+                                        contentDescription = w.t("Swipe up", "Свайп вверх", "Glisează în sus"),
+                                        tint = scheme.primary.copy(alpha = 0.8f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(36.dp)
+                                            .graphicsLayer {
+                                                translationY = -70.dp.toPx()
+                                            },
+                                    )
+                                } else if (!practicing || demo) Icon(
                                     Icons.Outlined.ArrowUpward, contentDescription = w.t("Swipe up", "Свайп вверх", "Glisează în sus"),
                                     tint = scheme.primary,
                                     modifier = Modifier.align(Alignment.BottomEnd).size(32.dp).graphicsLayer {
