@@ -251,8 +251,8 @@ internal fun LessonMenu(
     val hasBlur = backdrop != null
     val graphite = Color(0xFF202125)
     val panelBrush = remember(hasBlur, lightTheme, rtl) {
-        val dense = if (!hasBlur) .98f else if (lightTheme) .945f else .89f
-        val edge = if (!hasBlur) .94f else if (lightTheme) .90f else .79f
+        val dense = if (!hasBlur) .96f else if (lightTheme) .925f else .87f
+        val edge = if (!hasBlur) .92f else if (lightTheme) .88f else .77f
         val stops = listOf(0f to 0f, .25f to .16f, .55f to .52f, .8f to .84f, 1f to 1f)
             .map { (position, blend) ->
                 (if (rtl) 1f - position else position) to graphite.copy(alpha = dense + (edge - dense) * blend)
