@@ -54,7 +54,7 @@ internal object RemoteDiaryOcr {
                 bitmap.recycle()
             }
         }
-        val answer = request(config, bytes, "Read the code in the image. Return only that code.", 96, onWait)
+        val answer = request(config, bytes, "Read the code in the image. Return only that code.", 512, onWait)
         if (!answer.contains(code, ignoreCase = true)) throw VisionImageException(VisionImageIssue.TEST_CODE)
     }
 
@@ -75,7 +75,7 @@ internal object RemoteDiaryOcr {
         withContext(Dispatchers.IO) {
             val provider = RemoteAiProvider(
                 config, AtomicBoolean(false), chatImages = listOf(RemoteChatImage("scan.jpg", "image/jpeg", bytes)),
-                singleRequest = true, rawPrompt = true, responseTokenLimit = tokenLimit,
+                singleRequest = true, rawPrompt = true, responseTokenLimit = tokenLimit, diaryVision = true,
             )
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { provider.cancel() }

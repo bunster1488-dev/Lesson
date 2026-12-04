@@ -77,6 +77,15 @@ internal fun describeVisionError(w: Words, error: Exception): String {
             "Verifică adresa HTTPS, ID-ul modelului Vision și cheia API înainte de salvare.",
         )
     }
+    if (error is app.lesson.ai.RemoteAiResponseException) return if (error.truncated) w.t(
+        "The Vision model reached its output limit. Try another model or a smaller crop.",
+        "Модель Vision исчерпала лимит ответа. Попробуйте другую модель или уменьшите область снимка.",
+        "Modelul Vision a atins limita de răspuns. Încearcă alt model sau decupează fotografia.",
+    ) else w.t(
+        "The Vision provider returned an empty or unreadable response. Try again or choose another model.",
+        "Провайдер Vision вернул пустой или некорректный ответ. Повторите запрос или выберите другую модель.",
+        "Furnizorul Vision a returnat un răspuns gol sau invalid. Încearcă din nou sau alege alt model.",
+    )
     if (error is java.net.SocketTimeoutException) return w.t(
         "The Vision request timed out. Try again.", "Истекло время ожидания ответа Vision. Повторите запрос.", "Cererea Vision a expirat. Încearcă din nou.",
     )

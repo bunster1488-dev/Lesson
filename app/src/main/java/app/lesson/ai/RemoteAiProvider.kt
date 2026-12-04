@@ -18,6 +18,7 @@ internal class RemoteAiProvider(
     private val singleRequest: Boolean = false,
     private val rawPrompt: Boolean = false,
     private val responseTokenLimit: Int = 1024,
+    private val diaryVision: Boolean = false,
     private val onRetry: (Int, Long) -> Unit = { _, _ -> },
 ) : AiProvider {
     @Volatile private var connection: HttpURLConnection? = null
@@ -44,6 +45,7 @@ internal class RemoteAiProvider(
             .put("temperature", if (rawPrompt) 0.0 else 0.4)
             .put("max_tokens", responseTokenLimit)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", messageContent)))
+            .apply { if (diaryVision) configureOpenRouterOcr(endpoint, this) }
             .toString()
         var requestPayload = payload(content)
         var visionFallbackTried = false
@@ -57,7 +59,7 @@ internal class RemoteAiProvider(
                     requestMethod = "POST"
                     if (singleRequest) instanceFollowRedirects = false
                     connectTimeout = 15_000
-                    readTimeout = if (singleRequest) 45_000 else 90_000
+                    readTimeout = if (singleRequest && !diaryVision) 45_000 else 90_000
                     doOutput = true
                     setRequestProperty("Authorization", "Bearer ${config.apiKey}")
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -95,7 +97,8 @@ internal class RemoteAiProvider(
                     throw RemoteAiResponseException("AI API вернул ошибку вместо результата.")
                 }
                 val choices = response.optJSONArray("choices") ?: throw RemoteAiResponseException("AI API вернул пустой ответ.")
-                val responseContent = choices.optJSONObject(0)?.optJSONObject("message")?.opt("content")
+                val choice = choices.optJSONObject(0)
+                val responseContent = choice?.optJSONObject("message")?.opt("content")
                 val answer = when (responseContent) {
                     is String -> responseContent
                     is JSONArray -> buildString {
@@ -103,6 +106,9 @@ internal class RemoteAiProvider(
                     }
                     else -> ""
                 }.trim()
+                if (diaryVision && choice?.optString("finish_reason") == "length") {
+                    throw RemoteAiResponseException("AI API исчерпал лимит ответа.", truncated = true)
+                }
                 if (answer.isBlank()) throw RemoteAiResponseException("AI API вернул пустой текст.")
                 if (cancelled.get()) throw CancellationException()
                 onPartial(answer)
@@ -183,7 +189,13 @@ internal class RemoteAiHttpException(
     val retryable = status == 408 || status == 409 || status == 425 || status == 429 || status in 500..599
 }
 
-internal class RemoteAiResponseException(message: String) : IOException(message)
+internal class RemoteAiResponseException(message: String, val truncated: Boolean = false) : IOException(message)
+
+internal fun configureOpenRouterOcr(endpoint: String, payload: JSONObject) {
+    if (URL(endpoint).host.equals("openrouter.ai", ignoreCase = true)) {
+        payload.put("reasoning", JSONObject().put("enabled", false))
+    }
+}
 
 internal object RetryPolicy {
     fun delayMillis(attempt: Int, retryAfter: String?): Long {
