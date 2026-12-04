@@ -34,7 +34,7 @@ internal fun LessonOnboardingScreen(
     preferences: Preferences,
     initialName: String,
     initialClass: String,
-    onComplete: (name: String, schoolClass: String, theme: String, accent: Int?) -> Unit,
+    onComplete: (name: String, schoolClass: String, theme: String, accent: Int?, gradeScale: Int) -> Unit,
 ) {
     val w = LocalWords.current
     val reduced = LocalLessonReducedMotion.current
@@ -53,7 +53,8 @@ internal fun LessonOnboardingScreen(
         demoStep = 0
         page = target
     }
-    fun finish() = onComplete(name.trim(), schoolClass.trim().uppercase(w.locale), theme, accent)
+    var gradeScale by rememberSaveable { mutableIntStateOf(preferences.gradeScale) }
+    fun finish() = onComplete(name.trim(), schoolClass.trim().uppercase(w.locale), theme, accent, gradeScale)
     fun advance() {
         val next = GuidePage.entries.getOrNull(page.ordinal + 1)
         if (next == null) finish() else goTo(next)
@@ -111,6 +112,7 @@ internal fun LessonOnboardingScreen(
                     when (current) {
                         GuidePage.Access -> GuidePermissions()
                         GuidePage.Profile -> {
+                            GradeScalePicker(gradeScale) { gradeScale = it }
                             LessonTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth(),
                                 label = { Text(w.t("Name", "Имя", "Nume")) }, singleLine = true)
                             LessonTextField(schoolClass, { schoolClass = it.take(30) }, Modifier.fillMaxWidth(),

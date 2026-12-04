@@ -60,7 +60,7 @@ import java.time.LocalDate
     var classDraft by rememberSaveable(p.schoolClass) { mutableStateOf(p.schoolClass) }
     var query by rememberSaveable { mutableStateOf("") }
     val sections = listOf(
-        SettingsCategory(w.t("Profile", "Профиль", "Profil"), w.t("Name, class, guided tour", "Имя, класс, обучение", "Nume, clasă, ghid"), SettingsSymbol.Profile),
+        SettingsCategory(w.t("Profile", "Профиль", "Profil"), w.t("Name, class, grading scale, guided tour", "Имя, класс, шкала оценок, обучение", "Nume, clasă, scara notelor, ghid"), SettingsSymbol.Profile),
         SettingsCategory(w.t("Appearance", "Оформление", "Aspect"), w.t("Theme, accent colour, wallpaper", "Тема, цвет акцента, обои", "Temă, culoare, fundal"), SettingsSymbol.Appearance),
         SettingsCategory(w.t("Motion and touch", "Движение и касания", "Mișcare și atingere"), w.t("Animations, vibration, lesson gesture", "Анимации, вибрация, свайпы и быстрый доступ к уроку", "Animații, vibrații, gestul lecției"), SettingsSymbol.Touch),
         SettingsCategory(w.t("Home screen", "Главный экран", "Ecran principal"), w.t("Widgets, timetable, assignments", "Виджеты, расписание, задания", "Widgeturi, orar, teme"), SettingsSymbol.Home),
@@ -101,6 +101,7 @@ import java.time.LocalDate
                     modifier = Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         SettingsGroup(sections[0], query) {
+        GradeScalePicker(p.gradeScale) { onChange(p.copy(gradeScale = it)) }
         LessonTextField(
             value = nameDraft,
             onValueChange = { nameDraft = it.take(60) },

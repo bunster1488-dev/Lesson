@@ -24,7 +24,7 @@ class GuideAndDockTest {
 
     @Test fun completesEveryPracticeAndReportsWrongSwipe() {
         var result: List<Any?>? = null
-        showGuide { name, schoolClass, theme, accent -> result = listOf(name, schoolClass, theme, accent) }
+        showGuide { name, schoolClass, theme, accent, scale -> result = listOf(name, schoolClass, theme, accent, scale) }
 
         compose.onNodeWithText("Set up reminders").assertIsDisplayed()
         compose.onNodeWithText("Background activity").assertExists()
@@ -74,13 +74,14 @@ class GuideAndDockTest {
 
         compose.onNodeWithText("Name").performTextInput("Alex")
         compose.onNodeWithText("Class").performTextInput("9b")
+        click("5-point")
         click("Finish")
-        compose.runOnIdle { assertEquals(listOf("Alex", "9B", "light", 0), result) }
+        compose.runOnIdle { assertEquals(listOf("Alex", "9B", "light", 0, 5), result) }
     }
 
     @Test fun skipsAnIndividualStepOrEntireGuide() {
         var completed = false
-        showGuide { _, _, _, _ -> completed = true }
+        showGuide { _, _, _, _, _ -> completed = true }
         click("Skip step")
         compose.onNodeWithText("Build your timetable").assertIsDisplayed()
         click("Skip step")
@@ -132,7 +133,7 @@ class GuideAndDockTest {
         compose.runOnIdle { assertEquals(listOf(0, 2, 1), visits) }
     }
 
-    private fun showGuide(onComplete: (String, String, String, Int?) -> Unit) {
+    private fun showGuide(onComplete: (String, String, String, Int?, Int) -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {

@@ -39,7 +39,7 @@ import java.time.format.TextStyle
 import java.io.File
 
 data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null,val initialSubjectId:Long?=null,val initialDueDay:Long?=null,val proposedSteps:String?=null) : java.io.Serializable
-@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList(), nextLessonDay: (Long) -> Long? = { null }) {
+@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList(), nextLessonDay: (Long) -> Long? = { null }, defaultGradeScale: Int = 10) {
     val w=LocalWords.current;val entity=request.entity;val scope=rememberCoroutineScope()
     val context = LocalContext.current
     val formDraftStore = remember(context) { context.getSharedPreferences("lesson-editor-drafts", android.content.Context.MODE_PRIVATE) }
@@ -117,7 +117,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     var homeworkKind by rememberSaveable { mutableStateOf(formDraft?.optString("kind") ?: (entity as? HomeworkEntity)?.kind ?: "HOMEWORK") }
     var importance by rememberSaveable { mutableIntStateOf(formDraft?.optInt("importance", 1) ?: (entity as? HomeworkEntity)?.importance ?: 1) }
     var value by rememberSaveable{mutableStateOf(formDraft?.optString("value") ?: (entity as? GradeEntity)?.value?.let{number(it)}?:"")}
-    var max by rememberSaveable{mutableStateOf(formDraft?.optString("maximum") ?: (entity as? GradeEntity)?.maxValue?.let{number(it)}?:"10")}
+    var max by rememberSaveable{mutableStateOf(formDraft?.optString("maximum") ?: (entity as? GradeEntity)?.maxValue?.let{number(it)}?:defaultGradeScale.toString())}
     var weight by rememberSaveable{mutableStateOf(formDraft?.optString("weight") ?: (entity as? GradeEntity)?.weight?.let{number(it)}?:"1")}
     var color by rememberSaveable{mutableIntStateOf((entity as? SubjectEntity)?.color?:SubjectColors.first().toArgb())}
     var discard by rememberSaveable{mutableStateOf(false)}

@@ -684,7 +684,7 @@ $recognized"""
             })
         }) { padding ->
             destinationStates.SaveableStateProvider("grade-calculator") {
-                Box(Modifier.padding(padding)) { GradeForecast(subjects, grades, forecastSubject) }
+                Box(Modifier.padding(padding)) { GradeForecast(subjects, grades, forecastSubject, prefs.gradeScale) }
             }
         }
         return
@@ -854,7 +854,7 @@ $recognized"""
                 preferences = prefs,
                 initialName = onboardingName,
                 initialClass = onboardingClass,
-                onComplete = { name, schoolClass, theme, accent ->
+                onComplete = { name, schoolClass, theme, accent, gradeScale ->
                     onboardingOpen = false
                     onboardingSeen = true
                     context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
@@ -868,6 +868,7 @@ $recognized"""
                         accent = accent ?: prefs.accent,
                         customAccentColor = if (accent == null) prefs.customAccentColor else null,
                         profileSetupComplete = true,
+                        gradeScale = gradeScale,
                     ))
                 },
             )
@@ -1248,7 +1249,7 @@ $recognized"""
         if(!request.editing||request.entity!=null) editorStates.SaveableStateProvider(editorKey(request)) { EditSheet(request,subjects,selectedDate,onDismiss={finishForm()},onSave={entity->
         when(entity) {is SubjectEntity->vm.dao.upsertSubject(entity);is LessonEntity->vm.dao.upsertLesson(entity);is HomeworkEntity->vm.dao.upsertHomework(entity);is GradeEntity->vm.dao.upsertGrade(entity);is NoteEntity->vm.dao.upsertNote(entity)}
         if (entity is SubjectEntity || entity is LessonEntity) LessonWidget.refresh(context)
-    },onAddSubject={parentForm=request;form=EditRequest("subject")},onDeleteSubject={pendingSubjectDelete=it},timePresets=savedLessonTimes, nextLessonDay = { subjectId ->
+    },onAddSubject={parentForm=request;form=EditRequest("subject")},onDeleteSubject={pendingSubjectDelete=it},timePresets=savedLessonTimes, defaultGradeScale = prefs.gradeScale, nextLessonDay = { subjectId ->
         (1L..62L).firstNotNullOfOrNull { offset ->
             val day = today.plusDays(offset)
             val epoch = day.toEpochDay()

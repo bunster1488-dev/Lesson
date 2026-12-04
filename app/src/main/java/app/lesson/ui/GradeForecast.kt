@@ -21,7 +21,7 @@ import java.text.NumberFormat
 import kotlin.math.ceil
 
 @Composable
-internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEntity>, initialSubject: Long) {
+internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEntity>, initialSubject: Long, gradeScale: Int = 10) {
     val w = LocalWords.current
     var selected by rememberSaveable { mutableLongStateOf(initialSubject) }
     LaunchedEffect(initialSubject) { if (initialSubject != 0L) selected = initialSubject }
@@ -39,7 +39,7 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
         entries.getIntArray(item.id.toString())?.takeIf { it.isNotEmpty() }?.average()
     }
     val overall = averages.takeIf { it.isNotEmpty() }?.average()
-    val goal = target.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..10.0 }
+    val goal = target.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..gradeScale.toDouble() }
     val format = remember(w.locale) { NumberFormat.getNumberInstance(w.locale).apply { maximumFractionDigits = 2 } }
     fun update(values: IntArray) {
         entries = Bundle(entries).apply { putIntArray(subject.id.toString(), values) }
@@ -58,11 +58,11 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
             FilterChip(forecast, { forecast = true }, { Text(w.t("Journal forecast", "Прогноз по журналу", "Prognoză din catalog")) })
         }
         if (forecast) {
-            key(subject.id) { JournalForecast(grades.filter { it.subjectId == subject.id }) }
+            key(subject.id) { JournalForecast(grades.filter { it.subjectId == subject.id }, gradeScale) }
         } else {
             LessonTextField(
                 target, { target = it.take(8) }, modifier = Modifier.fillMaxWidth(),
-                label = { Text(w.t("Target average (1–10)", "Желаемый средний балл (1–10)", "Media dorită (1–10)")) },
+                label = { Text(w.t("Target average (1–$gradeScale)", "Желаемый средний балл (1–$gradeScale)", "Media dorită (1–$gradeScale)")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true, isError = target.isNotBlank() && goal == null,
             )
@@ -92,7 +92,7 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
                 }
             }
             Text(w.t("Tap to add a grade", "Нажми, чтобы добавить оценку", "Atinge pentru a adăuga o notă"))
-            for (row in listOf(1..5, 6..10)) {
+            for (row in (1..gradeScale).chunked(5)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (number in row) {
                         FilledTonalButton(
@@ -127,9 +127,9 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
 }
 
 @Composable
-private fun JournalForecast(saved: List<GradeEntity>) {
+private fun JournalForecast(saved: List<GradeEntity>, gradeScale: Int) {
     val w = LocalWords.current
-    var maximum by rememberSaveable { mutableStateOf(saved.maxByOrNull { it.dateEpochDay }?.maxValue?.toString() ?: "10") }
+    var maximum by rememberSaveable { mutableStateOf(saved.maxByOrNull { it.dateEpochDay }?.maxValue?.toString() ?: gradeScale.toString()) }
     var target by rememberSaveable { mutableStateOf("") }
     var weight by rememberSaveable { mutableStateOf("1") }
     fun String.number() = replace(',', '.').trim().toDoubleOrNull()?.takeIf { it.isFinite() }
