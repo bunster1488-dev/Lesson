@@ -1,21 +1,53 @@
 <template>
   <div class="screen">
-    <div class="selector">
+    <div class="selector" if="{{ !editing }}">
       <div class="step" onclick="previousDay"><text class="arrow">‹</text></div>
       <text class="day">{{ dayLabel }}</text>
       <div class="step" onclick="nextDay"><text class="arrow">›</text></div>
     </div>
-    <div class="row" for="{{ rows }}" tid="number">
+    <div class="row" for="{{ rows }}" tid="number" if="{{ !editing }}" onclick="beginEdit($item.number)">
       <text class="time">{{ $item.time }}</text>
       <text class="subject">{{ $item.subject }}</text>
     </div>
-    <div class="back" onclick="back"><text class="day">Часы</text></div>
+    <div class="bar" if="{{ !editing }}">
+      <div class="back" onclick="back"><text class="day">Часы</text></div>
+      <div class="back" onclick="addLesson"><text class="day">+ Урок</text></div>
+    </div>
+    <div class="editor" if="{{ editing }}">
+      <text class="day">{{ dayLabel }} · Урок</text>
+      <div class="bar">
+        <div class="step" onclick="previousSubject"><text class="arrow">‹</text></div>
+        <text class="subject-name">{{ draftSubject }}</text>
+        <div class="step" onclick="nextSubject"><text class="arrow">›</text></div>
+      </div>
+      <div class="bar">
+        <div class="step" onclick="startEarlier"><text class="arrow">−</text></div>
+        <text class="day">С {{ startLabel }}</text>
+        <div class="step" onclick="startLater"><text class="arrow">+</text></div>
+      </div>
+      <div class="bar">
+        <div class="step" onclick="endEarlier"><text class="arrow">−</text></div>
+        <text class="day">До {{ endLabel }}</text>
+        <div class="step" onclick="endLater"><text class="arrow">+</text></div>
+      </div>
+      <div class="bar">
+        <div class="back" onclick="toggleStep"><text class="day">Шаг {{ minuteStep }} мин</text></div>
+        <div class="back" if="{{ editNumber && !confirmDelete }}" onclick="askDelete"><text class="day">Удалить</text></div>
+        <div class="back" if="{{ confirmDelete }}" onclick="deleteLesson"><text class="day">Подтвердить</text></div>
+      </div>
+      <div class="bar">
+        <div class="back" onclick="cancelEdit"><text class="day">Отмена</text></div>
+        <div class="back" onclick="saveEdit"><text class="day">Сохранить</text></div>
+      </div>
+    </div>
+    <text class="message" if="{{ message }}">{{ message }}</text>
   </div>
 </template>
 
 <script>
 import router from '@system.router'
-import { DEFAULT_WEEKLY_SCHEDULE } from '../../common/schedule'
+import storage from '@system.storage'
+import { EDITED_WEEK_KEY, SUBJECTS, orderDay, readEditedWeek, editedDay } from '../../common/schedule'
 
 const days = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница']
 
@@ -24,34 +56,120 @@ function time(minute) {
 }
 
 export default {
-  private: { day: 1, dayLabel: '', rows: [] },
+  private: {
+    day: 1, dayLabel: '', rows: [], week: {}, editing: false, saving: false, ready: false,
+    editNumber: 0, draftSubject: '', draftStart: 0, draftEnd: 0, startLabel: '', endLabel: '',
+    confirmDelete: false, minuteStep: 5, message: ''
+  },
   onInit() {
     const day = new Date().getDay()
     this.setDay(day >= 1 && day <= 5 ? day : 1)
+    const ready = value => {
+      this.week = readEditedWeek(value)
+      this.ready = true
+      this.setDay(this.day)
+    }
+    storage.get({ key: EDITED_WEEK_KEY, success: ready, fail: () => ready(null) })
   },
   setDay(day) {
     this.day = day
     this.dayLabel = days[day - 1]
-    this.rows = DEFAULT_WEEKLY_SCHEDULE.filter(lesson => lesson.day === day).map(lesson => ({
+    this.rows = editedDay(this.week, day).map(lesson => ({
       number: lesson.number,
       time: time(lesson.start) + '–' + time(lesson.end),
       subject: lesson.subject
     }))
+    this.message = ''
   },
   previousDay() { this.setDay(this.day === 1 ? 5 : this.day - 1) },
   nextDay() { this.setDay(this.day === 5 ? 1 : this.day + 1) },
+  beginEdit(number) {
+    if (!this.ready || this.saving) return
+    const row = editedDay(this.week, this.day).find(item => item.number === number)
+    if (row) this.openEditor(number, row.subject, row.start, row.end)
+  },
+  addLesson() {
+    if (!this.ready || this.saving) return
+    const day = editedDay(this.week, this.day)
+    if (day.length >= 9) { this.message = 'До 9 уроков в день'; return }
+    const start = day.length ? Math.min(day[day.length - 1].end + 5, 1395) : 510
+    this.openEditor(0, SUBJECTS[0], start, start + 45)
+  },
+  openEditor(number, subject, start, end) {
+    this.editNumber = number
+    this.draftSubject = subject
+    this.draftStart = start
+    this.draftEnd = end
+    this.confirmDelete = false
+    this.message = ''
+    this.editing = true
+    this.updateTimeLabels()
+  },
+  updateTimeLabels() {
+    this.startLabel = time(this.draftStart)
+    this.endLabel = time(this.draftEnd)
+    this.message = ''
+  },
+  changeSubject(step) {
+    const index = SUBJECTS.indexOf(this.draftSubject)
+    this.draftSubject = SUBJECTS[(index + step + SUBJECTS.length) % SUBJECTS.length]
+  },
+  previousSubject() { this.changeSubject(-1) },
+  nextSubject() { this.changeSubject(1) },
+  startEarlier() { this.draftStart = Math.max(0, this.draftStart - this.minuteStep); this.updateTimeLabels() },
+  startLater() { this.draftStart = Math.min(1439, this.draftStart + this.minuteStep); this.updateTimeLabels() },
+  endEarlier() { this.draftEnd = Math.max(1, this.draftEnd - this.minuteStep); this.updateTimeLabels() },
+  endLater() { this.draftEnd = Math.min(1440, this.draftEnd + this.minuteStep); this.updateTimeLabels() },
+  toggleStep() { this.minuteStep = this.minuteStep === 5 ? 1 : 5 },
+  cancelEdit() { if (!this.saving) { this.editing = false; this.message = '' } },
+  askDelete() { this.confirmDelete = true },
+  deleteLesson() {
+    if (this.confirmDelete) this.persist(editedDay(this.week, this.day).filter(item => item.number !== this.editNumber))
+  },
+  saveEdit() {
+    if (this.draftStart >= this.draftEnd) { this.message = 'Проверьте время урока'; return }
+    const others = editedDay(this.week, this.day).filter(item => item.number !== this.editNumber)
+    if (others.some(item => item.start < this.draftEnd && this.draftStart < item.end)) {
+      this.message = 'Время занято другим уроком'
+      return
+    }
+    this.persist(others.concat({ day: this.day, start: this.draftStart, end: this.draftEnd, subject: this.draftSubject }))
+  },
+  persist(rows) {
+    if (this.saving) return
+    this.saving = true
+    const week = { ...this.week, [this.day]: orderDay(rows) }
+    storage.set({
+      key: EDITED_WEEK_KEY,
+      value: JSON.stringify(week),
+      success: () => {
+        this.week = week
+        this.editing = false
+        this.saving = false
+        this.setDay(this.day)
+        this.message = 'Расписание сохранено'
+      },
+      fail: () => { this.saving = false; this.message = 'Не удалось сохранить' }
+    })
+  },
   back() { router.back() }
+
 }
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; padding: 8px 12px; flex-direction: column; background-color: #000000; }
-.selector { height: 32px; justify-content: space-between; align-items: center; }
+.screen { width: 100%; height: 100%; padding: 8px 14px; flex-direction: column; background-color: #000000; }
+.selector { height: 34px; flex-direction: row; justify-content: space-between; align-items: center; }
 .step { width: 29px; height: 29px; align-items: center; justify-content: center; border-radius: 9px; background-color: #26262a; }
 .arrow { color: #f5f5f7; font-size: 17px; }
 .day { color: #f5f5f7; font-size: 11px; font-weight: 600; }
-.row { height: 30px; flex-direction: column; justify-content: center; border-bottom: 1px solid #303136; }
-.time { color: #b6b6bd; font-size: 8px; }
-.subject { color: #f5f5f7; font-size: 10px; }
+.row { height: 26px; flex-direction: row; align-items: center; border-bottom: 1px solid #282a30; }
+.time { width: 58px; flex-shrink: 0; color: #b6b6bd; font-size: 8px; }
+.subject { flex: 1; color: #f5f5f7; font-size: 10px; lines: 2; text-overflow: ellipsis; }
 .back { margin-top: 7px; height: 26px; justify-content: center; align-items: center; background-color: #26262a; border-radius: 9px; }
+.editor { flex-direction: column; padding-top: 6px; }
+.bar { width: 100%; flex-direction: row; justify-content: space-between; align-items: center; margin-top: 5px; }
+.subject-name { flex: 1; color: #e1ebfb; font-size: 11px; text-align: center; lines: 2; }
+.bar .back { flex: 1; margin: 2px; }
+.message { color: #c6d6ee; font-size: 10px; margin-top: 5px; }
 </style>

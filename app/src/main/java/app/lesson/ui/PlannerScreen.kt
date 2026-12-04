@@ -90,6 +90,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onEdit: (EditRequest) -> Unit,
     onDelete: (Any) -> Unit,
     onToggle: (HomeworkEntity) -> Unit,
+    onReorderLesson: (LessonEntity) -> Unit = {},
     onSuggestSteps: (HomeworkEntity) -> Unit = {},
     onCheckStep: (HomeworkEntity, Int, Boolean) -> Unit = { _, _, _ -> },
     clock: State<LocalDateTime> = rememberLessonTime(),
@@ -368,20 +369,16 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
                     Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!changed){onEdit(EditRequest("lesson",lesson))}.padding(start=16.dp,top=6.dp,bottom=6.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(subject?.name.orEmpty(), Modifier.weight(1f, fill = false), fontSize=17.sp, fontWeight=FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            if (alreadyPacked) Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .78f),
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ) {
-                                Text(
-                                    w.t("In your backpack", "Уже в рюкзаке", "Deja în ghiozdan"),
-                                    Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                )
-                            }
+                        Text(subject?.name.orEmpty(), style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (alreadyPacked) Row(
+                            Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Outlined.Backpack, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(w.t("In backpack", "В рюкзаке", "În ghiozdan"),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (changed) {
                             val oldRoom = lessons.firstOrNull { it.id == lesson.id }?.room.orEmpty()
@@ -394,7 +391,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         val details=listOfNotNull(lesson.room.takeIf{it.isNotBlank()},lesson.teacher,lesson.recurrence.takeIf{it!=LessonRecurrence.WEEKLY}?.let(w::lessonRecurrence))
                         if(details.isNotEmpty()) Text(details.joinToString(" · "),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    ItemMenu({onEdit(EditRequest("lesson",lesson))},{onDelete(lesson)})
+                    ItemMenu({ onEdit(EditRequest("lesson", lesson)) }, { onDelete(lesson) },
+                        if (changed) null else w.t("Swap lesson slots", "Поменять уроки местами", "Schimbă locul lecțiilor") to { onReorderLesson(lesson) })
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             }

@@ -69,3 +69,55 @@ test('timetable opens independently and wraps through seven rows per weekday', (
   page.nextDay()
   assert.equal(page.day, 1)
 })
+
+test('watch edits reject overlapping slots, persist valid changes and reload them', () => {
+  const saved = {}
+  const storage = {
+    get({ key, success }) { success(saved[key]) },
+    set({ key, value, success }) { saved[key] = value; success() }
+  }
+  const page = loadPage('timetable', { storage })
+  page.onInit()
+  page.setDay(5)
+  page.beginEdit(3)
+  page.endLater()
+  page.endLater()
+  page.endLater()
+  page.saveEdit()
+  assert.match(page.message, /занято/)
+  assert.equal(Object.keys(saved).length, 0)
+  page.endEarlier()
+  page.endEarlier()
+  page.toggleStep()
+  page.startEarlier()
+  page.saveEdit()
+  assert.match(page.message, /сохранено/)
+  const reopened = loadPage('timetable', { storage })
+  reopened.onInit()
+  reopened.setDay(5)
+  assert.equal(reopened.rows[2].time, '10:19–11:10')
+  reopened.beginEdit(3)
+  reopened.askDelete()
+  reopened.deleteLesson()
+  assert.equal(reopened.rows.length, 6)
+
+  const clock = loadPage('index', { storage })
+  clock.onInit()
+  clock.onShow()
+  assert.equal(clock.editedWeek[5].length, 6)
+})
+
+test('watch can add a lesson and retains the editor if storage fails', () => {
+  const page = loadPage('timetable', { storage: {
+    get({ success }) { success(null) },
+    set({ fail }) { fail() }
+  } })
+  page.onInit()
+  page.setDay(5)
+  page.addLesson()
+  assert.equal(page.startLabel, '15:05')
+  page.saveEdit()
+  assert.equal(page.editing, true)
+  assert.match(page.message, /Не удалось/)
+  assert.equal(page.rows.length, 7)
+})

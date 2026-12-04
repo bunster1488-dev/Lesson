@@ -45,7 +45,7 @@
 import storage from '@system.storage'
 import router from '@system.router'
 import interconnect from '@system.interconnect'
-import { DEFAULT_WEEKLY_SCHEDULE, getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
+import { DEFAULT_WEEKLY_SCHEDULE, EDITED_WEEK_KEY, readEditedWeek, getScheduleState, validateDatedSchedule, validateSchedule } from '../../common/schedule'
 
 const CACHE_KEY = 'lesson.wear.schedule.v1'
 const DIAGNOSIS_KEY = 'lesson.wear.diagnosis.v1'
@@ -78,6 +78,7 @@ export default {
     lastClockSecond: -1,
     dateLabel: '',
     schedule: [],
+    editedWeek: {},
     phase: 'empty',
     lesson: null,
     progress: 0,
@@ -146,6 +147,10 @@ export default {
     return true
   },
   onShow() {
+    storage.get({ key: EDITED_WEEK_KEY, success: value => {
+      this.editedWeek = readEditedWeek(value)
+      if (this.visible) this.tick()
+    } })
     this.startClock()
     if (this.diagnosisPending) this.restoreDiagnosisTimeout()
   },
@@ -228,9 +233,9 @@ export default {
     const datedToday = isDated ? this.schedule.find(item => item.date === todayKey) : null
     // Use a received date-specific schedule when it covers today; otherwise the
     // dictated weekly timetable remains usable after cache expiry or offline launch.
-    const scheduleForToday = isDated
+    const scheduleForToday = this.editedWeek[now.getDay()] || (isDated
       ? (datedToday ? [datedToday] : DEFAULT_WEEKLY_SCHEDULE)
-      : (this.schedule.length ? this.schedule : DEFAULT_WEEKLY_SCHEDULE)
+      : (this.schedule.length ? this.schedule : DEFAULT_WEEKLY_SCHEDULE))
     const state = getScheduleState(scheduleForToday, now)
     this.phase = state.phase
     this.lesson = state.lesson
@@ -403,24 +408,24 @@ export default {
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; background-color: #000000; padding: 8px 12px 6px; flex-direction: column; justify-content: flex-start; }
+.screen { width: 100%; height: 100%; background-color: #000000; padding: 10px 14px 8px; flex-direction: column; justify-content: flex-start; }
 .topline { width: 100%; flex-direction: row; justify-content: space-between; align-items: center; }
 .brand { color: #a3a3aa; font-size: 10px; font-weight: 700; letter-spacing: 1.5px; }
 .day { color: #b6b6bd; font-size: 10px; }
 .clock-row { width: 100%; height: 36px; flex-direction: row; justify-content: center; align-items: center; flex-wrap: nowrap; margin-top: 2px; transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 160ms cubic-bezier(.22,1,.36,1); }
 .clock-part { width: 42px; flex-shrink: 0; color: #f7f7f9; font-size: 32px; font-weight: 600; text-align: center; white-space: nowrap; }
 .clock-separator { width: 8px; flex-shrink: 0; color: #f7f7f9; font-size: 28px; font-weight: 500; text-align: center; white-space: nowrap; }
-.rule { width: 100%; height: 4px; background-color: #29292e; border-radius: 4px; margin-top: 8px; }
-.rule-fill { height: 4px; background-color: #d3ff65; border-radius: 4px; transition: width 500ms ease; }
-.lesson { margin-top: 10px; }
-.eyebrow { color: #c1c1c7; font-size: 9px; letter-spacing: 0.8px; }
+.rule { width: 100%; height: 3px; background-color: #29292e; border-radius: 4px; margin-top: 8px; }
+.rule-fill { height: 3px; background-color: #dce9f8; border-radius: 4px; transition: width 500ms ease; }
+.lesson { margin-top: 10px; padding: 7px 9px; background-color: #181a1f; border-radius: 12px; }
+.eyebrow { color: #c1c1c7; font-size: 9px; letter-spacing: 0.5px; }
 .subject { color: #f5f5f7; font-size: 18px; font-weight: 600; margin-top: 3px; }
-.countdown { color: #d3ff65; font-size: 18px; font-weight: 700; margin-top: 3px; transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 160ms cubic-bezier(.22,1,.36,1); }
+.countdown { color: #dce9f8; font-size: 18px; font-weight: 700; margin-top: 3px; transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 160ms cubic-bezier(.22,1,.36,1); }
 .next { color: #c1c1c7; font-size: 9px; margin-top: 7px; }
 .empty { margin-top: 10px; background-color: #222327; border-radius: 14px; padding: 10px; }
-.empty-title { color: #d3ff65; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }
+.empty-title { color: #dce9f8; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; }
 .empty-copy { color: #dedee2; font-size: 10px; line-height: 14px; margin-top: 5px; }
 .sync-button { margin-top: 8px; border: 1px solid #54545c; border-radius: 12px; padding: 7px 8px; align-items: center; }
-.sync-button-label { color: #d3ff65; font-size: 8px; font-weight: 700; letter-spacing: 0.4px; text-align: center; }
+.sync-button-label { color: #dce9f8; font-size: 8px; font-weight: 700; letter-spacing: 0.4px; text-align: center; }
 .footer { color: #a1a1a8; font-size: 8px; margin-top: 7px; }
 </style>

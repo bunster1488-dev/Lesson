@@ -17,3 +17,9 @@
 - A/B weeks alternate from Monday, 5 January 2026 (Week A). This keeps the recurrence phase continuous across ISO year boundaries. Weekly rows remain unchanged on upgrade. Planner and widget resolve recurrence from the same local calendar date.
 - Room v2 adds recurrence and an optional teacher with an additive migration. Backup versions 1 and 2 are accepted. Weekly-only datasets with no teachers still export as v1. Mixed datasets use compact v2 with default fields omitted.
 - The calculator treats postfix percent as division by 100 and uses decimal arithmetic. Eight recent unique evaluations are retained locally in DataStore.
+
+## Графитовые шапки и обмен уроков
+
+Общий фон верхних панелей использует цвета текущей темы, сглаженный переход к фону и тонкую кромку. На узких экранах и при увеличенном шрифте действия могут переноситься в отдельный ряд. Метка рюкзака располагается под названием предмета, оставляя названию всю доступную строку.
+
+В Android два урока с одинаковым днём недели и правилом повтора обмениваются временными слотами в одной транзакции. Предмет, кабинет и преподаватель сохраняются за своим уроком. Персональное расписание браслета обновлено в его автономном пакете.

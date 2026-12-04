@@ -438,6 +438,7 @@ import java.util.Locale
     LaunchedEffect(undoAction){undoAction?.let{action->if(snackbar.showSnackbar(w.deleted,w.undo,duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed)vm.restore(action)else vm.dismissUndo(action)}}
     LaunchedEffect(vm,w.language){vm.errors.collect{snackbar.showSnackbar(w.t("Could not read or save data. Check storage and try again.","Не удалось прочитать или сохранить данные. Проверьте свободное место.","Datele nu au putut fi citite sau salvate. Verifică spațiul disponibil."))}}
     fun remove(entity:Any){vm.remove(entity)}
+    var swapLessonId by rememberSaveable { mutableStateOf<Long?>(null) }
     fun toggle(item: HomeworkEntity) {
         snackbar.currentSnackbarData?.dismiss()
         scope.launch {
@@ -510,7 +511,7 @@ import java.util.Locale
     val readingBook = books.firstOrNull { it.id == readingBookId }
     if (homeWidgetsOpen) {
         BackHandler { homeWidgetsOpen = false }
-        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Home screen", "Главный экран", "Ecran principal")) }, navigationIcon = {
+        Scaffold(topBar = { LessonHeader(title = w.t("Home screen", "Главный экран", "Ecran principal"), navigationIcon = {
             LessonIconButton(onClick = { homeWidgetsOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             HomeWidgetsScreen(
@@ -528,7 +529,7 @@ import java.util.Locale
     }
     if (scheduleScanOpen) {
         BackHandler { scheduleScanOpen = false }
-        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Scan replacement notice", "Сканирование замен", "Scanează înlocuirile")) }, navigationIcon = {
+        Scaffold(topBar = { LessonHeader(title = w.t("Scan replacement notice", "Сканирование замен", "Scanează înlocuirile"), navigationIcon = {
             LessonIconButton(onClick = { scheduleScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             DiaryScanScreen(purpose = DiaryScanPurpose.SCHEDULE_CHANGES, onBack = { scheduleScanOpen = false }, onAnalyze = { scheduleOcrText = it; scheduleScanOpen = false; scheduleChangesOpen = true })
@@ -537,7 +538,7 @@ import java.util.Locale
     }
     if (scheduleChangesOpen) {
         BackHandler { scheduleChangesOpen = false }
-        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Substitutions", "Замены уроков", "Înlocuiri de orar")) }, navigationIcon = {
+        Scaffold(topBar = { LessonHeader(title = w.t("Substitutions", "Замены уроков", "Înlocuiri de orar"), navigationIcon = {
             LessonIconButton(onClick = { scheduleChangesOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             ScheduleChangesScreen(changes = scheduleChanges, schoolClass = prefs.schoolClass,
@@ -556,7 +557,7 @@ import java.util.Locale
     }
     if (diaryScanOpen) {
         BackHandler { diaryScanOpen = false }
-        Scaffold(topBar = { TopAppBar(title = { Text(w.t("Diary scan", "Сканирование дневника", "Scanare agendă")) }, navigationIcon = {
+        Scaffold(topBar = { LessonHeader(title = w.t("Diary scan", "Сканирование дневника", "Scanare agendă"), navigationIcon = {
             LessonIconButton(onClick = { diaryScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             DiaryScanScreen(onBack = { diaryScanOpen = false }, onAnalyze = { recognized ->
@@ -617,7 +618,7 @@ $recognized"""
         BackHandler { quickLessonPage = if (quickLessonPage == 1) 0 else -1 }
         val page = quickLessonPage
         Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
-            TopAppBar(title = { Text(if (page == 0) w.t("Lesson quick access", "Быстрый доступ", "Acces rapid") else w.t("Lesson study assistant", "Помощник по уроку", "Asistent pentru lecție")) }, navigationIcon = {
+            LessonHeader(title = if (page == 0) w.t("Lesson quick access", "Быстрый доступ", "Acces rapid") else w.t("Lesson study assistant", "Помощник по уроку", "Asistent pentru lecție"), navigationIcon = {
                 LessonIconButton(onClick = { quickLessonPage = if (page == 1) 0 else -1 }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
                 }
@@ -657,8 +658,7 @@ $recognized"""
         val closeChat = { chatOpen = false }
         BackHandler(onBack = closeChat)
         Scaffold(topBar = {
-            TopAppBar(
-                title = { Text(w.t("AI Chat", "Чат с ИИ", "Chat cu AI")) },
+            LessonHeader(title = w.t("AI Chat", "Чат с ИИ", "Chat cu AI"),
                 navigationIcon = {
                     LessonIconButton(onClick = closeChat) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
@@ -677,7 +677,7 @@ $recognized"""
     if (gradeForecastOpen) {
         BackHandler { gradeForecastOpen = false }
         Scaffold(topBar = {
-            TopAppBar(title = { Text(gradeForecastTitle) }, navigationIcon = {
+            LessonHeader(title = gradeForecastTitle, navigationIcon = {
                 LessonIconButton(onClick = { gradeForecastOpen = false }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.cancel)
                 }
@@ -693,7 +693,7 @@ $recognized"""
         val close = { aiOpen = false; calculatorOpen = false; aiLessonContext = null; aiLessonSubjectId = null; stepSuggestionId = null; aiInitialPrompt = "" }
         BackHandler(onBack = close)
         Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
-            TopAppBar(title = { Text(if (aiOpen) "AI Engine" else calculatorTitle) }, navigationIcon = {
+            LessonHeader(title = if (aiOpen) "AI Engine" else calculatorTitle, navigationIcon = {
                 LessonIconButton(onClick = close) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
                 }
@@ -911,14 +911,14 @@ $recognized"""
                 .fillMaxHeight()
         ) {
             if (!activeLessonFocus) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().graphiteHeader().padding(horizontal = 24.dp, vertical = 10.dp)) {
                 val title = if (showSettings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
                 val heading: @Composable () -> Unit = {
                     Column {
                         Text(if (showSettings) "Lesson" else today.format(DateTimeFormatter.ofPattern("EEE, d MMM", w.locale))
                             .replaceFirstChar { it.titlecase(w.locale) }, fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        Text(title, style = MaterialTheme.typography.headlineMedium, fontSize = 30.sp,
+                        Text(title, style = MaterialTheme.typography.headlineMedium, fontSize = 28.sp,
                             letterSpacing = (-1).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -938,7 +938,9 @@ $recognized"""
                         }
                     }
                 }
-                if (maxWidth >= 420.dp || showSettings) {
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val inlineWidth = if (tab == 0) 353.dp else 310.dp
+                if (showSettings || (maxWidth >= inlineWidth && fontScale <= 1.2f)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { heading() }
                         actions()
@@ -1002,6 +1004,7 @@ $recognized"""
                         todayMode = destinationTab == 0,
                         daySwipeEnabled = destinationTab == 1 && displayedDay == plannerDate,
                         onAdd = { add(it) }, onEdit = { form = it }, onDelete = { remove(it) },
+                        onReorderLesson = { swapLessonId = it.id },
                         onSuggestSteps = { task ->
                             stepSuggestionId = task.id
                             aiLessonSubjectId = task.subjectId
@@ -1255,6 +1258,40 @@ $recognized"""
                 .lessons.any { it.subjectId == subjectId }.let { if (it) epoch else null }
         }
     }) } }
+    swapLessonId?.let { id ->
+        val first = lessons.firstOrNull { it.id == id }
+        if (first != null) {
+            val candidates = lessons.filter { it.id != id && it.dayOfWeek == first.dayOfWeek &&
+                it.recurrence == first.recurrence && it.startMinute != first.startMinute }.sortedBy { it.startMinute }
+            AlertDialog(
+                onDismissRequest = { swapLessonId = null },
+                title = { Text(w.t("Swap with…", "Поменять местами с…", "Schimbă locul cu…")) },
+                text = {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        if (candidates.isEmpty()) Text(w.t("There are no other lessons with this repeat pattern on that day.",
+                            "На этот день нет других уроков с таким повтором.", "În acea zi nu sunt alte lecții cu aceeași repetare."))
+                        candidates.forEach { other ->
+                            val name = subjects.firstOrNull { it.id == other.subjectId }?.name.orEmpty()
+                            LessonTextButton(onClick = {
+                                swapLessonId = null
+                                scope.launch {
+                                    try {
+                                        vm.swapLessonSlots(first, other)
+                                        snackbar.showSnackbar(w.t("Lessons swapped", "Уроки поменялись местами", "Lecțiile au fost schimbate"))
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) { failure() }
+                                }
+                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text("${time(other.startMinute)} · $name")
+                            }
+                        }
+                    }
+                },
+                confirmButton = { LessonTextButton(onClick = { swapLessonId = null }) { Text(w.cancel) } },
+            )
+        }
+    }
     pendingDiaryPlan?.let { plan ->
         val selectedPlan = plan.copy(
             lessons = if ("lessons" in diaryImportSelection) plan.lessons else emptyList(),

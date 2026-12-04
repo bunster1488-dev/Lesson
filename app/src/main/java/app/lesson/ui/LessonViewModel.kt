@@ -55,6 +55,14 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
         }
     }
 
+    suspend fun swapLessonSlots(first: LessonEntity, second: LessonEntity) = database.withTransaction {
+        val current = dao.allLessons().associateBy { it.id }
+        check(current[first.id] == first && current[second.id] == second)
+        require(first.dayOfWeek == second.dayOfWeek && first.recurrence == second.recurrence)
+        dao.upsertLesson(first.copy(startMinute = second.startMinute, durationMinutes = second.durationMinutes))
+        dao.upsertLesson(second.copy(startMinute = first.startMinute, durationMinutes = first.durationMinutes))
+    }
+
     fun updateHolidayDays(
         add: LongRange?,
         release: Set<Long>,

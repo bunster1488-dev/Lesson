@@ -14,6 +14,8 @@ test('contains the complete dictated five-day timetable and resolves it offline'
   const friday = getScheduleState(DEFAULT_WEEKLY_SCHEDULE, new Date(2026, 11, 4, 14, 20, 0))
   assert.equal(friday.lesson.subject, 'Румынский')
   assert.equal(friday.lesson.number, 7)
+  const fridayMiddle = DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === 5).slice(2, 4)
+  assert.deepEqual(fridayMiddle.map(item => [item.start, item.subject]), [[620, 'История'], [675, 'Математика']])
 })
 
 test('selects active lesson, next lesson and exact progress', () => {

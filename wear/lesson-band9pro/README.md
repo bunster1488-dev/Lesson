@@ -6,6 +6,10 @@ Open **Расписание** on the band to browse the seven lessons for any we
 
 In 0.2.9, the watch opens offline and initializes Xiaomi interconnect when you tap **Проверить связь**. If you are updating from 0.2.8 after a reboot, remove the older package before sideloading the new one.
 
+## Редактор на браслете
+
+Откройте «Расписание» и выберите день. Нажмите существующий урок или «+ Урок». Стрелки выбирают предмет из встроенного списка, кнопки «−» и «+» меняют начало и конец, кнопка «Шаг» переключает 1 и 5 минут. Lesson проверяет порядок времени и пересечения, а удаление требует подтверждения. Изменённые дни сохраняются офлайн и имеют приоритет на браслете при отсчёте. В Android они автоматически не отправляются.
+
 ## Build and checks
 
 ```sh

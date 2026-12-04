@@ -3,7 +3,7 @@ const WEEKDAY_SUBJECTS = [
   ["Математика", "Физра", "Русский", "Английский", "Немецкий", "Физика", "Музыка"],
   ["Русский", "Русский", "Труд", "Румынский", "География", "Гражданское воспитание", "ИКТРН"],
   ["Немецкий", "Румынский", "Английский", "Биология", "Развитие личности", "Математика", "Физра"],
-  ["Русский", "Русский", "Математика", "История", "Физика", "ИЗО", "Румынский"]
+  ["Русский", "Русский", "История", "Математика", "Физика", "ИЗО", "Румынский"]
 ]
 
 const STARTS = [510, 565, 620, 675, 735, 800, 855]
@@ -99,4 +99,32 @@ function getScheduleState(schedule, now) {
   }
 }
 
-module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState }
+const EDITED_WEEK_KEY = 'lesson-edited-week-v1'
+const SUBJECTS = Array.from(new Set(DEFAULT_WEEKLY_SCHEDULE.map(item => item.subject))).sort()
+
+function orderDay(rows) {
+  return rows.slice().sort((a, b) => a.start - b.start).map((item, index) => ({
+    ...item, number: index + 1
+  }))
+}
+
+function readEditedWeek(value) {
+  try {
+    const data = typeof value === 'string' ? JSON.parse(value) : value
+    const result = {}
+    for (let day = 1; day <= 5; day++) {
+      const rows = data && data[day]
+      if (Array.isArray(rows) && rows.length <= 9 && rows.every(row => row && row.day === day && cleanLesson(row, 1))) {
+        const ordered = orderDay(rows)
+        if (ordered.every((item, index) => !index || ordered[index - 1].end <= item.start)) result[day] = ordered
+      }
+    }
+    return result
+  } catch (_) { return {} }
+}
+
+function editedDay(week, day) {
+  return week[day] || DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === day)
+}
+
+module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, EDITED_WEEK_KEY, SUBJECTS, orderDay, readEditedWeek, editedDay }

@@ -1,8 +1,8 @@
 {
   "package": "app.lesson",
   "name": "Lesson",
-  "versionName": "0.2.10",
-  "versionCode": 12,
+  "versionName": "0.2.11",
+  "versionCode": 13,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
   "deviceTypeList": ["watch"],
