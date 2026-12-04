@@ -55,18 +55,31 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
         }
     }
 
-    fun closeLessonRange(start: Long, end: Long) {
-        if (end < start || end - start > 365) return
+    fun updateHolidayDays(
+        add: LongRange?,
+        release: Set<Long>,
+        onSaved: (Set<Long>) -> Unit,
+        onFinished: () -> Unit,
+    ) {
         viewModelScope.launch {
             try {
-                database.withTransaction {
-                    for (day in start..end) dao.closeLessonDay(LessonDayClosureEntity(day))
+                val acquired = database.withTransaction {
+                    val newDays = mutableSetOf<Long>()
+                    for (day in release) dao.reopenLessonDay(day)
+                    if (add != null) for (day in add) if (!dao.isLessonDayClosed(day)) {
+                        dao.closeLessonDay(LessonDayClosureEntity(day))
+                        newDays += day
+                    }
+                    newDays
                 }
+                onSaved(acquired)
                 LessonWidget.refresh(getApplication())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 errors.emit(Unit)
+            } finally {
+                onFinished()
             }
         }
     }

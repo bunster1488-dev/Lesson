@@ -38,9 +38,9 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 /** A real offline PDF reader. Only one rendered page is retained; zoom is a GPU transform. */
-@Composable fun DocumentReader(book:BookEntity,onBack:()->Unit, initialPage:Int = 0, handleBack: Boolean = true) {
+@Composable internal fun DocumentReader(book:BookEntity,onBack:()->Unit, initialPage:Int = 0, handleBack: Boolean = true, onAskAtPosition: ((BookStudyPosition) -> Unit)? = null) {
     if (book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)) {
-        TextDocumentReader(book, onBack, handleBack)
+        TextDocumentReader(book, onBack, handleBack, onAskAtPosition)
         return
     }
     val w=LocalWords.current;val context=LocalContext.current
@@ -63,6 +63,9 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
         }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true;loading=false}
         finally{withContext(NonCancellable+Dispatchers.IO){opened?.let{current->synchronized(current){current.close()}}}}
     }
+    LaunchedEffect(session, page) {
+        if (session != null) saveLastReadPage(context, book, page)
+    }
     LaunchedEffect(session,page) {
         val current=session?:return@LaunchedEffect
         loading=true;problem=false
@@ -83,6 +86,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
             else bitmap?.let{image->Image(image.asImageBitmap(),w.t("Page","Страница","Pagina")+" ${page+1}",modifier=Modifier.fillMaxSize().pointerInput(page){detectTransformGestures{_,pan,scale,_->zoom=(zoom*scale).coerceIn(1f,4f);panX=if(zoom>1) (panX+pan.x).coerceIn(-size.width*(zoom-1)/2,size.width*(zoom-1)/2)else 0f;panY=if(zoom>1)(panY+pan.y).coerceIn(-size.height*(zoom-1)/2,size.height*(zoom-1)/2)else 0f}}.graphicsLayer{scaleX=zoom;scaleY=zoom;translationX=panX;translationY=panY})}
             if(loading)CircularProgressIndicator()
         }
+        if (session != null && !problem) StudyPositionButton(book, page + 1, onAskAtPosition)
         val pages=session?.pageCount?:0
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
             LessonIconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
@@ -94,7 +98,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 @Composable
-private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack: Boolean) {
+private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack: Boolean, onAskAtPosition: ((BookStudyPosition) -> Unit)?) {
     val words = LocalWords.current
     val context = LocalContext.current
     var content by remember(book.uri) { mutableStateOf<String?>(null) }
@@ -111,6 +115,7 @@ private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack:
             LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
             Text(book.title, modifier = Modifier.weight(1f), maxLines = 2)
         }
+        if (content != null) StudyPositionButton(book, null, onAskAtPosition)
         when {
             content != null -> SelectionContainer {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {

@@ -49,6 +49,7 @@ import kotlinx.coroutines.withContext
     initialPrompt: String = "",
     onInitialPromptConsumed: () -> Unit = {},
     onAutoAnalysisResult: (String) -> Unit = {},
+    autoUseTextbooks: Boolean = true,
     onOpenBook: (Long, Int) -> Unit = { _, _ -> }
 ) {
     val vm: AiViewModel = viewModel()
@@ -94,7 +95,7 @@ import kotlinx.coroutines.withContext
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
             prompt = initialPrompt
-            useTextbooks = true
+            useTextbooks = autoUseTextbooks
             autoPrompt = initialPrompt
             autoAnalysisPending = true
             autoSubmitted = false
@@ -106,7 +107,7 @@ import kotlinx.coroutines.withContext
             val request = autoPrompt
             autoPrompt = ""
             autoSubmitted = true
-            vm.generate(request, gpu = false, useTextbooks = true, lessonContext = lessonContext, subjectId = lessonSubjectId, allowRemote = remoteConsent)
+            vm.generate(request, gpu = false, useTextbooks = autoUseTextbooks, lessonContext = lessonContext, subjectId = lessonSubjectId, allowRemote = remoteConsent)
         }
     }
     LaunchedEffect(state.busy, state.answer, autoAnalysisPending) {

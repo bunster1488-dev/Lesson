@@ -22,12 +22,12 @@ import java.time.format.TextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HolidayCalendar(today: LocalDate, onDismiss: () -> Unit, onSave: (Long, Long) -> Unit) {
+internal fun HolidayCalendar(today: LocalDate, initialRange: LongRange? = null, onRemove: (() -> Unit)? = null, onDismiss: () -> Unit, onSave: (Long, Long) -> Unit) {
     val w = LocalWords.current
     val colors = MaterialTheme.colorScheme
-    var monthOffset by rememberSaveable { mutableIntStateOf(0) }
-    var start by rememberSaveable { mutableStateOf<Long?>(null) }
-    var end by rememberSaveable { mutableStateOf<Long?>(null) }
+    var monthOffset by rememberSaveable { mutableIntStateOf(initialRange?.let { java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(today), YearMonth.from(LocalDate.ofEpochDay(it.first))).toInt() } ?: 0) }
+    var start by rememberSaveable { mutableStateOf(initialRange?.first) }
+    var end by rememberSaveable { mutableStateOf(initialRange?.last) }
     var pickingEnd by rememberSaveable { mutableStateOf(false) }
     val month = YearMonth.from(today).plusMonths(monthOffset.toLong())
     val dateFormat = remember(w.locale) { DateTimeFormatter.ofPattern("d MMM yyyy", w.locale) }
@@ -130,6 +130,18 @@ internal fun HolidayCalendar(today: LocalDate, onDismiss: () -> Unit, onSave: (L
                 color = if (valid) colors.onSurfaceVariant else colors.error,
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (onRemove != null) {
+                var confirmRemove by rememberSaveable { mutableStateOf(false) }
+                LessonTextButton(onClick = { confirmRemove = true }) {
+                    Text(w.t("Delete holiday period", "Удалить период каникул", "Șterge perioada de vacanță"), color = colors.error)
+                }
+                if (confirmRemove) AlertDialog(
+                    onDismissRequest = { confirmRemove = false },
+                    title = { Text(w.t("Delete this holiday period?", "Удалить этот период каникул?", "Ștergi această perioadă?")) },
+                    confirmButton = { LessonTextButton(onClick = { confirmRemove = false; onRemove() }) { Text(w.delete) } },
+                    dismissButton = { LessonTextButton(onClick = { confirmRemove = false }) { Text(w.cancel) } },
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LessonTextButton(onClick = onDismiss) { Text(w.cancel) }
                 LessonButton(enabled = valid, modifier = Modifier.weight(1f), onClick = {

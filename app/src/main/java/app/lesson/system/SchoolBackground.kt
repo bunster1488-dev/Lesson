@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,9 @@ import java.util.concurrent.TimeUnit
 /** One opt-in periodic task; timing is intentionally inexact and controlled by Android. */
 object SchoolReminders {
     private const val WORK_NAME = "lesson-daily-homework"
+    internal const val SNOOZE_WORK = "lesson-homework-snooze"
+    internal const val SNOOZE_ACTION = "app.lesson.action.SNOOZE_HOMEWORK"
+    internal const val INPUT_SNOOZED = "homework-snoozed"
     internal const val CHANNEL = "lesson-homework"
     internal const val NOTIFICATION = 4108
     internal fun preferences(context:Context) = context.applicationContext.getSharedPreferences("school-automation",Context.MODE_PRIVATE)
@@ -49,8 +53,21 @@ object SchoolReminders {
             manager.enqueueUniquePeriodicWork(WORK_NAME,ExistingPeriodicWorkPolicy.UPDATE,work)
         } else {
             manager.cancelUniqueWork(WORK_NAME)
+            manager.cancelUniqueWork(SNOOZE_WORK)
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION)
         }
+    }
+}
+
+class HomeworkSnoozeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != SchoolReminders.SNOOZE_ACTION || !SchoolReminders.enabled(context)) return
+        val work = OneTimeWorkRequestBuilder<HomeworkReminderWorker>()
+            .setInitialDelay(30, TimeUnit.MINUTES)
+            .setInputData(workDataOf(SchoolReminders.INPUT_SNOOZED to true))
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(SchoolReminders.SNOOZE_WORK, ExistingWorkPolicy.REPLACE, work)
+        context.getSystemService(NotificationManager::class.java)?.cancel(SchoolReminders.NOTIFICATION)
     }
 }
 
@@ -60,7 +77,7 @@ class HomeworkReminderWorker(context:Context,parameters:WorkerParameters):Corout
         return try {
             val today=LocalDate.now().toEpochDay()
             val settings=SchoolReminders.preferences(applicationContext)
-            if(settings.getLong("last-notified-day",Long.MIN_VALUE)==today)return Result.success()
+            if(!inputData.getBoolean(SchoolReminders.INPUT_SNOOZED, false) && settings.getLong("last-notified-day",Long.MIN_VALUE)==today)return Result.success()
             val dao=LessonDatabase.get(applicationContext).dao()
             val count=dao.dueHomeworkCount(today+1)
             val exams=dao.upcomingExamCount(today,today+7)
@@ -77,8 +94,15 @@ class HomeworkReminderWorker(context:Context,parameters:WorkerParameters):Corout
                 else -> w.t("$count unfinished assignments due by tomorrow.","Невыполненных заданий к завтрашнему дню: $count.","$count teme nefinalizate cu termen până mâine.")
             }
             val title=if(exams>0)w.t("Tests coming up","Скоро контрольные","Urmează teste") else w.t("A clearer tomorrow","План на завтра","Un plan pentru mâine")
+            val snooze = PendingIntent.getBroadcast(applicationContext, 4109,
+                Intent(applicationContext, HomeworkSnoozeReceiver::class.java).setAction(SchoolReminders.SNOOZE_ACTION),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             val notification=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle(title)
-                .setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(intent).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setOnlyAlertOnce(true).build()
+                .setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(intent).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setOnlyAlertOnce(true)
+                .addAction(Notification.Action.Builder(null,
+                    w.t("Remind in 30 min", "Напомнить через 30 мин", "Amintește în 30 min"), snooze).build())
+                .build()
             if(SchoolReminders.enabled(applicationContext)&&SchoolReminders.notificationsAllowed(applicationContext)) {
                 manager.notify(SchoolReminders.NOTIFICATION,notification)
                 settings.edit().putLong("last-notified-day",today).apply()

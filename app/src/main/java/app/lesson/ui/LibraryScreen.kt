@@ -128,7 +128,7 @@ import java.io.File
                         }
                     }
                 },
-                modifier = Modifier.graphiteScrollReveal().clickable { onOpen(book, 0) },
+                modifier = Modifier.graphiteScrollReveal().clickable { onOpen(book, -1) },
                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
             )
         }

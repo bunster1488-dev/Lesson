@@ -109,7 +109,8 @@ data class HomeworkEntity(
     val dueEpochDay: Long,
     val completed: Boolean = false,
     @ColumnInfo(defaultValue = "'HOMEWORK'") val kind: String = "HOMEWORK",
-    @ColumnInfo(defaultValue = "1") val importance: Int = 1
+    @ColumnInfo(defaultValue = "1") val importance: Int = 1,
+    @ColumnInfo(defaultValue = "'[]'") val stepsJson: String = "[]"
 ) : java.io.Serializable {
     init {
         require(id >= 0 && subjectId > 0)

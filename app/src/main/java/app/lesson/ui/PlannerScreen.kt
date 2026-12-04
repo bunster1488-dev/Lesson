@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -89,6 +90,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onEdit: (EditRequest) -> Unit,
     onDelete: (Any) -> Unit,
     onToggle: (HomeworkEntity) -> Unit,
+    onSuggestSteps: (HomeworkEntity) -> Unit = {},
+    onCheckStep: (HomeworkEntity, Int, Boolean) -> Unit = { _, _, _ -> },
     clock: State<LocalDateTime> = rememberLessonTime(),
     closedLessonDays: Set<Long> = emptySet(),
     onSetLessonDayClosed: ((Long, Boolean) -> Unit)? = null,
@@ -97,6 +100,12 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     quickLessonGestureEnabled: Boolean = true,
     onExtraHomework: ((ExtraClassEntry, Long) -> Unit)? = null,
     onOpenHolidays: (() -> Unit)? = null,
+    holidayRange: LongRange? = null,
+    holidayPeriods: List<LongRange> = emptyList(),
+    onEditHoliday: (LongRange) -> Unit = {},
+
+    onHolidayHomework: (Long) -> Unit = {},
+
     onPrepareExam: (HomeworkEntity) -> Unit = {},
     onContinueExamBreak: (HomeworkEntity, LessonEntity) -> Unit = { task, _ -> onPrepareExam(task) },
     showHomeTimetable: Boolean = true,
@@ -169,7 +178,18 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
     }
-    val tasks=homework.filter{ (when(filter){1->it.completed;2->true;else->!it.completed}) && (it.text+subjectMap[it.subjectId]?.name).contains(query,true)}
+    val tasks = homework.filter { task ->
+        val day = today.toEpochDay()
+        val matches = when (filter) {
+            1 -> task.completed
+            2 -> true
+            3 -> !task.completed && task.dueEpochDay == day + 1
+            4 -> !task.completed && task.dueEpochDay < day
+            5 -> !task.completed && task.kind == "EXAM" && task.dueEpochDay in day..day + 6
+            else -> !task.completed
+        }
+        matches && (task.text + subjectMap[task.subjectId]?.name.orEmpty()).contains(query, ignoreCase = true)
+    }
     val todayTasks = remember(homework, today) {
         homework.filter { !it.completed }
             .sortedWith(compareBy<HomeworkEntity> { it.dueEpochDay }.thenByDescending { it.importance })
@@ -229,34 +249,66 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         if(subjects.isNotEmpty()) item {
             SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
-                listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
+                listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate"),w.t("Tomorrow","На завтра","Mâine"),
+                    w.t("Overdue","Просрочено","Restante"),w.t("Tests in 7 days","Контрольные на неделе","Teste în următoarele 7 zile")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
             }
             HomeworkCompletionFeedback(allDoneToday, homeworkCompletionEvent, homeworkCelebrationEvent)
             if(assignmentRows.isEmpty() && !allDoneToday)Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
         }
         items(assignmentRows.take(assignmentLimit),key={"homework-${it.id}"}) { task->
-            Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Checkbox(checked = task.completed, onCheckedChange = { checked ->
-                    pendingHomeworkChecks = if (checked) pendingHomeworkChecks + task.id else pendingHomeworkChecks - task.id
-                    onToggle(task)
-                }, modifier = Modifier.semantics { contentDescription = task.text })
-                Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
-                    if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
-                        if(task.importance>1) AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(if(task.importance==3)w.t("Urgent","Срочно","Urgent") else w.t("Important","Важно","Important"))})
+            val reducedMotion = LocalLessonReducedMotion.current
+            val rowMotion = if (reducedMotion) Modifier else Modifier.animateItem(
+                fadeInSpec = tween(140),
+                placementSpec = tween(260),
+                fadeOutSpec = tween(120)
+            )
+            val steps = remember(task.stepsJson) { HomeworkSteps.decode(task.stepsJson) }
+            var stepsExpanded by rememberSaveable { mutableStateOf(false) }
+            Column(rowMotion) {
+                Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Checkbox(checked = task.completed, onCheckedChange = { checked ->
+                        pendingHomeworkChecks = if (checked) pendingHomeworkChecks + task.id else pendingHomeworkChecks - task.id
+                        onToggle(task)
+                    }, modifier = Modifier.semantics { contentDescription = task.text })
+                    Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
+                        if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
+                            if(task.importance>1) AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(if(task.importance==3)w.t("Urgent","Срочно","Urgent") else w.t("Important","Важно","Important"))})
+                        }
+                        Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
+                        val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
+                        Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
+                            LessonTextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
+                                Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
+                            }
+                        }
                     }
-                    Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
-                    val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
-                    Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
-                        LessonTextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
-                            Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
+                    ItemMenu({ onEdit(EditRequest("homework", task)) }, { onDelete(task) },
+                        w.t("Suggest subtasks with AI", "Предложить подзадачи с ИИ", "Sugerează subsarcini cu AI") to { onSuggestSteps(task) })
+                }
+                if (steps.isNotEmpty()) {
+                    val count = "${steps.count { it.done }}/${steps.size}"
+                    LessonTextButton({ stepsExpanded = !stepsExpanded }, modifier = Modifier.padding(start = 48.dp)) {
+                        Text(w.t("Subtasks · $count", "Подзадачи · $count", "Subsarcini · $count"))
+                    }
+                    AnimatedVisibility(stepsExpanded) {
+                        Column(Modifier.padding(start = 40.dp, bottom = 8.dp)) {
+                            steps.forEachIndexed { index, step ->
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .toggleable(step.done, role = Role.Checkbox) { onCheckStep(task, index, it) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(step.done, onCheckedChange = null, modifier = Modifier.padding(horizontal = 12.dp))
+                                    Text(step.text, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                         }
                     }
                 }
-                ItemMenu({onEdit(EditRequest("homework",task))},{onDelete(task)})
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             }
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
         if (todayMode && assignmentRows.size > assignmentLimit) item {
             LessonTextButton(onClick = { onOpenHomeWidget("assignments") }, modifier = Modifier.fillMaxWidth()) {
@@ -331,7 +383,14 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                                 )
                             }
                         }
-                        if(changed) Text(w.t("Changed for this day","Изменено на этот день","Modificat pentru această zi"),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.tertiary)
+                        if (changed) {
+                            val oldRoom = lessons.firstOrNull { it.id == lesson.id }?.room.orEmpty()
+                            val status = if (lesson.room.isNotBlank() && oldRoom != lesson.room) {
+                                if (oldRoom.isBlank()) w.t("New room: ", "Новый кабинет: ", "Sală nouă: ") + lesson.room
+                                else w.t("Room: ", "Кабинет: ", "Sală: ") + oldRoom + " → " + lesson.room
+                            } else w.t("Schedule change", "Замена в расписании", "Modificare în orar")
+                            Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                        }
                         val details=listOfNotNull(lesson.room.takeIf{it.isNotBlank()},lesson.teacher,lesson.recurrence.takeIf{it!=LessonRecurrence.WEEKLY}?.let(w::lessonRecurrence))
                         if(details.isNotEmpty()) Text(details.joinToString(" · "),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -417,6 +476,39 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             if (!todayMode && onOpenHolidays != null) {
                 LessonOutlinedButton(onClick = onOpenHolidays) {
                     Text(w.t("School holidays", "Каникулы", "Vacanțe"))
+                }
+            }
+            if (!todayMode && holidayPeriods.isNotEmpty()) {
+                var showPeriods by rememberSaveable { mutableStateOf(false) }
+                val format = DateTimeFormatter.ofPattern("d MMM yyyy", w.locale)
+                LessonTextButton(onClick = { showPeriods = !showPeriods }) {
+                    Text(if (showPeriods) w.t("Hide holiday periods", "Скрыть периоды каникул", "Ascunde perioadele")
+                        else w.t("Saved holiday periods", "Сохранённые периоды каникул", "Perioade salvate"))
+                }
+                if (showPeriods) holidayPeriods.forEach { period ->
+                    LessonTextButton(onClick = { onEditHoliday(period) }) {
+                        Text("${LocalDate.ofEpochDay(period.first).format(format)} – ${LocalDate.ofEpochDay(period.last).format(format)}")
+                    }
+                }
+            }
+            if (!todayMode && holidayRange != null) {
+                val now = today.toEpochDay()
+                val untilStart = (holidayRange.first - now).coerceAtLeast(0L)
+                val untilEnd = (holidayRange.last - now).coerceAtLeast(0L)
+                val dateFormat = DateTimeFormatter.ofPattern("d MMM", w.locale)
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("${LocalDate.ofEpochDay(holidayRange.first).format(dateFormat)} – ${LocalDate.ofEpochDay(holidayRange.last).format(dateFormat)}",
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(if (untilStart == 0L)
+                            w.t("Holidays are underway", "Каникулы уже идут", "Vacanța a început")
+                        else w.t("Days until holidays: $untilStart", "Дней до начала каникул: $untilStart", "Zile până la vacanță: $untilStart"))
+                        Text(if (untilEnd == 0L) w.t("Last day today", "Сегодня последний день", "Astăzi este ultima zi")
+                            else w.t("Days until the last day: $untilEnd", "Дней до последнего дня: $untilEnd", "Zile până în ultima zi: $untilEnd"))
+                        LessonTextButton(onClick = { onHolidayHomework(epochDay.takeIf { it in holidayRange } ?: maxOf(now, holidayRange.first)) }) {
+                            Text(w.t("Add holiday homework", "Добавить задание на каникулы", "Adaugă o temă de vacanță"))
+                        }
+                    }
                 }
             }
             if (!todayMode && onSetLessonDayClosed != null) {

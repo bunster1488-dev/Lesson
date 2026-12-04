@@ -73,6 +73,20 @@ class BackupRecoveryTest {
         assertEquals(olderState, state())
     }
 
+    @Test fun homeworkChecklistSurvivesRestoreAndOldBackupStillLoads() = runBlocking {
+        populate()
+        val steps = listOf(HomeworkStep("Read paragraph 2", true), HomeworkStep("Write a summary"))
+        val assignment = dao.allHomework().single()
+        assertEquals(1, dao.updateHomeworkSteps(assignment.id, "[]", HomeworkSteps.encode(steps)))
+        assertEquals(0, dao.updateHomeworkSteps(assignment.id, "[]", "[]"))
+        val current = repository.exportJson()
+        repository.importJson(current)
+        assertEquals(steps, HomeworkSteps.decode(dao.allHomework().single().stepsJson))
+        val old = JSONObject(current).apply { getJSONArray("homework").getJSONObject(0).remove("steps") }
+        repository.importJson(old.toString())
+        assertTrue(HomeworkSteps.decode(dao.allHomework().single().stepsJson).isEmpty())
+    }
+
     @Test fun temporaryBellOverridesSurviveBackupRestore() = runBlocking {
         populate()
         val values = listOf(TemporaryBellOverrideEntity(20_787, 30, 5), TemporaryBellOverrideEntity(20_788, 30, 5))

@@ -38,10 +38,19 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.io.File
 
-data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null,val initialSubjectId:Long?=null,val initialDueDay:Long?=null) : java.io.Serializable
-@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList()) {
+data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null,val initialSubjectId:Long?=null,val initialDueDay:Long?=null,val proposedSteps:String?=null) : java.io.Serializable
+@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList(), nextLessonDay: (Long) -> Long? = { null }) {
     val w=LocalWords.current;val entity=request.entity;val scope=rememberCoroutineScope()
     val context = LocalContext.current
+    val formDraftStore = remember(context) { context.getSharedPreferences("lesson-editor-drafts", android.content.Context.MODE_PRIVATE) }
+    val formDraftKey = request.type.takeIf { !request.editing && it in setOf("homework", "grade") && request.initialDueDay == null && request.initialSubjectId == null }
+    val formDraft = remember(formDraftKey) {
+        formDraftKey?.let { key -> formDraftStore.getString(key, null) }
+            ?.let { raw -> runCatching { org.json.JSONObject(raw) }.getOrNull() }
+    }
+    fun clearFormDraft() {
+        formDraftKey?.let { formDraftStore.edit().remove(it).apply() }
+    }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var dirty by rememberSaveable { mutableStateOf(false) }
@@ -51,7 +60,21 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     val draft by draftFlow.collectAsStateWithLifecycle()
     val text=draft.text
     fun closeEditor(){draftViewModel.discard(draftToken);onDismiss()}
-    var name by rememberSaveable { mutableStateOf(when(entity){is SubjectEntity->entity.name;is HomeworkEntity->entity.text;is GradeEntity->entity.label;is NoteEntity->entity.title;else->""}) }
+    var name by rememberSaveable { mutableStateOf(formDraft?.optString("name") ?: when(entity){is SubjectEntity->entity.name;is HomeworkEntity->entity.text;is GradeEntity->entity.label;is NoteEntity->entity.title;else->""}) }
+    val previousSteps = remember(entity) { HomeworkSteps.decode((entity as? HomeworkEntity)?.stepsJson ?: "[]") }
+    var stepsText by rememberSaveable {
+        mutableStateOf(formDraft?.optString("steps") ?: previousSteps.joinToString("\n") { it.text })
+    }
+    LaunchedEffect(request.proposedSteps) {
+        request.proposedSteps?.let {
+            stepsText = (stepsText.lineSequence() + it.lineSequence()).map(String::trim)
+                .filter(String::isNotEmpty).distinct().take(HomeworkSteps.limit).joinToString("\n")
+            dirty = true
+        }
+    }
+    val stepsValid = stepsText.lineSequence().filter(String::isNotBlank).let { lines ->
+        lines.count() <= HomeworkSteps.limit && lines.all { it.trim().length <= HomeworkSteps.textLimit }
+    }
     var noteImageUri by rememberSaveable { mutableStateOf((entity as? NoteEntity)?.imageUri) }
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
     val takeNotePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
@@ -78,7 +101,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             takeNotePhoto.launch(uri)
         }.onFailure { error = true }
     }
-    var subjectId by rememberSaveable {mutableLongStateOf(when(entity){is LessonEntity->entity.subjectId;is HomeworkEntity->entity.subjectId;is GradeEntity->entity.subjectId;else->request.initialSubjectId ?: subjects.firstOrNull()?.id ?: 0})}
+    var subjectId by rememberSaveable {mutableLongStateOf(when(entity){is LessonEntity->entity.subjectId;is HomeworkEntity->entity.subjectId;is GradeEntity->entity.subjectId;else->formDraft?.optLong("subject")?.takeIf { id -> subjects.any { it.id == id } } ?: request.initialSubjectId ?: subjects.firstOrNull()?.id ?: 0})}
     LaunchedEffect(subjects){if(subjectId==0L && request.initialSubjectId == null)subjects.firstOrNull()?.let{subjectId=it.id}}
     var day by rememberSaveable{mutableIntStateOf((entity as? LessonEntity)?.dayOfWeek?:LocalDate.ofEpochDay(date).dayOfWeek.value)}
     var start by rememberSaveable{mutableStateOf((entity as? LessonEntity)?.let{time(it.startMinute)}?:"08:00")}
@@ -90,12 +113,12 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     var recurrence by rememberSaveable {
         mutableStateOf((entity as? LessonEntity)?.recurrence ?: LessonRecurrence.WEEKLY)
     }
-    var due by rememberSaveable{mutableStateOf(LocalDate.ofEpochDay(when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->request.initialDueDay ?: date}).toString())}
-    var homeworkKind by rememberSaveable { mutableStateOf((entity as? HomeworkEntity)?.kind ?: "HOMEWORK") }
-    var importance by rememberSaveable { mutableIntStateOf((entity as? HomeworkEntity)?.importance ?: 1) }
-    var value by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.value?.let{number(it)}?:"")}
-    var max by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.maxValue?.let{number(it)}?:"10")}
-    var weight by rememberSaveable{mutableStateOf((entity as? GradeEntity)?.weight?.let{number(it)}?:"1")}
+    var due by rememberSaveable{mutableStateOf(formDraft?.optString("due") ?: LocalDate.ofEpochDay(when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->request.initialDueDay ?: date}).toString())}
+    var homeworkKind by rememberSaveable { mutableStateOf(formDraft?.optString("kind") ?: (entity as? HomeworkEntity)?.kind ?: "HOMEWORK") }
+    var importance by rememberSaveable { mutableIntStateOf(formDraft?.optInt("importance", 1) ?: (entity as? HomeworkEntity)?.importance ?: 1) }
+    var value by rememberSaveable{mutableStateOf(formDraft?.optString("value") ?: (entity as? GradeEntity)?.value?.let{number(it)}?:"")}
+    var max by rememberSaveable{mutableStateOf(formDraft?.optString("maximum") ?: (entity as? GradeEntity)?.maxValue?.let{number(it)}?:"10")}
+    var weight by rememberSaveable{mutableStateOf(formDraft?.optString("weight") ?: (entity as? GradeEntity)?.weight?.let{number(it)}?:"1")}
     var color by rememberSaveable{mutableIntStateOf((entity as? SubjectEntity)?.color?:SubjectColors.first().toArgb())}
     var discard by rememberSaveable{mutableStateOf(false)}
     val initialName=remember{ name }
@@ -111,10 +134,18 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     val valid=when(request.type){
         "subject"->name.isNotBlank()&&name.length<=200
         "lesson"->subjectId>0&&minute!=null&&durationInt!=null&&durationInt in 1..1440 &&minute+durationInt<=1440&&room.length<=200&&teacher.length<=200
-        "homework"->subjectId>0&&name.isNotBlank()&&name.length<=20000&&dueDay!=null
+        "homework"->subjectId>0&&name.isNotBlank()&&name.length<=20000&&dueDay!=null&&stepsValid
         "grade"->subjectId>0&&gradeValue!=null&&maxValue!=null&&weightValue!=null&&gradeValue.isFinite()&&maxValue.isFinite()&&weightValue.isFinite()&&maxValue>0&&gradeValue>=0&&gradeValue<=maxValue&&weightValue>0&&weightValue<=10000&&dueDay!=null&&name.length<=500
         "note"->name.isNotBlank()&&name.length<=500&&text.length<=200000&&!draft.loading
         else->false
+    }
+    fun saveFormDraft() {
+        val key = formDraftKey ?: return
+        val values = org.json.JSONObject().put("name", name.take(20_000)).put("subject", subjectId)
+            .put("steps", stepsText).put("due", due.take(40)).put("kind", homeworkKind).put("importance", importance)
+            .put("value", value.take(40)).put("maximum", max.take(40)).put("weight", weight.take(40))
+        formDraftStore.edit().putString(key, values.toString()).apply()
+        closeEditor()
     }
     fun dismiss(){if(!saving){if(dirty||name!=initialName)discard=true else closeEditor()}}
     BackHandler {dismiss()}
@@ -136,6 +167,13 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         FilterChip(homeworkKind=="HOMEWORK",{homeworkKind="HOMEWORK";dirty=true},label={Text(w.t("Homework", "Домашнее задание", "Temă"))})
                         FilterChip(homeworkKind=="EXAM",{homeworkKind="EXAM";dirty=true},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
                     }
+                    LessonTextField(stepsText, {
+                        stepsText = it.take(3_000); dirty = true
+                    }, Modifier.fillMaxWidth(), label = { Text(w.t("Subtasks", "Подзадачи", "Subsarcini")) },
+                        isError = !stepsValid, supportingText = {
+                            Text(if (stepsValid) w.t("One step per line", "Один шаг на строку", "Un pas pe rând")
+                            else w.t("Up to 12 steps, 240 characters each", "До 12 шагов по 240 символов", "Până la 12 pași, câte 240 de caractere"))
+                        })
                     Text(w.t("Importance", "Важность", "Importanță"), color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         (1..3).forEach { level -> FilterChip(importance==level,{importance=level;dirty=true},label={Text(when(level){1->w.t("Normal","Обычная","Normală");2->w.t("Important","Важная","Importantă");else->w.t("Urgent","Срочная","Urgentă")})}) }
@@ -252,6 +290,20 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                 }
             }
             if(request.type in listOf("homework","grade")) {
+                if (request.type == "homework") {
+                    val today = LocalDate.now()
+                    val next = remember(subjectId, nextLessonDay) { nextLessonDay(subjectId) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val choices = listOfNotNull(
+                            today.toEpochDay() to w.t("Today", "Сегодня", "Astăzi"),
+                            today.plusDays(1).toEpochDay() to w.t("Tomorrow", "Завтра", "Mâine"),
+                            next?.let { it to w.t("Next lesson", "К следующему уроку", "Lecția următoare") },
+                        )
+                        choices.forEach { (day, title) ->
+                            FilterChip(dueDay == day, { due = LocalDate.ofEpochDay(day).toString(); dirty = true }, { Text(title) })
+                        }
+                    }
+                }
                 var datePicker by remember {mutableStateOf(false)}
                 LessonTextField(due,{due=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Date · YYYY-MM-DD","Дата · ГГГГ-ММ-ДД","Data · AAAA-LL-ZZ"))},singleLine=true,isError=dueDay==null,supportingText={if(dueDay==null)Text(w.t("Use a valid date, for example 2026-11-28","Введите действительную дату, например 2026-11-28","Introdu o dată validă, de exemplu 2026-11-28"))},trailingIcon={LessonIconButton(onClick={datePicker=true}){Icon(Icons.Outlined.CalendarMonth,w.t("Choose date","Выбрать дату","Alege data"))}})
                 if(datePicker){val state=rememberDatePickerState(initialSelectedDateMillis=(dueDay?:date)*86400000,yearRange=1..9999);DatePickerDialog(onDismissRequest={datePicker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{due=LocalDate.ofEpochDay(Math.floorDiv(it,86400000)).toString();dirty=true};datePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={datePicker=false}){Text(w.cancel)}}){DatePicker(state)}}
@@ -266,16 +318,31 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                             request.recordId, subjectId, day, minute!!, durationInt!!, room.trim(),
                             recurrence, teacher.trim().ifEmpty { null }
                         )
-                        "homework"->HomeworkEntity(request.recordId,subjectId,name.trim(),dueDay!!,(entity as? HomeworkEntity)?.completed?:false,homeworkKind,importance)
+                        "homework"->HomeworkEntity(request.recordId,subjectId,name.trim(),dueDay!!,(entity as? HomeworkEntity)?.completed?:false,homeworkKind,importance,HomeworkSteps.encode(HomeworkSteps.fromEditor(stepsText, previousSteps)))
                         "grade"->GradeEntity(request.recordId,subjectId,gradeValue!!,maxValue!!,weightValue!!,dueDay!!,name.trim())
                         else->NoteEntity(request.recordId,name.trim(),text,System.currentTimeMillis(),noteImageUri)
                     }
-                    onSave(result);closeEditor()
+                    onSave(result);clearFormDraft();closeEditor()
                 } catch(e:Exception) {if(e is kotlinx.coroutines.CancellationException)throw e;error=true} finally {saving=false}
             }},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){if(saving)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text(w.save)}
         }
     }
-    if(discard)AlertDialog(onDismissRequest={discard=false},title={Text(w.t("Discard changes?","Отменить изменения?","Renunți la modificări?"))},text={Text(w.t("Your unsaved changes will be lost.","Несохранённые изменения будут потеряны.","Modificările nesalvate vor fi pierdute."))},confirmButton={LessonTextButton(onClick={discard=false;closeEditor()}){Text(w.t("Discard","Не сохранять","Renunță"))}},dismissButton={LessonTextButton(onClick={discard=false}){Text(w.t("Keep editing","Продолжить","Continuă editarea"))}})
+    if(discard)AlertDialog(onDismissRequest={discard=false},title = {
+        Text(if (formDraftKey != null) w.t("Close editor?", "Закрыть редактор?", "Închizi editorul?")
+        else w.t("Discard changes?", "Отменить изменения?", "Renunți la modificări?"))
+    }, text = {
+        Text(if (formDraftKey != null) w.t("Save a draft to finish later.", "Черновик можно будет продолжить позже.", "Salvează o ciornă pentru a continua mai târziu.")
+        else w.t("Your unsaved changes will be lost.", "Несохранённые изменения будут потеряны.", "Modificările nesalvate vor fi pierdute."))
+    },confirmButton={
+        if (formDraftKey != null) Column {
+            LessonTextButton(onClick = { discard = false; saveFormDraft() }) {
+                Text(w.t("Save draft", "Сохранить черновик", "Salvează ciorna"))
+            }
+            LessonTextButton(onClick = { discard = false; clearFormDraft(); closeEditor() }) {
+                Text(w.t("Discard", "Не сохранять", "Renunță"))
+            }
+        } else LessonTextButton(onClick={discard=false;closeEditor()}){Text(w.t("Discard","Не сохранять","Renunță"))}
+    },dismissButton={LessonTextButton(onClick={discard=false}){Text(w.t("Keep editing","Продолжить","Continuă editarea"))}})
 }
 fun parseTime(value:String, allowEndOfDay:Boolean=false):Int? {
     val digits = value.filter(Char::isDigit)
