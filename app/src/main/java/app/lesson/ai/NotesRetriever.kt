@@ -16,7 +16,8 @@ internal data class StudySnippet(
     val title: String,
     val text: String,
     val bookId: Long? = null,
-    val pageNumber: Int? = null
+    val pageNumber: Int? = null,
+    val url: String? = null
 )
 
 internal object NotesRetriever {
@@ -89,6 +90,7 @@ internal object NotesRetriever {
         append("{\"source\":$number,\"title\":${quote(snippet.title)},\"excerpt\":${quote(snippet.text)}")
         snippet.bookId?.let { append(",\"bookId\":$it") }
         snippet.pageNumber?.let { append(",\"page\":$it") }
+        snippet.url?.let { append(",\"url\":${quote(it)}") }
         append('}')
     }
 

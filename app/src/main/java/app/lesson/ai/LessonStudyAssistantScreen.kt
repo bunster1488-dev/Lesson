@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.lesson.ui.LessonSwitch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -53,6 +55,12 @@ fun LessonStudyAssistantScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val words = LocalWords.current
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var webDialog by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    var searchKey by remember { mutableStateOf("") }
+    var searchKeyError by remember { mutableStateOf(false) }
+    var tavilyConfigured by remember(context) { mutableStateOf(RemoteAiConfigStore.hasSearchKey(context)) }
+
     val examPreparation = lessonContext.startsWith("EXAM_PREP:")
     val displayContext = if (examPreparation) lessonContext.removePrefix("EXAM_PREP:") else lessonContext
     var prompt by rememberSaveable(sessionKey) { mutableStateOf("") }
@@ -119,7 +127,9 @@ fun LessonStudyAssistantScreen(
     val canAnswerLocallyWithoutModel = attachments.isEmpty() && !useRemote && LessonTutorFastAnswers.answer(prompt, lessonContext) != null
     val canGenerate = state.modelBytes > 0L || (state.remoteEnabled && useRemote) || canAnswerLocallyWithoutModel
 
-    fun ask(question: String) {
+    val webModelReady = state.modelBytes > 0 || (state.remoteEnabled && useRemote)
+
+    fun ask(question: String, online: Boolean = false) {
         if (state.busy || !canGenerate || !canSendAttachments) return
         val request = question.ifBlank {
             if (attachments.isEmpty()) return
@@ -137,7 +147,8 @@ fun LessonStudyAssistantScreen(
             subjectId = subjectId,
             allowRemote = state.remoteEnabled && useRemote,
             requireRemote = useRemote,
-            attachments = attachments
+            attachments = attachments,
+            webSearchLanguage = words.locale.language.takeIf { online }
         )
     }
 
@@ -145,6 +156,49 @@ fun LessonStudyAssistantScreen(
         val last = chatState.layoutInfo.totalItemsCount - 1
         if (last >= 0 && (state.busy || session?.turns?.isNotEmpty() == true)) chatState.animateScrollToItem(last)
     }
+
+    if (webDialog) AlertDialog(
+        onDismissRequest = { webDialog = false; searchKey = "" },
+        title = { Text(words.t("Search online", "Поиск в интернете", "Caută online")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (tavilyConfigured) words.t(
+                    "Tavily searches the web. The search receives only up to 400 characters of the current question.",
+                    "Tavily ищет по вебу. Для поиска отправляется только текущий вопрос, до 400 символов.",
+                    "Tavily caută pe web. Căutarea primește doar întrebarea curentă, până la 400 de caractere.",
+                ) else words.t(
+                    "Search Wikipedia without a key, or add a Tavily key for broader web results. Only the current question is sent for search.",
+                    "Без ключа поиск идёт по Википедии. Добавь ключ Tavily для поиска по вебу. Для поиска отправляется только текущий вопрос.",
+                    "Fără cheie, căutarea folosește Wikipedia. Adaugă o cheie Tavily pentru căutare pe web. Se trimite doar întrebarea curentă.",
+                ))
+                LessonTextField(searchKey, { searchKey = it.take(256); searchKeyError = false },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, isError = searchKeyError,
+                    label = { Text("Tavily API key") }, visualTransformation = PasswordVisualTransformation())
+                if (searchKeyError) Text(words.t("Could not save the key. Check the key and try again.",
+                    "Не удалось сохранить ключ. Проверь ключ и попробуй ещё раз.",
+                    "Cheia nu a putut fi salvată. Verific-o și încearcă din nou."))
+                LessonTextButton(enabled = searchKey.isNotBlank(), onClick = {
+                    if (runCatching { RemoteAiConfigStore.saveSearchKey(context, searchKey) }.isSuccess) {
+                        searchKey = ""
+                        tavilyConfigured = true
+                    } else searchKeyError = true
+                }) { Text(words.t("Save key", "Сохранить ключ", "Salvează cheia")) }
+                if (tavilyConfigured) LessonTextButton(onClick = {
+                    if (runCatching { RemoteAiConfigStore.clearSearchKey(context) }.isSuccess) {
+                        tavilyConfigured = false
+                        searchKeyError = false
+                    } else searchKeyError = true
+                }) { Text(words.t("Remove key", "Удалить ключ", "Șterge cheia")) }
+            }
+        },
+        confirmButton = {
+            LessonTextButton(enabled = webModelReady && prompt.isNotBlank() && canSendAttachments && !state.busy && searchKey.isBlank(),
+                onClick = { webDialog = false; ask(prompt.trim(), online = true) }) {
+                Text(words.t("Search and answer", "Найти и ответить", "Caută și răspunde"))
+            }
+        },
+        dismissButton = { LessonTextButton(onClick = { webDialog = false; searchKey = "" }) { Text(words.cancel) } },
+    )
 
     if (pagePickerOpen) {
         val page = pdfPageInput.toIntOrNull()?.takeIf { it > 0 }
@@ -321,16 +375,26 @@ fun LessonStudyAssistantScreen(
                     )
                 }
             }
-            if (!state.busy && state.retrievalAttempted && useTextbooks && state.sources.isEmpty() && session?.turns?.isNotEmpty() == true) item {
+            if (!state.busy && state.retrievalAttempted && useTextbooks && state.sources.none { it.bookId != null } && session?.turns?.isNotEmpty() == true) item {
                 Text(words.t("No matching excerpt was found in the indexed textbook for this subject. You can attach the page or check the textbook in Library.",
                     "В индексе учебника этого предмета не нашлось подходящего фрагмента. Приложи страницу или проверь учебник в библиотеке.",
                     "Nu a fost găsit un fragment potrivit în manualul indexat al disciplinei. Atașează pagina sau verifică manualul în Bibliotecă."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (state.webSearchStatus == WebSearchStatus.EMPTY || state.webSearchStatus == WebSearchStatus.FAILED) item {
+                Text(if (state.webSearchStatus == WebSearchStatus.EMPTY) words.t(
+                    "Online search found no matching sources.", "Поиск в интернете не нашёл подходящих источников.", "Căutarea online nu a găsit surse relevante.")
+                else words.t("Online search failed. Check the connection or the Tavily key and quota.",
+                    "Поиск в интернете не удался. Проверь соединение или ключ и лимит Tavily.",
+                    "Căutarea online a eșuat. Verifică conexiunea sau cheia și limita Tavily."),
+                    style = MaterialTheme.typography.bodySmall)
+            }
             if (state.sources.isNotEmpty()) item { Text(words.t("Sources", "Источники", "Surse"), style = MaterialTheme.typography.labelLarge) }
             items(state.sources) { source ->
                 val title = "${source.title}${source.pageNumber?.let { " · ${words.t("page", "стр.", "pag.")} $it" }.orEmpty()}"
-                if (source.bookId != null && source.pageNumber != null) LessonTextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(title) }
+                if (source.url != null) LessonTextButton(onClick = { runCatching { uriHandler.openUri(source.url) } }) {
+                    Text(source.title, maxLines = 2)
+                } else if (source.bookId != null && source.pageNumber != null) LessonTextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(title) }
                 else Text(title, style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -413,6 +477,11 @@ fun LessonStudyAssistantScreen(
                         }
                     }
                 }
+                LessonTextButton(enabled = !state.busy, onClick = {
+                    searchKey = ""
+                    searchKeyError = false
+                    webDialog = true
+                }) { Text(words.t("Search online", "Поиск в интернете", "Caută online")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     LessonTextButton(enabled = !state.busy, onClick = { vm.clearStudySession(); prompt = "" }) { Text(words.t("Clear chat", "Очистить чат", "Șterge chatul")) }
                     Text(words.t("Check important facts in your textbook.", "Важные факты сверяй с учебником.", "Verifică informațiile importante în manual."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

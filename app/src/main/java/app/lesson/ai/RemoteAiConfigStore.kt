@@ -116,6 +116,24 @@ object RemoteAiConfigStore {
         preferences(context).edit().remove("endpoint").remove("model").remove("secret").putBoolean("enabled", false).apply()
     }
 
+    fun hasSearchKey(context: Context): Boolean = searchPreferences(context).contains("tavily")
+
+    fun loadSearchKey(context: Context): String? =
+        searchPreferences(context).getString("tavily", null)?.let(::decrypt)
+
+    fun saveSearchKey(context: Context, input: String) {
+        val key = input.trim()
+        require(key.startsWith("tvly-") && key.length in 16..256 && key.none(Char::isWhitespace))
+        check(searchPreferences(context).edit().putString("tavily", encrypt(key)).commit())
+    }
+
+    fun clearSearchKey(context: Context) {
+        check(searchPreferences(context).edit().remove("tavily").commit())
+    }
+
+    private fun searchPreferences(context: Context) =
+        context.getSharedPreferences("lesson-web-search", Context.MODE_PRIVATE)
+
     private fun decrypt(value: String): String {
         val data = Base64.decode(value, Base64.NO_WRAP)
         require(data.size > 12) { "Сохранённый API-ключ повреждён." }

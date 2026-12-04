@@ -36,6 +36,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.io.ByteArrayOutputStream
 
+internal enum class WebSearchStatus { FOUND, EMPTY, FAILED }
+
 internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT, ATTACHMENT }
 internal data class AiState(
     val modelName: String = "",
@@ -54,6 +56,7 @@ internal data class AiState(
     val problem: AiProblem? = null,
     val sources: List<StudySnippet> = emptyList(),
     val retrievalAttempted: Boolean = false,
+    val webSearchStatus: WebSearchStatus? = null,
     val phase: AiSessionPhase = AiSessionPhase.IDLE,
     val studySession: LessonStudySession? = null,
     val studyHistory: List<LessonStudySession> = emptyList(),
@@ -168,14 +171,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         val next = mutable.value.studyHistory.firstOrNull { it.key == key && it.subjectId == subjectId }
             ?: LessonStudySession(key, subjectId, context.take(500))
         val history = persistStudySession(next)
-        mutable.update { it.copy(studySession = next, studyHistory = history, answer = "", sources = emptyList(), problem = null, phase = AiSessionPhase.IDLE) }
+        mutable.update { it.copy(studySession = next, studyHistory = history, answer = "", sources = emptyList(), problem = null, webSearchStatus = null, phase = AiSessionPhase.IDLE) }
     }
 
     @Synchronized fun clearStudySession() {
         pendingSessionSave?.cancel(false)
         val history = mutable.value.studyHistory.filterNot { it.key == mutable.value.studySession?.key }
         writeStudyHistory(history)
-        mutable.update { it.copy(studySession = null, studyHistory = history, answer = "", sources = emptyList(), problem = null, phase = AiSessionPhase.IDLE) }
+        mutable.update { it.copy(studySession = null, studyHistory = history, answer = "", sources = emptyList(), problem = null, webSearchStatus = null, phase = AiSessionPhase.IDLE) }
     }
 
     @Synchronized fun updateStudyDraft(draft: String) {
@@ -377,6 +380,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         chatHistory: List<ChatTurn> = emptyList(),
         chatRemoteProfile: String? = null,
         requireRemote: Boolean = false,
+        webSearchLanguage: String? = null,
         saveAnswer: (suspend (String) -> Unit)? = null,
     ) {
         if (mutable.value.busy || prompt.isBlank()) return
@@ -393,7 +397,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
-        if (!useRemote && selectedAttachments.isEmpty() && chatHistory.isEmpty()) {
+        if (webSearchLanguage == null && !useRemote && selectedAttachments.isEmpty() && chatHistory.isEmpty()) {
             LessonTutorFastAnswers.answer(prompt, lessonContext)?.let { answer ->
                 val session = mutable.value.studySession?.takeIf { subjectId != null && it.subjectId == subjectId }
                 val updated = session?.copy(
@@ -432,9 +436,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages, selectedAttachments)
+        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages, selectedAttachments, webSearchLanguage)
         pendingRequest = requestSpec
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, phase = AiSessionPhase.PREPARING) }
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, phase = AiSessionPhase.PREPARING) }
         mutable.value.studySession?.takeIf { it.subjectId == subjectId }?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
             val history = persistStudySession(pending)
@@ -444,10 +448,21 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         cancelled = operationCancellation
         worker.execute {
             try {
-                val snippets = if (useNotes || useTextbooks) kotlinx.coroutines.runBlocking {
+                val localSnippets = if (useNotes || useTextbooks) kotlinx.coroutines.runBlocking {
                     retrieveSources(prompt, useNotes, useTextbooks, subjectId, operationCancellation)
                 } else emptyList()
                 if (operationCancellation.get()) throw CancellationException()
+                val webSnippets = if (webSearchLanguage != null) {
+                    val search = runCatching { LessonWebSearch.search(app, prompt, webSearchLanguage) }
+                    if (operationCancellation.get()) throw CancellationException()
+                    val results = search.getOrDefault(emptyList())
+                    val status = if (search.isFailure) WebSearchStatus.FAILED
+                        else if (results.isEmpty()) WebSearchStatus.EMPTY else WebSearchStatus.FOUND
+                    mutable.update { it.copy(webSearchStatus = status) }
+                    results
+                } else emptyList()
+                val snippets = (localSnippets.take(NotesRetriever.MAX_SOURCES - webSnippets.size) + webSnippets)
+                    .take(NotesRetriever.MAX_SOURCES)
                 val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation)
                 val pageImages = if (useRemote && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
                 val contextualPrompt = buildString {
@@ -524,7 +539,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(problem = AiProblem.REMOTE_CONSENT, errorDetail = null) }
                 return
             }
-            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments)
+            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments, webSearchLanguage = request.webSearchLanguage)
             return
         }
         val session = mutable.value.studySession ?: return
@@ -786,5 +801,6 @@ private data class PreparedChatAttachments(val text: String = "", val images: Li
 private data class PendingAiRequest(
     val prompt: String, val gpu: Boolean, val useNotes: Boolean, val useTextbooks: Boolean,
     val lessonContext: String?, val subjectId: Long?, val allowRemote: Boolean, val includeVisualBookPages: Boolean,
-    val attachments: List<AiChatAttachment> = emptyList()
+    val attachments: List<AiChatAttachment> = emptyList(),
+    val webSearchLanguage: String? = null
 )
