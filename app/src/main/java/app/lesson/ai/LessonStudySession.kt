@@ -83,12 +83,12 @@ internal object LessonStudySessionCodec {
     }.getOrNull()
 
     private fun attachmentJson(attachment: AiChatAttachment) = JSONObject()
-        .put("uri", attachment.uri.take(2048)).put("name", attachment.name.take(160)).put("mime", attachment.mimeType.take(120))
+        .put("uri", attachment.uri.take(2048)).put("name", attachment.name.take(160)).put("mime", attachment.mimeType.take(120)).put("pdfPage", attachment.pdfPage)
 
     private fun decodeAttachment(json: JSONObject): AiChatAttachment? {
         val uri = json.optString("uri").take(2048)
         val name = json.optString("name").take(160)
         val mime = json.optString("mime").take(120)
-        return AiChatAttachment(uri, name, mime).takeIf { uri.startsWith("content://") && name.isNotBlank() && mime.isNotBlank() }
+        return AiChatAttachment(uri, name, mime, json.optInt("pdfPage").takeIf { it > 0 }).takeIf { uri.startsWith("content://") && name.isNotBlank() && mime.isNotBlank() }
     }
 }

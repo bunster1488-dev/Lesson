@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotesRetrieverTest {
+    @Test fun sectionNumberMatchesItsHeadingWithoutConfusingAdjacentSections() {
+        assertEquals("2.9", NotesRetriever.requestedSection("Посмотри параграф 2.9. У нас лабораторная."))
+        assertEquals("8.9", NotesRetriever.requestedSection("Open § 8.9"))
+        val previous = StudyNote(1, "Физика", "§ 2.8 Погрешности\nСм. § 2.9", 1, 55)
+        val actual = StudyNote(1, "Физика", "2.90 Другая тема\n2.9. Лабораторная работа", 1, 56)
+        assertNull(NotesRetriever.sectionExcerpt("2.9", previous))
+        val match = NotesRetriever.sectionExcerpt("2.9", actual)!!
+        assertEquals(56, match.pageNumber)
+        assertTrue(match.text.startsWith("2.9. Лабораторная"))
+    }
+
     @Test fun unrelatedQuestionDoesNotLeakNotes() {
         val notes = listOf(StudyNote(1, "Personal diary", "Private words about my weekend"))
         assertTrue(NotesRetriever.select("Explain photosynthesis", notes).isEmpty())

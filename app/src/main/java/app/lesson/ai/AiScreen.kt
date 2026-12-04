@@ -514,7 +514,7 @@ import kotlinx.coroutines.withContext
 
 private fun gib(bytes: Long) = String.format(Locale.getDefault(), "%.1f", bytes / 1073741824.0)
 
-private fun describeChatAttachment(context: android.content.Context, uri: Uri): AiChatAttachment {
+internal fun describeChatAttachment(context: android.content.Context, uri: Uri): AiChatAttachment {
     var name = uri.lastPathSegment?.substringAfterLast('/')?.take(160).orEmpty().ifBlank { "attachment" }
     runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->

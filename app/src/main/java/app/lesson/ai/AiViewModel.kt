@@ -424,7 +424,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         if (!useRemote && !model.isFile) return
-        if (selectedAttachments.any { it.mimeType.startsWith("image/", true) } && !useRemote) {
+        if (selectedAttachments.any { (it.mimeType.startsWith("image/", true) || it.pdfPage != null) } && !useRemote) {
             mutable.update { it.copy(problem = AiProblem.ATTACHMENT, errorDetail = "Image attachments require an enabled remote vision model and explicit cloud consent.") }
             return
         }
@@ -546,6 +546,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             if (cancellation.get()) throw CancellationException()
             val uri = Uri.parse(attachment.uri)
             when {
+                attachment.pdfPage != null -> {
+                    if (!useRemote) error("ATTACH_IMAGE_REQUIRES_CLOUD")
+                    if (images.size >= MAX_CHAT_IMAGES) error("ATTACHMENT_TOO_LARGE")
+                    val page = renderAttachedPdfPages(uri, attachment.name, cancellation, attachment.pdfPage).singleOrNull()
+                        ?: error("ATTACHMENT_READ_FAILED")
+                    images += page
+                }
                 attachment.mimeType.startsWith("image/", true) -> {
                     if (!useRemote) error("ATTACH_IMAGE_REQUIRES_CLOUD")
                     if (images.size >= MAX_CHAT_IMAGES) error("ATTACHMENT_TOO_LARGE")
@@ -612,7 +619,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         } finally { bitmap.recycle() }
     }
 
-    private fun renderAttachedPdfPages(uri: Uri, name: String, cancellation: AtomicBoolean): List<RemoteChatImage> {
+    private fun renderAttachedPdfPages(uri: Uri, name: String, cancellation: AtomicBoolean, pageNumber: Int? = null): List<RemoteChatImage> {
         val temporary = File.createTempFile("lesson-chat-", ".pdf", app.cacheDir)
         try {
             app.contentResolver.openInputStream(uri)?.use { input ->
@@ -632,7 +639,11 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             val descriptor = ParcelFileDescriptor.open(temporary, ParcelFileDescriptor.MODE_READ_ONLY)
             return try {
                 PdfRenderer(descriptor).use { pdf ->
-                    (0 until minOf(pdf.pageCount, 2)).mapNotNull { index ->
+                    val indices = if (pageNumber != null) {
+                        if (pageNumber !in 1..pdf.pageCount) error("ATTACHMENT_READ_FAILED")
+                        listOf(pageNumber - 1)
+                    } else (0 until minOf(pdf.pageCount, 2)).toList()
+                    indices.mapNotNull { index ->
                         if (cancellation.get()) throw CancellationException()
                         pdf.openPage(index).use { page ->
                             val scale = minOf(1200f / page.width, 1600f / page.height, 1f)
@@ -721,6 +732,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         if (useTextbooks) {
+            val requestedSection = NotesRetriever.requestedSection(question)
+            if (requestedSection != null) {
+                return database.dao().findBookText(requestedSection, null, subjectId, 50)
+                    .asSequence().mapNotNull { page ->
+                        if (operationCancellation.get()) throw CancellationException()
+                        NotesRetriever.sectionExcerpt(requestedSection, StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber))
+                    }.take(NotesRetriever.MAX_SOURCES).toList()
+            }
             database.dao().indexedBookTextPages(NotesRetriever.MAX_NOTES, NotesRetriever.MAX_NOTE_CHARS, subjectId).forEach { page ->
                 if (operationCancellation.get()) throw CancellationException()
                 notes += StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber)

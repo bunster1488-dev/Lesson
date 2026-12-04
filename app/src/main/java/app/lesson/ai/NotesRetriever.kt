@@ -31,6 +31,16 @@ internal object NotesRetriever {
     private fun normalized(value: String): String = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace('ё', 'е')
 
+    fun requestedSection(question: String): String? = Regex(
+        """(?iu)(?:§\s*|\b(?:параграф[ауеом]*|section|paragraph|paragraf(?:ul)?)\s+)(\d{1,3}(?:\.\d{1,3}){1,3})(?!\d|\.\d)"""
+    ).find(question)?.groupValues?.get(1)
+
+    fun sectionExcerpt(section: String, note: StudyNote): StudySnippet? {
+        val heading = Regex("""(?imu)^\s*(?:(?:§|параграф|section|paragraph|paragraf)\s*)?${Regex.escape(section)}(?!\d|\.\d)(?=\s|[.:)–—-]|$)""")
+        val start = heading.find(note.text)?.range?.first ?: return null
+        return StudySnippet(note.id, note.title.take(120), note.text.drop(start).trimStart().take(420), note.bookId, note.pageNumber)
+    }
+
     fun select(question: String, notes: List<StudyNote>): List<StudySnippet> {
         val terms = word.findAll(normalized(question.take(4000))).map { it.value }.filter { it.length >= 2 && it !in stop }.distinct().take(12).toList()
         if (terms.isEmpty()) return emptyList()

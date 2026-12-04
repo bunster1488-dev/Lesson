@@ -74,6 +74,7 @@ internal class RemoteAiProvider(
                     val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
                     val failure = request.httpFailure(status, error)
                     if (singleRequest) throw failure
+                    if (chatImages.isNotEmpty() && status in setOf(400, 404, 415, 422)) throw failure
                     if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
                         visionFallbackTried = true
                         requestPayload = payload(fullPrompt)
