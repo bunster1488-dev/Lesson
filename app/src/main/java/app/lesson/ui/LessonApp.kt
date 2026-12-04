@@ -624,7 +624,7 @@ $recognized"""
                 }
             })
         }) { padding ->
-            Box(Modifier.padding(padding)) {
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                 if (page == 0) LessonQuickAccessScreen(
                     aiLessonSessionKey, aiLessonContext.orEmpty(),
                     onLeaveLesson = if (quickAccessFromFocus) ({
@@ -667,7 +667,7 @@ $recognized"""
             )
         }) { padding ->
             destinationStates.SaveableStateProvider("standalone-ai-chat") {
-                Box(Modifier.padding(padding)) {
+                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                     LessonChatScreen(onManageProvider = { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true })
                 }
             }
@@ -699,7 +699,7 @@ $recognized"""
                 }
             })
         }) { padding ->
-            Box(Modifier.padding(padding)) {
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                 if (aiOpen) AiScreen(
                     lessonContext = aiLessonContext,
                     lessonSubjectId = aiLessonSubjectId,

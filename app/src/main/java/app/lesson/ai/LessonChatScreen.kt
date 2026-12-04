@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -126,7 +127,8 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
         if (turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex)
     }
 
-    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             LessonTextButton(onClick = { selected = null }) { Text(w.t("All chats", "Все чаты", "Toate chat-urile")) }
             LessonTextButton(onClick = onManageProvider) { Text(w.t("AI settings", "Настройки ИИ", "Setări AI")) }
@@ -172,60 +174,62 @@ internal fun LessonChatScreen(onManageProvider: () -> Unit) {
                 }
             }
         }
-        if (storageError || (model.problem != null && turns.any { it.id == activeTurn })) {
-            Text(w.t("Couldn't save or get a reply. Retry the message.", "Не удалось сохранить или получить ответ. Повтори запрос.", "Nu s-a putut salva sau primi răspunsul. Încearcă din nou."),
-                color = MaterialTheme.colorScheme.error)
-        }
         Surface(
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-        Column(Modifier.padding(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LessonTextField(
-                value = draft, onValueChange = { draft = it.take(4000) },
-                modifier = Modifier.weight(1f), maxLines = 4,
-                label = { Text(w.t("Message", "Сообщение", "Mesaj")) },
-            )
-            if (isCurrentChatBusy) {
-                LessonTextButton(onClick = vm::cancel) { Text(w.t("Stop", "Стоп", "Oprește")) }
-            } else LessonButton(enabled = canSend && draft.isNotBlank(), onClick = {
-                send(ChatTurn(UUID.randomUUID().toString(), draft.trim()), isNew = true)
-            }) { Text(w.t("Send", "Отправить", "Trimite")) }
-        }
-        Box {
-            LessonTextButton(enabled = !model.busy, onClick = {
-                if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true
-            }) {
-                Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
-                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
-                modifier = Modifier.widthIn(max = 320.dp)) {
-                choices.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        onClick = { selectedModel = option.id; modelMenuOpen = false },
-                    )
+            Column(Modifier.padding(10.dp)) {
+                if (!keyboardVisible) {
+                    Box {
+                        LessonTextButton(enabled = !model.busy, onClick = {
+                            if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true
+                        }) {
+                            Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
+                                modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
+                            modifier = Modifier.widthIn(max = 320.dp)) {
+                            choices.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { selectedModel = option.id; modelMenuOpen = false },
+                                )
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
+                                onClick = { modelMenuOpen = false; onManageProvider() })
+                        }
+                    }
+                    if (choice?.remote == true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = remoteConsent, onCheckedChange = { remoteConsent = it }, enabled = !model.busy)
+                            Text(w.t("Send messages and recent history to this provider", "Отправлять сообщения и недавнюю историю этому провайдеру",
+                                "Trimite mesajele și istoricul recent acestui furnizor"), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
-                    onClick = { modelMenuOpen = false; onManageProvider() })
+                if (storageError || (model.problem != null && turns.any { it.id == activeTurn })) {
+                    Text(w.t("Couldn't save or get a reply. Retry the message.", "Не удалось сохранить или получить ответ. Повтори запрос.", "Nu s-a putut salva sau primi răspunsul. Încearcă din nou."),
+                        color = MaterialTheme.colorScheme.error)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LessonTextField(
+                        value = draft, onValueChange = { draft = it.take(4000) },
+                        modifier = Modifier.weight(1f), maxLines = if (keyboardVisible) 3 else 4,
+                        label = { Text(w.t("Message", "Сообщение", "Mesaj")) },
+                    )
+                    if (isCurrentChatBusy) {
+                        LessonTextButton(onClick = vm::cancel) { Text(w.t("Stop", "Стоп", "Oprește")) }
+                    } else LessonButton(enabled = canSend && draft.isNotBlank(), onClick = {
+                        send(ChatTurn(UUID.randomUUID().toString(), draft.trim()), isNew = true)
+                    }) { Text(w.t("Send", "Отправить", "Trimite")) }
+                }
             }
-        }
-        if (choice?.remote == true) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = remoteConsent, onCheckedChange = { remoteConsent = it }, enabled = !model.busy)
-                Text(w.t("Send messages and recent history to this provider", "Отправлять сообщения и недавнюю историю этому провайдеру",
-                    "Trimite mesajele și istoricul recent acestui furnizor"), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        }
         }
     }
 }
