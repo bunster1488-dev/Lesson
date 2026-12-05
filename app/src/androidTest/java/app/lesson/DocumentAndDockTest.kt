@@ -128,6 +128,10 @@ class DocumentAndDockTest {
                 }
             }
         }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("CHLOROPHYLL42 is the marker from the imported textbook.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("CHLOROPHYLL42 is the marker from the imported textbook.").assertIsDisplayed()
     }
 

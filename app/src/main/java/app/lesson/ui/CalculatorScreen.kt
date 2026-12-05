@@ -32,7 +32,7 @@ private val keypad = listOf(
 )
 
 @Composable
-internal fun CalculatorScreen(prefs: Preferences, history: List<String>, onCalculation: (String) -> Unit) {
+internal fun CalculatorScreen(prefs: Preferences, history: List<String>, onCalculation: (String) -> Unit, onSolveProblem: ((String) -> Unit)? = null) {
     val w = LocalWords.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
@@ -65,6 +65,9 @@ internal fun CalculatorScreen(prefs: Preferences, history: List<String>, onCalcu
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (onSolveProblem != null) LessonOutlinedButton(onClick = { onSolveProblem(expression.text) }, modifier = Modifier.fillMaxWidth()) {
+            Text(w.t("Solve a problem", "Решить задачу", "Rezolvă o problemă"))
+        }
         LessonTextField(
             value = expression,
             onValueChange = {

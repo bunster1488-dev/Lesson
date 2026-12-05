@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,9 +39,16 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 /** A real offline PDF reader. Only one rendered page is retained; zoom is a GPU transform. */
-@Composable internal fun DocumentReader(book:BookEntity,onBack:()->Unit, initialPage:Int = 0, handleBack: Boolean = true, onAskAtPosition: ((BookStudyPosition) -> Unit)? = null) {
+@Composable internal fun DocumentReader(
+    book: BookEntity,
+    onBack: () -> Unit,
+    initialPage: Int = 0,
+    handleBack: Boolean = true,
+    onAskAtPosition: ((BookStudyPosition) -> Unit)? = null,
+    onStudyPack: ((Int?) -> Unit)? = null,
+) {
     if (book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)) {
-        TextDocumentReader(book, onBack, handleBack, onAskAtPosition)
+        TextDocumentReader(book, onBack, handleBack, onAskAtPosition, onStudyPack)
         return
     }
     val w=LocalWords.current;val context=LocalContext.current
@@ -80,7 +88,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
         }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true}catch(e:OutOfMemoryError){problem=true}finally{loading=false}
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){LessonIconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,w.library)};Text(book.title,modifier=Modifier.weight(1f),maxLines=2)}
+        ReaderHeader(book.title, onBack, onStudyPack?.let { open -> { open((page + 1).takeIf { session != null && !problem }) } })
         Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
             if(problem)Column(Modifier.padding(24.dp)){Text(w.t("This PDF could not be opened. Check file access, encryption and available memory.","Не удалось открыть PDF. Проверьте доступ к файлу, защиту паролем и свободную память.","PDF-ul nu a putut fi deschis. Verifică accesul, criptarea și memoria disponibilă."));LessonTextButton(onClick=onBack){Text(w.library)}}
             else bitmap?.let{image->Image(image.asImageBitmap(),w.t("Page","Страница","Pagina")+" ${page+1}",modifier=Modifier.fillMaxSize().pointerInput(page){detectTransformGestures{_,pan,scale,_->zoom=(zoom*scale).coerceIn(1f,4f);panX=if(zoom>1) (panX+pan.x).coerceIn(-size.width*(zoom-1)/2,size.width*(zoom-1)/2)else 0f;panY=if(zoom>1)(panY+pan.y).coerceIn(-size.height*(zoom-1)/2,size.height*(zoom-1)/2)else 0f}}.graphicsLayer{scaleX=zoom;scaleY=zoom;translationX=panX;translationY=panY})}
@@ -98,7 +106,13 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
 }
 
 @Composable
-private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack: Boolean, onAskAtPosition: ((BookStudyPosition) -> Unit)?) {
+private fun TextDocumentReader(
+    book: BookEntity,
+    onBack: () -> Unit,
+    handleBack: Boolean,
+    onAskAtPosition: ((BookStudyPosition) -> Unit)?,
+    onStudyPack: ((Int?) -> Unit)?,
+) {
     val words = LocalWords.current
     val context = LocalContext.current
     var content by remember(book.uri) { mutableStateOf<String?>(null) }
@@ -111,10 +125,7 @@ private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack:
     }
     BackHandler(enabled = handleBack, onBack = onBack)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
-            Text(book.title, modifier = Modifier.weight(1f), maxLines = 2)
-        }
+        ReaderHeader(book.title, onBack, onStudyPack?.let { open -> { open(null) } })
         if (content != null) StudyPositionButton(book, null, onAskAtPosition)
         when {
             content != null -> SelectionContainer {
@@ -127,6 +138,18 @@ private fun TextDocumentReader(book: BookEntity, onBack: () -> Unit, handleBack:
                 Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error
             )
             else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+    }
+}
+
+@Composable
+private fun ReaderHeader(title: String, onBack: () -> Unit, onStudyPack: (() -> Unit)?) {
+    val words = LocalWords.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
+        Text(title, modifier = Modifier.weight(1f), maxLines = 2)
+        if (onStudyPack != null) LessonIconButton(onClick = onStudyPack) {
+            Icon(Icons.Outlined.FolderOpen, words.t("Study Pack", "Учебный набор", "Pachet de studiu"))
         }
     }
 }

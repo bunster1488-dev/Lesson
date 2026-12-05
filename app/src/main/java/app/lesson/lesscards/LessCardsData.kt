@@ -65,6 +65,15 @@ interface LessCardsDao {
     @Query("SELECT * FROM lesscards_cards ORDER BY id")
     suspend fun allCards(): List<LessCardsCardEntity>
 
+    @Query("SELECT * FROM lesscards_cards WHERE id = :id")
+    suspend fun cardForContext(id: Long): LessCardsCardEntity?
+
+    @Query("SELECT * FROM lesscards_cards WHERE instr(lower(front), lower(:topic)) > 0 OR instr(lower(back), lower(:topic)) > 0 ORDER BY lapseCount DESC, dueEpochDay, id LIMIT 2")
+    suspend fun findCardsForContext(topic: String): List<LessCardsCardEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM lesscards_decks WHERE id = :id)")
+    suspend fun hasDeck(id: Long): Boolean
+
     @Upsert suspend fun upsertDeck(value: LessCardsDeckEntity): Long
     @Upsert suspend fun upsertCard(value: LessCardsCardEntity): Long
 

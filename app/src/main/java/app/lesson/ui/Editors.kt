@@ -113,7 +113,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     var recurrence by rememberSaveable {
         mutableStateOf((entity as? LessonEntity)?.recurrence ?: LessonRecurrence.WEEKLY)
     }
-    var due by rememberSaveable{mutableStateOf(formDraft?.optString("due") ?: LocalDate.ofEpochDay(when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->request.initialDueDay ?: date}).toString())}
+    var due by rememberSaveable{mutableStateOf(formDraft?.optString("due") ?: (when(entity){is HomeworkEntity->entity.dueEpochDay;is GradeEntity->entity.dateEpochDay;else->request.initialDueDay ?: date}).takeUnless { it == NO_HOMEWORK_DEADLINE }?.let { LocalDate.ofEpochDay(it).toString() }.orEmpty())}
     var homeworkKind by rememberSaveable { mutableStateOf(formDraft?.optString("kind") ?: (entity as? HomeworkEntity)?.kind ?: "HOMEWORK") }
     var importance by rememberSaveable { mutableIntStateOf(formDraft?.optInt("importance", 1) ?: (entity as? HomeworkEntity)?.importance ?: 1) }
     var value by rememberSaveable{mutableStateOf(formDraft?.optString("value") ?: (entity as? GradeEntity)?.value?.let{number(it)}?:"")}
@@ -124,6 +124,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     val initialName=remember{ name }
     val needsSubject=request.type in listOf("lesson","homework","grade")
     val dueDay=runCatching{LocalDate.parse(due).toEpochDay()}.getOrNull()?.takeIf{it in -719162L..2932896L}
+    val noHomeworkDeadline = request.type == "homework" && due.isBlank()
     val minute=parseTime(start);val endMinute=parseTime(end, allowEndOfDay = true)
     val durationInt=if(minute!=null&&endMinute!=null&&endMinute>minute)endMinute-minute else null
     val gradeValue=value.replace(',','.').toDoubleOrNull();val maxValue=max.replace(',','.').toDoubleOrNull();val weightValue=weight.replace(',','.').toDoubleOrNull()
@@ -134,7 +135,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     val valid=when(request.type){
         "subject"->name.isNotBlank()&&name.length<=200
         "lesson"->subjectId>0&&minute!=null&&durationInt!=null&&durationInt in 1..1440 &&minute+durationInt<=1440&&room.length<=200&&teacher.length<=200
-        "homework"->subjectId>0&&name.isNotBlank()&&name.length<=20000&&dueDay!=null&&stepsValid
+        "homework"->subjectId>0&&name.isNotBlank()&&name.length<=20000&&(dueDay!=null||noHomeworkDeadline)&&stepsValid
         "grade"->subjectId>0&&gradeValue!=null&&maxValue!=null&&weightValue!=null&&gradeValue.isFinite()&&maxValue.isFinite()&&weightValue.isFinite()&&maxValue>0&&gradeValue>=0&&gradeValue<=maxValue&&weightValue>0&&weightValue<=10000&&dueDay!=null&&name.length<=500
         "note"->name.isNotBlank()&&name.length<=500&&text.length<=200000&&!draft.loading
         else->false
@@ -295,17 +296,18 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     val next = remember(subjectId, nextLessonDay) { nextLessonDay(subjectId) }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val choices = listOfNotNull(
+                            NO_HOMEWORK_DEADLINE to w.t("No due date", "Без срока", "Fără termen"),
                             today.toEpochDay() to w.t("Today", "Сегодня", "Astăzi"),
                             today.plusDays(1).toEpochDay() to w.t("Tomorrow", "Завтра", "Mâine"),
                             next?.let { it to w.t("Next lesson", "К следующему уроку", "Lecția următoare") },
                         )
                         choices.forEach { (day, title) ->
-                            FilterChip(dueDay == day, { due = LocalDate.ofEpochDay(day).toString(); dirty = true }, { Text(title) })
+                            FilterChip(dueDay == day || (noHomeworkDeadline && day == NO_HOMEWORK_DEADLINE), { due = if (day == NO_HOMEWORK_DEADLINE) "" else LocalDate.ofEpochDay(day).toString(); dirty = true }, { Text(title) })
                         }
                     }
                 }
                 var datePicker by remember {mutableStateOf(false)}
-                LessonTextField(due,{due=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Date · YYYY-MM-DD","Дата · ГГГГ-ММ-ДД","Data · AAAA-LL-ZZ"))},singleLine=true,isError=dueDay==null,supportingText={if(dueDay==null)Text(w.t("Use a valid date, for example 2026-11-28","Введите действительную дату, например 2026-11-28","Introdu o dată validă, de exemplu 2026-11-28"))},trailingIcon={LessonIconButton(onClick={datePicker=true}){Icon(Icons.Outlined.CalendarMonth,w.t("Choose date","Выбрать дату","Alege data"))}})
+                LessonTextField(due,{due=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Date · YYYY-MM-DD","Дата · ГГГГ-ММ-ДД","Data · AAAA-LL-ZZ"))},singleLine=true,isError=dueDay==null && !noHomeworkDeadline,supportingText={if(dueDay==null && !noHomeworkDeadline)Text(w.t("Use a valid date, for example 2026-11-28","Введите действительную дату, например 2026-11-28","Introdu o dată validă, de exemplu 2026-11-28"))},trailingIcon={LessonIconButton(onClick={datePicker=true}){Icon(Icons.Outlined.CalendarMonth,w.t("Choose date","Выбрать дату","Alege data"))}})
                 if(datePicker){val state=rememberDatePickerState(initialSelectedDateMillis=(dueDay?:date)*86400000,yearRange=1..9999);DatePickerDialog(onDismissRequest={datePicker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{due=LocalDate.ofEpochDay(Math.floorDiv(it,86400000)).toString();dirty=true};datePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={datePicker=false}){Text(w.cancel)}}){DatePicker(state)}}
             }
             if(entity is SubjectEntity)LessonTextButton(onClick={onDeleteSubject(entity)},enabled=!saving,modifier=Modifier.fillMaxWidth()){Text(w.delete,color=MaterialTheme.colorScheme.error)}
@@ -318,7 +320,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                             request.recordId, subjectId, day, minute!!, durationInt!!, room.trim(),
                             recurrence, teacher.trim().ifEmpty { null }
                         )
-                        "homework"->HomeworkEntity(request.recordId,subjectId,name.trim(),dueDay!!,(entity as? HomeworkEntity)?.completed?:false,homeworkKind,importance,HomeworkSteps.encode(HomeworkSteps.fromEditor(stepsText, previousSteps)))
+                        "homework"->HomeworkEntity(request.recordId,subjectId,name.trim(),dueDay ?: NO_HOMEWORK_DEADLINE,(entity as? HomeworkEntity)?.completed?:false,homeworkKind,importance,HomeworkSteps.encode(HomeworkSteps.fromEditor(stepsText, previousSteps)))
                         "grade"->GradeEntity(request.recordId,subjectId,gradeValue!!,maxValue!!,weightValue!!,dueDay!!,name.trim())
                         else->NoteEntity(request.recordId,name.trim(),text,System.currentTimeMillis(),noteImageUri)
                     }

@@ -64,7 +64,7 @@ fun LessonStudyAssistantScreen(
     val examPreparation = lessonContext.startsWith("EXAM_PREP:")
     val displayContext = if (examPreparation) lessonContext.removePrefix("EXAM_PREP:") else lessonContext
     var prompt by rememberSaveable(sessionKey) { mutableStateOf("") }
-    var useTextbooks by rememberSaveable(sessionKey) { mutableStateOf(true) }
+    var sessionReady by remember(sessionKey) { mutableStateOf(false) }
     var useRemote by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var attachmentUris by rememberSaveable(sessionKey) { mutableStateOf(emptyList<String>()) }
     var pickingDocuments by rememberSaveable(sessionKey) { mutableStateOf(false) }
@@ -74,6 +74,7 @@ fun LessonStudyAssistantScreen(
     var pagePickerOpen by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var selectedBookId by rememberSaveable(sessionKey) { mutableStateOf<Long?>(null) }
     var pdfPageInput by rememberSaveable(sessionKey) { mutableStateOf("") }
+    var printedPageInput by rememberSaveable(sessionKey) { mutableStateOf("") }
     var attachedBookId by rememberSaveable(sessionKey) { mutableStateOf<Long?>(null) }
     var attachedPage by rememberSaveable(sessionKey) { mutableStateOf<Int?>(null) }
     val bookPageAttachment = subjectPdfs.firstOrNull { it.id == attachedBookId }?.let { book ->
@@ -94,6 +95,7 @@ fun LessonStudyAssistantScreen(
     LaunchedEffect(sessionKey, subjectId, lessonContext) {
         vm.beginStudySession(sessionKey, subjectId, lessonContext)
         prompt = vm.state.value.studySession?.takeIf { it.key == sessionKey }?.draft.orEmpty()
+        sessionReady = true
     }
     LaunchedEffect(sessionKey, subjectId, subjectName, relatedTopics) {
         val topics = (relatedTopics.map { it.substringAfter(":").trim().take(80) } + subjectName)
@@ -105,14 +107,15 @@ fun LessonStudyAssistantScreen(
             }.distinctBy { it.match.bookId to it.match.pageNumber }.take(6)
         }
     }
-    LaunchedEffect(prompt, sessionKey) { vm.updateStudyDraft(prompt) }
+    LaunchedEffect(prompt, sessionKey, sessionReady) { if (sessionReady) vm.updateStudyDraft(sessionKey, prompt) }
     val latestPrompt by rememberUpdatedState(prompt)
     val latestBackground by rememberUpdatedState(onAppBackground)
+    val readyToSave by rememberUpdatedState(sessionReady)
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, sessionKey) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                vm.flushStudySession(latestPrompt)
+                if (readyToSave) vm.flushStudySession(sessionKey, latestPrompt)
                 if (!pickingDocuments) latestBackground()
             }
         }
@@ -121,15 +124,18 @@ fun LessonStudyAssistantScreen(
     }
 
     val session = state.studySession?.takeIf { it.key == sessionKey }
+    val studyContext = session?.aiContext?.takeUnless { it == AiStudyContext() }
+        ?: AiStudyContext(subject = subjectName, topic = displayContext.take(240))
     val chatState = rememberLazyListState()
     val needsVision = attachments.any { it.mimeType.startsWith("image/", ignoreCase = true) || it.pdfPage != null }
     val canSendAttachments = !needsVision || (state.remoteEnabled && useRemote)
-    val canAnswerLocallyWithoutModel = attachments.isEmpty() && !useRemote && LessonTutorFastAnswers.answer(prompt, lessonContext) != null
-    val canGenerate = state.modelBytes > 0L || (state.remoteEnabled && useRemote) || canAnswerLocallyWithoutModel
+    val canAnswerLocallyWithoutModel = studyContext.sources.isEmpty() && attachments.isEmpty() && !useRemote &&
+        LessonTutorFastAnswers.answer(prompt, lessonContext) != null
+    val canGenerate = sessionReady && (state.modelBytes > 0L || (state.remoteEnabled && useRemote) || canAnswerLocallyWithoutModel)
 
     val webModelReady = state.modelBytes > 0 || (state.remoteEnabled && useRemote)
 
-    fun ask(question: String, online: Boolean = false) {
+    fun ask(question: String, online: Boolean = false, requestContext: AiStudyContext = studyContext) {
         if (state.busy || !canGenerate || !canSendAttachments) return
         val request = question.ifBlank {
             if (attachments.isEmpty()) return
@@ -142,13 +148,14 @@ fun LessonStudyAssistantScreen(
         vm.generate(
             request,
             gpu = false,
-            useTextbooks = useTextbooks,
             lessonContext = lessonContext,
             subjectId = subjectId,
             allowRemote = state.remoteEnabled && useRemote,
             requireRemote = useRemote,
             attachments = attachments,
-            webSearchLanguage = words.locale.language.takeIf { online }
+            webSearchLanguage = words.locale.language.takeIf { online },
+            context = requestContext,
+            studySessionKey = sessionKey,
         )
     }
 
@@ -201,7 +208,8 @@ fun LessonStudyAssistantScreen(
     )
 
     if (pagePickerOpen) {
-        val page = pdfPageInput.toIntOrNull()?.takeIf { it > 0 }
+        val page = pdfPageInput.toIntOrNull()?.takeIf { it in 1..100_001 }
+        val book = subjectPdfs.firstOrNull { it.id == selectedBookId }
         AlertDialog(
             onDismissRequest = { pagePickerOpen = false },
             title = { Text(words.t("Attach a textbook page", "Прикрепить страницу учебника", "Atașează o pagină din manual")) },
@@ -216,13 +224,25 @@ fun LessonStudyAssistantScreen(
                     LessonTextField(pdfPageInput, { value -> pdfPageInput = value.filter(Char::isDigit).take(6) },
                         modifier = Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text(words.t("Page in the PDF", "Номер страницы в PDF", "Număr de pagină în PDF")) })
-                    Text(words.t("The selected page will be sent as an image after you send the message.",
-                        "После отправки сообщения выбранная страница уйдёт провайдеру как изображение.",
-                        "După trimiterea mesajului, pagina selectată va fi transmisă ca imagine."))
+                    LessonTextField(printedPageInput, { printedPageInput = it.take(24) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(words.t("Printed page (optional)", "Печатный номер (необязательно)", "Pagină tipărită (opțional)")) })
+                    Text(words.t("Use the page number in the PDF file, counting from its first page. Read text on this device or attach an image with cloud consent.",
+                        "Укажи номер страницы в PDF, считая от первой страницы файла. Можно прочитать текст на устройстве или приложить изображение с согласием на облако.",
+                        "Folosește numărul paginii din fișier, începând de la prima. Poți citi textul pe dispozitiv sau atașa o imagine cu acord pentru cloud."))
+                    LessonTextButton(enabled = page != null && book != null && studyContext.sources.size < AiContextEngine.MAX_SELECTED,
+                        onClick = {
+                            if (page != null && book != null) {
+                                val ref = AiSourceRef(AiSourceKind.TEXTBOOK, book.id.toString(), book.title.ifBlank { "PDF" }.take(160),
+                                    AiPage(page - 1, printedPageInput.trim().takeIf(String::isNotBlank)))
+                                vm.updateStudyContext(sessionKey, studyContext.copy(sources = studyContext.sources.filterNot { it.id == ref.id } + ref))
+                                pagePickerOpen = false
+                            }
+                        }) { Text(words.t("Use page text (on-device OCR if needed)", "Использовать текст страницы (OCR на устройстве)", "Folosește textul paginii (OCR pe dispozitiv)")) }
                 }
             },
             confirmButton = {
-                LessonTextButton(enabled = page != null && subjectPdfs.any { it.id == selectedBookId }, onClick = {
+                LessonTextButton(enabled = page != null && book != null && useRemote && state.remoteEnabled, onClick = {
                     attachedBookId = selectedBookId
                     attachedPage = page
                     pagePickerOpen = false
@@ -320,8 +340,11 @@ fun LessonStudyAssistantScreen(
                         Text(match.text.take(220), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LessonTextButton(onClick = { onOpenBook(match.bookId, match.pageNumber) }) { Text(words.t("Open", "Открыть", "Deschide")) }
-                            LessonTextButton(enabled = !state.busy, onClick = {
-                                ask(words.t("Explain this passage and give me one test question: ", "Объясни этот отрывок и задай один вопрос для контрольной: ", "Explică fragmentul și pune o întrebare de test: ") + match.text.take(220))
+                            LessonTextButton(enabled = !state.busy && studyContext.sources.size < AiContextEngine.MAX_SELECTED, onClick = {
+                                val ref = AiSourceRef(AiSourceKind.TEXTBOOK, match.bookId.toString(), match.title.take(160), AiPage(match.pageNumber - 1))
+                                val updated = studyContext.copy(sources = (studyContext.sources + ref).distinctBy { it.id })
+                                vm.updateStudyContext(sessionKey, updated)
+                                ask(words.t("Explain this passage and give me one test question.", "Объясни этот отрывок и задай один вопрос для контрольной.", "Explică fragmentul și pune o întrebare de test."), requestContext = updated)
                             }) { Text(words.t("Ask about page", "Спросить по странице", "Întreabă despre pagină")) }
                         }
                     }
@@ -375,7 +398,7 @@ fun LessonStudyAssistantScreen(
                     )
                 }
             }
-            if (!state.busy && state.retrievalAttempted && useTextbooks && state.sources.none { it.bookId != null } && session?.turns?.isNotEmpty() == true) item {
+            if (state.errorDetail == "CONTEXT_SOURCE_UNAVAILABLE") item {
                 Text(words.t("No matching excerpt was found in the indexed textbook for this subject. You can attach the page or check the textbook in Library.",
                     "В индексе учебника этого предмета не нашлось подходящего фрагмента. Приложи страницу или проверь учебник в библиотеке.",
                     "Nu a fost găsit un fragment potrivit în manualul indexat al disciplinei. Atașează pagina sau verifică manualul în Bibliotecă."),
@@ -401,16 +424,15 @@ fun LessonStudyAssistantScreen(
 
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(words.t("Use this subject’s textbook", "Искать в учебнике предмета", "Caută în manualul disciplinei"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    LessonSwitch(useTextbooks, { useTextbooks = it })
+                AiContextButton(vm, studyContext, prompt, enabled = sessionReady && !state.busy, subjectId = subjectId) {
+                    vm.updateStudyContext(sessionKey, it)
                 }
                 if (state.remoteEnabled) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(useRemote, { useRemote = it })
                         Column(Modifier.weight(1f)) {
                             Text(words.t("Use connected AI API", "Использовать подключённый AI API", "Folosește API-ul AI conectat"), style = MaterialTheme.typography.labelLarge)
-                            Text(words.t("Sends the question, lesson context and selected attachments to your provider.", "Вопрос, контекст урока и выбранные вложения отправятся твоему провайдеру.", "Întrebarea și contextul lecției vor fi trimise furnizorului ales."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(words.t("Sends the question, selected context and attachments to your provider.", "Вопрос, выбранный контекст и вложения отправятся твоему провайдеру.", "Întrebarea, contextul selectat și fișierele atașate vor fi trimise furnizorului ales."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -426,10 +448,11 @@ fun LessonStudyAssistantScreen(
                         }
                     }) { Text(words.t("Attach photo or file", "Прикрепить фото или файл", "Atașează o fotografie sau un fișier")) }
                     if (subjectPdfs.isNotEmpty()) LessonTextButton(
-                        enabled = bookPageAttachment != null || attachments.size < 5,
+                        enabled = sessionReady && (bookPageAttachment != null || attachments.size < 5),
                         onClick = {
                             selectedBookId = attachedBookId ?: subjectPdfs.singleOrNull()?.id
                             pdfPageInput = attachedPage?.toString().orEmpty()
+                            printedPageInput = ""
                             pagePickerOpen = true
                         }) { Text(words.t("Textbook page", "Страница учебника", "Pagină din manual")) }
                     if (pickerError) Text(words.t("Could not open the file picker.", "Не удалось открыть выбор файла.", "Selectorul de fișiere nu a putut fi deschis."))
@@ -483,7 +506,7 @@ fun LessonStudyAssistantScreen(
                     webDialog = true
                 }) { Text(words.t("Search online", "Поиск в интернете", "Caută online")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LessonTextButton(enabled = !state.busy, onClick = { vm.clearStudySession(); prompt = "" }) { Text(words.t("Clear chat", "Очистить чат", "Șterge chatul")) }
+                    LessonTextButton(enabled = !state.busy, onClick = { vm.clearStudySession(sessionKey); prompt = "" }) { Text(words.t("Clear chat", "Очистить чат", "Șterge chatul")) }
                     Text(words.t("Check important facts in your textbook.", "Важные факты сверяй с учебником.", "Verifică informațiile importante în manual."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

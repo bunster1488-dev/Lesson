@@ -99,6 +99,11 @@ data class ScheduleChangeEntity(
     }
 }
 
+/** Stored only in homework.dueEpochDay when the task has no deadline. */
+const val NO_HOMEWORK_DEADLINE = Long.MAX_VALUE
+internal const val MIN_HOMEWORK_DUE_DAY = -719162L
+internal const val MAX_HOMEWORK_DUE_DAY = 2932896L
+
 @Entity(tableName = "homework", foreignKeys = [ForeignKey(entity = SubjectEntity::class,
     parentColumns = ["id"], childColumns = ["subjectId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index("subjectId")])
@@ -115,11 +120,13 @@ data class HomeworkEntity(
     init {
         require(id >= 0 && subjectId > 0)
         require(text.isNotBlank() && text.length <= 20000)
-        require(dueEpochDay in -719162L..2932896L)
+        require(dueEpochDay == NO_HOMEWORK_DEADLINE || dueEpochDay in MIN_HOMEWORK_DUE_DAY..MAX_HOMEWORK_DUE_DAY)
         require(kind in setOf("HOMEWORK", "EXAM"))
         require(importance in 1..3)
     }
 }
+
+val HomeworkEntity.hasDeadline: Boolean get() = dueEpochDay != NO_HOMEWORK_DEADLINE
 
 @Entity(tableName = "grades", foreignKeys = [ForeignKey(entity = SubjectEntity::class,
     parentColumns = ["id"], childColumns = ["subjectId"], onDelete = ForeignKey.CASCADE)],

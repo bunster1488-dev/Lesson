@@ -47,6 +47,19 @@ Actions are pinned to commit SHAs. Device tests can be started separately in And
 
 ## Update and rollback release gates
 
+### User facing release notes
+
+Prepare the release description before publishing APKs. Lesson shows the description from GitHub Releases on its updates screen, so keep a single reviewed copy in the repository and publish the same text on GitHub.
+
+- Use the version in the heading and start with the changes the user can try immediately. Give each change a short name, its benefit and the path in Lesson using actual screen or button labels.
+- Group the text under short Markdown headings and bullets. Keep links to documentation optional and avoid HTML, tables, images or long internal change lists for information the user needs on the updates screen.
+- Include minimum Android requirements when they change, any action needed before installation, and known limits that affect use. State clearly when a feature requires an AI provider or remains unavailable for a device.
+- Keep early preview and stable release descriptions accurate for their channels. Use the versioned APK names, verify the signing certificate against the preceding installable release, and include a checksum file. Confirm that both the latest and installed-version descriptions are readable in Lesson before announcing the release.
+
+For the current format, see [Lesson 8.89 release notes](release-notes-8.89.md). Copy the same Markdown into `app/src/main/assets/updates/<versionName>.md` before building so the installed release notes are available offline. Compare the files before uploading.
+
+### Verification before distribution
+
 Before any public release:
 
 1. Complete the requirement matrix and independent completeness/security/design/QA audits.

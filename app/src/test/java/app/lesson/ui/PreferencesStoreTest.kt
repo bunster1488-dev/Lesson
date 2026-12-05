@@ -25,6 +25,17 @@ class PreferencesStoreTest {
         assertEquals(5, store.flow.first().gradeScale)
     }
 
+    @Test fun assignmentViewSurvivesStoreRecreationAndBackupRestore() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = PreferencesStore(context)
+        store.saveAssignmentView("IMPORTANT:TITLE:dates")
+        assertEquals("IMPORTANT:TITLE:dates", PreferencesStore(context).flow.first().assignmentView)
+        val backup = store.backupSettings()
+        store.saveAssignmentView("ALL:DUE:subjects")
+        store.restoreSettings(backup)
+        assertEquals("IMPORTANT:TITLE:dates", store.flow.first().assignmentView)
+    }
+
     @Test fun homeSectionVisibilityDefaultsOnAndPersistsChanges() = runBlocking {
         val store = PreferencesStore(RuntimeEnvironment.getApplication())
         store.save(Preferences(homeTimetable = false, homeAssignments = true, homeAssignmentsFirst = true))

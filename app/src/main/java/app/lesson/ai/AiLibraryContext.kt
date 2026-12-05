@@ -1,0 +1,156 @@
+package app.lesson.ai
+
+import android.content.Context
+import android.net.Uri
+import androidx.sqlite.db.SimpleSQLiteQuery
+import app.lesson.data.LessonDatabase
+import app.lesson.data.LessonRepository
+import app.lesson.data.HomeworkEntity
+import app.lesson.data.hasDeadline
+import app.lesson.library.LocalDocumentText
+import app.lesson.lesscards.LessCardsCardEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/** Resolves references against the current local library. Deleted sources are never sent. */
+internal class AiLibraryContext(private val app: Context, private val database: LessonDatabase) {
+    private val repository = LessonRepository(database)
+
+    suspend fun upcomingExams(subjectId: Long?): List<StudySnippet> {
+        val today = LocalDate.now().toEpochDay()
+        return database.dao().upcomingExamsForContext(today, today + 7, subjectId).map(::assignmentSnippet)
+    }
+
+    suspend fun suggestPractice(topic: String, subjectId: Long?): List<StudySnippet> {
+        val term = topic.trim().take(100)
+        if (term.length < 3) return emptyList()
+        return database.dao().findAssignmentsForContext(term, subjectId).map(::assignmentSnippet) +
+            database.lessCardsDao().findCardsForContext(term).map(::cardSnippet)
+    }
+
+    suspend fun findSections(bookId: Long?, subjectId: Long?, sections: List<String>): List<AiSourceRef> =
+        withContext(Dispatchers.IO) {
+            sections.distinct().take(AiContextEngine.MAX_PACK_SOURCES).mapNotNull { number ->
+                if (NotesRetriever.requestedSection("§ $number") != number) return@mapNotNull null
+                repository.searchBookText(number, bookId, subjectId.takeIf { bookId == null }, 50).firstOrNull { page ->
+                    NotesRetriever.sectionExcerpt(number, StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber)) != null
+                }?.let { page ->
+                    AiSourceRef(AiSourceKind.TEXTBOOK, page.bookId.toString(), page.title.ifBlank { "PDF" }.take(160),
+                        AiPage(page.pageNumber - 1), number)
+                }
+            }
+        }
+
+    suspend fun existingTargets(targets: Set<AiProposalTarget>): Set<AiProposalTarget> = targets
+        .asSequence().filter { it.targetId > 0 }.take(12).toList().filter { target ->
+            when (target.action) {
+                AiProposalAction.RESCHEDULE_LESSON -> database.dao().hasLesson(target.targetId)
+                AiProposalAction.CHANGE_ASSIGNMENT_DEADLINE -> database.dao().homeworkForContext(target.targetId) != null
+                AiProposalAction.RENAME_DECK -> database.lessCardsDao().hasDeck(target.targetId)
+            }
+        }.toSet()
+
+    suspend fun suggest(question: String, context: AiStudyContext, subjectId: Long?, notes: Boolean, books: Boolean): List<StudySnippet> =
+        withContext(Dispatchers.IO) {
+            val query = listOf(context.topic, question).filter(String::isNotBlank).joinToString(" ")
+            val section = section(context, question)
+            if (books && section != null) {
+                return@withContext repository.searchBookText(section, subjectId = subjectId, limit = 50).mapNotNull { page ->
+                    currentCoroutineContext().ensureActive()
+                    NotesRetriever.sectionExcerpt(section, StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber))
+                }.take(NotesRetriever.MAX_SOURCES)
+            }
+            if (query.isBlank()) return@withContext emptyList()
+            val candidates = if (notes) readNotes() else mutableListOf()
+            if (books) database.dao().indexedBookTextPages(NotesRetriever.MAX_NOTES, NotesRetriever.MAX_NOTE_CHARS, subjectId).forEach {
+                candidates += StudyNote(it.bookId, it.title, it.text, it.bookId, it.pageNumber)
+            }
+            NotesRetriever.select(query, candidates).distinctBy { it.sourceId }
+        }
+
+    suspend fun resolve(
+        question: String, context: AiStudyContext, supplied: List<AiSourceMaterial>, limit: Int = AiContextEngine.MAX_SELECTED,
+    ): List<StudySnippet> = withContext(Dispatchers.IO) {
+        val section = section(context, question)
+        val selected = context.sources.distinctBy { it.id }.take(limit)
+        val provided = AiContextEngine.selected(context, supplied, limit).associateBy { it.ref.id }
+        selected.mapNotNull { ref ->
+            currentCoroutineContext().ensureActive()
+            val id = ref.objectId.toLongOrNull()
+            when (ref.kind) {
+                AiSourceKind.TEXTBOOK -> {
+                    val book = id?.let { database.dao().book(it) } ?: return@mapNotNull null
+                    val page = ref.page ?: return@mapNotNull null
+                    val indexed = repository.bookTextPage(book.id, page.filePage)?.text
+                    val fromFile = if (indexed.isNullOrBlank() && (book.mimeType == "text/plain" || book.title.endsWith(".txt", true))) {
+                        (LocalDocumentText.extract(app, Uri.parse(book.uri), book.mimeType, book.title) as? app.lesson.library.DocumentTextExtraction.Success)
+                            ?.pages?.firstOrNull { it.pageIndex == page.pdfIndex }?.text
+                    } else null
+                    val scanned = if (indexed.isNullOrBlank() && fromFile.isNullOrBlank() &&
+                        (book.mimeType.equals("application/pdf", true) || book.title.endsWith(".pdf", true)))
+                        LocalDocumentText.ocrPdfPage(app, Uri.parse(book.uri), page.pdfIndex) else null
+                    val extracted = indexed ?: fromFile ?: scanned ?: return@mapNotNull null
+                    val note = StudyNote(book.id, book.title, extracted, book.id, page.filePage)
+                    excerpt(question, context, note, ref.section ?: section.takeIf { limit == AiContextEngine.MAX_SELECTED })
+                        ?.copy(printedPage = page.printedLabel, ocr = scanned != null, explicitRef = ref)
+                }
+                AiSourceKind.NOTE -> {
+                    val note = id?.let { readNotes(it).singleOrNull() } ?: return@mapNotNull null
+                    excerpt(question, context, note, null)
+                }
+                AiSourceKind.ASSIGNMENT, AiSourceKind.EXAM -> {
+                    val task = id?.let { database.dao().homeworkForContext(it) } ?: return@mapNotNull null
+                    assignmentSnippet(task).takeIf { it.sourceId == ref.id }
+                }
+                AiSourceKind.LESS_CARD -> {
+                    val card = id?.let { database.lessCardsDao().cardForContext(it) } ?: return@mapNotNull null
+                    cardSnippet(card)
+                }
+                else -> provided[ref.id]?.let {
+                    StudySnippet(0L, it.ref.title, it.excerpt, ocr = it.ocr, explicitRef = ref)
+                }
+            }
+        }
+    }
+
+    private fun assignmentSnippet(task: HomeworkEntity): StudySnippet {
+        val kind = if (task.kind == "EXAM") AiSourceKind.EXAM else AiSourceKind.ASSIGNMENT
+        val source = AiSourceRef(kind, task.id.toString(), task.text.take(120))
+        val due = if (task.hasDeadline) "Due ${LocalDate.ofEpochDay(task.dueEpochDay)}\n" else ""
+        return StudySnippet(0, source.title, due + task.text.take(AiContextEngine.MAX_EXCERPT - due.length),
+            explicitSourceId = source.id, explicitRef = source)
+    }
+
+    private fun cardSnippet(card: LessCardsCardEntity): StudySnippet {
+        val ref = AiSourceRef(AiSourceKind.LESS_CARD, card.id.toString(), card.front.take(120))
+        return StudySnippet(0, ref.title, "${card.front.take(200)}\n${card.back.take(219)}", explicitRef = ref)
+    }
+
+    private fun section(context: AiStudyContext, question: String): String? =
+        NotesRetriever.requestedSection(question) ?: NotesRetriever.requestedSection("§ ${context.paragraph}")
+
+    private fun excerpt(question: String, context: AiStudyContext, note: StudyNote, section: String?): StudySnippet? {
+        if (section != null) return NotesRetriever.sectionExcerpt(section, note)
+        return NotesRetriever.select("$question ${context.topic}", listOf(note)).singleOrNull()
+            ?: note.text.take(AiContextEngine.MAX_EXCERPT).takeIf(String::isNotBlank)?.let {
+                StudySnippet(note.id, note.title.take(120), it, note.bookId, note.pageNumber)
+            }
+    }
+
+    private fun readNotes(id: Long? = null): MutableList<StudyNote> {
+        val filter = if (id == null) "" else "WHERE id = ? "
+        val query = SimpleSQLiteQuery(
+            "SELECT id, title, substr(text, 1, ${NotesRetriever.MAX_NOTE_CHARS}) FROM notes " +
+                filter + "ORDER BY updatedAt DESC, id DESC LIMIT ${NotesRetriever.MAX_NOTES}",
+            if (id == null) emptyArray<Any>() else arrayOf<Any>(id),
+        )
+        return database.query(query).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(StudyNote(cursor.getLong(0), cursor.getString(1), cursor.getString(2)))
+            }.toMutableList()
+        }
+    }
+}

@@ -45,6 +45,7 @@ import java.time.LocalDate
     onOpenHomeWidgets: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
     onReplayGuide: () -> Unit = {},
+    onOpenUpdates: () -> Unit = {},
     onSaveProfile: (String, String) -> Unit = { name, schoolClass -> onChange(p.copy(studentName = name, schoolClass = schoolClass)) }
 ) {
     val w=LocalWords.current
@@ -70,6 +71,7 @@ import java.time.LocalDate
         SettingsCategory(w.t("Language", "Язык", "Limbă"), w.t("System, English, Russian, Romanian", "Системный, русский, румынский, английский", "Sistem, română, rusă, engleză"), SettingsSymbol.Language),
         SettingsCategory(w.t("Data and backups", "Данные и резервные копии", "Date și copii"), w.t("Backup, export, import, restore", "Резервная копия, экспорт, импорт, восстановление", "Copie de siguranță, export, import, restaurare"), SettingsSymbol.Backup),
         SettingsCategory(w.t("System access", "Системные разрешения", "Acces sistem"), w.t("Battery, reminders, notification permissions", "Батарея, напоминания, разрешения, уведомления, фон", "Baterie, mementouri, notificări, permisiuni"), SettingsSymbol.Access),
+        SettingsCategory(w.t("Updates", "Обновления", "Actualizări"), w.t("Version, GitHub, release notes", "Версия, GitHub, что нового", "Versiune, GitHub, noutăți"), SettingsSymbol.Backup),
     )
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -350,6 +352,12 @@ import java.time.LocalDate
         }
         SettingsGroup(sections[9], query) {
             app.lesson.system.SystemSettings(hasTimetableData)
+        }
+        SettingsGroup(sections[10], query) {
+            Text("Lesson ${app.lesson.BuildConfig.VERSION_NAME}")
+            LessonOutlinedButton(onClick = onOpenUpdates, modifier = Modifier.fillMaxWidth()) {
+                Text(w.t("Check updates and view release notes", "Проверить обновления и посмотреть, что нового", "Verifică actualizările și vezi noutățile"))
+            }
         }
         }
     }

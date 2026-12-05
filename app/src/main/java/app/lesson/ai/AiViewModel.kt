@@ -9,7 +9,6 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.os.Environment
 import android.os.Process
-import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.room.withTransaction
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonAiSessionEntity
@@ -95,6 +94,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     private val model = File(directory, "model.task")
     private val metadata = app.getSharedPreferences("local-ai-metadata", 0)
     private val database = LessonDatabase.get(app)
+    private val libraryContext = AiLibraryContext(app, database)
+    private val responseCache = AiResultCache()
+    @Volatile private var preparationJob: kotlinx.coroutines.Job? = null
     private val worker = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "Lesson-local-AI") }
     private val cancellationWorker = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "Lesson-AI-cancel") }
     private val sessionSaveWorker = Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, "Lesson-study-save") }
@@ -111,20 +113,34 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         remoteEnabled = RemoteAiConfigStore.isEnabled(app)
     ))
     val state: StateFlow<AiState> = mutable
-    init {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val restored = runCatching {
-                database.dao().recentAiSessions().mapNotNull { LessonStudySessionCodec.decodeAll(it.payload).singleOrNull() }
-            }.getOrDefault(emptyList())
-            mutable.update { current ->
-                val session = current.studySession ?: restored.firstOrNull()
-                current.copy(
-                    studySession = session,
-                    studyHistory = restored,
-                    stopped = session?.pendingQuestion?.isNotBlank() == true,
-                    phase = if (session?.pendingQuestion?.isNotBlank() == true) AiSessionPhase.CANCELLED else current.phase
-                )
-            }
+
+    suspend fun suggestContext(question: String, context: AiStudyContext, subjectId: Long?, notes: Boolean, books: Boolean) =
+        libraryContext.suggest(question, context, subjectId, notes, books)
+
+    suspend fun upcomingContextExams(subjectId: Long?) = libraryContext.upcomingExams(subjectId)
+    suspend fun suggestContextPractice(topic: String, subjectId: Long?) = libraryContext.suggestPractice(topic, subjectId)
+
+    suspend fun confirmProposal(proposal: AiProposal, userConfirmed: Boolean): AiProposal? =
+        if (userConfirmed) proposal.confirm(true, libraryContext.existingTargets(setOf(proposal.target))) else null
+
+    @Synchronized fun updateStudyContext(key: String, context: AiStudyContext) {
+        val current = mutable.value.studySession?.takeIf { it.key == key } ?: return
+        val updated = current.copy(aiContext = context)
+        mutable.update { it.copy(studySession = updated, studyHistory = replaceStudySession(it.studyHistory, updated)) }
+        scheduleStudySave(updated)
+    }
+    private val studySessionsLoaded = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val restored = runCatching {
+            database.dao().recentAiSessions().mapNotNull { LessonStudySessionCodec.decodeAll(it.payload).singleOrNull() }
+        }.getOrDefault(emptyList())
+        mutable.update { current ->
+            val session = current.studySession ?: restored.firstOrNull()
+            current.copy(
+                studySession = session,
+                studyHistory = restored,
+                stopped = session?.pendingQuestion?.isNotBlank() == true,
+                phase = if (session?.pendingQuestion?.isNotBlank() == true) AiSessionPhase.CANCELLED else current.phase
+            )
         }
     }
     val memoryBytes: Long = ActivityManager.MemoryInfo().also {
@@ -140,6 +156,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 remoteConfigured = RemoteAiConfigStore.isConfigured(app),
                 remoteEnabled = RemoteAiConfigStore.isEnabled(app),
                 modelName = if (model.isFile) metadata.getString("name", "model.task").orEmpty() else "",
+                modelBytes = if (model.isFile) model.length() else 0,
+                digest = if (model.isFile) metadata.getString("sha256", "").orEmpty() else "",
             )
         }
     }
@@ -164,41 +182,51 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         mutable.update { it.copy(remoteConfigured = false, remoteEnabled = false, problem = null) }
     }
 
-    @Synchronized fun beginStudySession(key: String, subjectId: Long, context: String) {
+    suspend fun beginStudySession(key: String, subjectId: Long, context: String) {
+        studySessionsLoaded.join()
+        beginLoadedStudySession(key, subjectId, context)
+    }
+
+    @Synchronized private fun beginLoadedStudySession(key: String, subjectId: Long, context: String) {
         require(key.isNotBlank() && subjectId > 0)
         val previous = mutable.value.studySession
         if (previous?.key == key && previous.subjectId == subjectId) return
         val next = mutable.value.studyHistory.firstOrNull { it.key == key && it.subjectId == subjectId }
             ?: LessonStudySession(key, subjectId, context.take(500))
         val history = persistStudySession(next)
-        mutable.update { it.copy(studySession = next, studyHistory = history, answer = "", sources = emptyList(), problem = null, webSearchStatus = null, phase = AiSessionPhase.IDLE) }
+        val hasPending = next.pendingQuestion.isNotBlank()
+        mutable.update { it.copy(studySession = next, studyHistory = history, answer = "", sources = emptyList(), problem = null,
+            webSearchStatus = null, stopped = hasPending, phase = if (hasPending) AiSessionPhase.CANCELLED else AiSessionPhase.IDLE) }
     }
 
-    @Synchronized fun clearStudySession() {
+    @Synchronized fun clearStudySession(sessionKey: String) {
+        val current = mutable.value.studySession?.takeIf { it.key == sessionKey } ?: return
         pendingSessionSave?.cancel(false)
-        val history = mutable.value.studyHistory.filterNot { it.key == mutable.value.studySession?.key }
-        writeStudyHistory(history)
-        mutable.update { it.copy(studySession = null, studyHistory = history, answer = "", sources = emptyList(), problem = null, webSearchStatus = null, phase = AiSessionPhase.IDLE) }
+        pendingRequest = null
+        val cleared = current.copy(turns = emptyList(), draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList())
+        val history = persistStudySession(cleared)
+        mutable.update { it.copy(studySession = cleared, studyHistory = history, answer = "", sources = emptyList(),
+            problem = null, webSearchStatus = null, stopped = false, phase = AiSessionPhase.IDLE) }
     }
 
-    @Synchronized fun updateStudyDraft(draft: String) {
-        val current = mutable.value.studySession ?: return
+    @Synchronized fun updateStudyDraft(sessionKey: String, draft: String) {
+        val current = mutable.value.studySession?.takeIf { it.key == sessionKey } ?: return
         val next = current.copy(draft = draft.take(4000))
         mutable.update { it.copy(studySession = next, studyHistory = replaceStudySession(it.studyHistory, next)) }
         scheduleStudySave(next)
     }
 
-    @Synchronized private fun updateStudyPartial(question: String, answer: String) {
-        val current = mutable.value.studySession ?: return
+    @Synchronized private fun updateStudyPartial(sessionKey: String?, question: String, answer: String) {
+        val current = mutable.value.studySession?.takeIf { sessionKey != null && it.key == sessionKey } ?: return
         val next = current.copy(pendingQuestion = question.take(4000), partialAnswer = answer.take(8000))
         mutable.update { it.copy(studySession = next, studyHistory = replaceStudySession(it.studyHistory, next)) }
         scheduleStudySave(next)
     }
 
-    @Synchronized fun flushStudySession(draft: String? = null) {
+    @Synchronized fun flushStudySession(sessionKey: String, draft: String? = null) {
+        val current = mutable.value.studySession?.takeIf { it.key == sessionKey } ?: return
         pendingSessionSave?.cancel(false)
         pendingSessionSave = null
-        val current = mutable.value.studySession ?: return
         val session = if (draft == null) current else current.copy(draft = draft.take(4000))
         val history = persistStudySession(session)
         mutable.update { it.copy(studySession = session, studyHistory = history) }
@@ -229,25 +257,6 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun replaceStudySession(history: List<LessonStudySession>, session: LessonStudySession) =
         (history.filterNot { it.key == session.key } + session).takeLast(8)
-
-    private fun writeStudyHistory(history: List<LessonStudySession>) {
-        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-            database.withTransaction {
-                history.takeLast(8).forEach { session ->
-                    database.dao().upsertAiSession(
-                        LessonAiSessionEntity(
-                            sessionKey = session.key,
-                            subjectId = session.subjectId,
-                            updatedAt = System.currentTimeMillis(),
-                            payload = LessonStudySessionCodec.encode(listOf(session))
-                        )
-                    )
-                }
-                if (history.isEmpty()) database.dao().clearAiSessions()
-                else database.dao().trimAiSessions(history.takeLast(8).map { it.key })
-            }
-        }
-    }
 
     @Synchronized fun importModel(uri: Uri) {
         if (mutable.value.busy) return
@@ -381,9 +390,24 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         chatRemoteProfile: String? = null,
         requireRemote: Boolean = false,
         webSearchLanguage: String? = null,
+        context: AiStudyContext? = null,
+        mode: AiMode = AiMode.TUTOR,
+        selectedMaterials: List<AiSourceMaterial> = emptyList(),
+        proposalTargets: Set<AiProposalTarget> = emptySet(),
+        studentAnswer: String? = null,
+        studySessionKey: String? = null,
+        saveStructured: (suspend (AiStructuredResult) -> Unit)? = null,
         saveAnswer: (suspend (String) -> Unit)? = null,
     ) {
         if (mutable.value.busy || prompt.isBlank()) return
+        val spec = AiPromptRegistry[mode]
+        if (spec.needsStudentAnswer && studentAnswer.isNullOrBlank()) {
+            mutable.update { it.copy(problem = AiProblem.PROMPT, errorDetail = "STUDENT_ANSWER_REQUIRED", phase = AiSessionPhase.FAILED) }
+            return
+        }
+        val studyContext = context ?: AiStudyContext(topic = lessonContext.orEmpty(), language = app.resources.configuration.locales[0].language)
+        val activeSession = mutable.value.studySession?.takeIf { studySessionKey != null && it.key == studySessionKey && it.subjectId == subjectId }
+        val useAutomaticSources = context == null && !allowRemote && mode == AiMode.TUTOR
         val remoteConfig = if (allowRemote) runCatching {
             when {
                 chatRemoteProfile != null -> RemoteAiConfigStore.loadNamed(app, chatRemoteProfile)
@@ -397,9 +421,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val selectedAttachments = attachments.take(MAX_CHAT_ATTACHMENTS)
-        if (webSearchLanguage == null && !useRemote && selectedAttachments.isEmpty() && chatHistory.isEmpty()) {
+        val packSourceLimit = if (mode == AiMode.STUDY_PACK) AiContextEngine.MAX_PACK_SOURCES else NotesRetriever.MAX_SOURCES
+        val attachmentIds = selectedAttachments.mapNotNull { it.sourceId }.toSet()
+        val textContext = studyContext.copy(sources = studyContext.sources.filterNot { it.id in attachmentIds })
+        if (mode == AiMode.TUTOR && studyContext.sources.isEmpty() && !useNotes && !useTextbooks &&
+            webSearchLanguage == null && !useRemote && selectedAttachments.isEmpty() && chatHistory.isEmpty()) {
             LessonTutorFastAnswers.answer(prompt, lessonContext)?.let { answer ->
-                val session = mutable.value.studySession?.takeIf { subjectId != null && it.subjectId == subjectId }
+                val session = activeSession
                 val updated = session?.copy(
                     turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer, emptyList())).takeLast(12),
                     draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList()
@@ -427,7 +455,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 return
             }
         }
-        if (!useRemote && !model.isFile) return
+        if (!useRemote && !model.isFile) {
+            mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG, phase = AiSessionPhase.FAILED) }
+            return
+        }
         if (selectedAttachments.any { (it.mimeType.startsWith("image/", true) || it.pdfPage != null) } && !useRemote) {
             mutable.update { it.copy(problem = AiProblem.ATTACHMENT, errorDetail = "Image attachments require an enabled remote vision model and explicit cloud consent.") }
             return
@@ -436,10 +467,12 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             mutable.update { it.copy(problem = AiProblem.FORMAT) }
             return
         }
-        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote, includeVisualBookPages, selectedAttachments, webSearchLanguage)
+        val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote,
+            includeVisualBookPages, selectedAttachments, webSearchLanguage, context, mode, selectedMaterials,
+            proposalTargets, chatHistory, chatRemoteProfile, requireRemote, studentAnswer, studySessionKey, saveStructured, saveAnswer)
         pendingRequest = requestSpec
         mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, phase = AiSessionPhase.PREPARING) }
-        mutable.value.studySession?.takeIf { it.subjectId == subjectId }?.let { session ->
+        activeSession?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
             val history = persistStudySession(pending)
             mutable.update { it.copy(studySession = pending, studyHistory = history) }
@@ -448,9 +481,20 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         cancelled = operationCancellation
         worker.execute {
             try {
-                val localSnippets = if (useNotes || useTextbooks) kotlinx.coroutines.runBlocking {
-                    retrieveSources(prompt, useNotes, useTextbooks, subjectId, operationCancellation)
-                } else emptyList()
+                val localSnippets = kotlinx.coroutines.runBlocking {
+                    preparationJob = coroutineContext[kotlinx.coroutines.Job]
+                    try {
+                        if (operationCancellation.get()) throw CancellationException()
+                        when {
+                            textContext.sources.isNotEmpty() -> libraryContext.resolve(prompt, textContext, selectedMaterials, packSourceLimit)
+                            useAutomaticSources && (useNotes || useTextbooks) ->
+                                libraryContext.suggest(prompt, studyContext, subjectId, useNotes, useTextbooks)
+                            else -> emptyList()
+                        }
+                    } finally { preparationJob = null }
+                }
+                if (textContext.sources.isNotEmpty() && localSnippets.size != textContext.sources.distinctBy { it.id }.size)
+                    error("CONTEXT_SOURCE_UNAVAILABLE")
                 if (operationCancellation.get()) throw CancellationException()
                 val webSnippets = if (webSearchLanguage != null) {
                     val search = runCatching { LessonWebSearch.search(app, prompt, webSearchLanguage) }
@@ -461,50 +505,101 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     mutable.update { it.copy(webSearchStatus = status) }
                     results
                 } else emptyList()
-                val snippets = (localSnippets.take(NotesRetriever.MAX_SOURCES - webSnippets.size) + webSnippets)
-                    .take(NotesRetriever.MAX_SOURCES)
+                val snippets = (localSnippets + webSnippets.mapIndexed { index, source -> source.copy(explicitSourceId = "web:${index + 1}") })
+                    .take(packSourceLimit)
                 val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation)
-                val pageImages = if (useRemote && includeVisualBookPages && useTextbooks) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
-                val contextualPrompt = buildString {
-                    append("You are Lesson, a helpful and accurate school tutor. Answer only the student's latest question and stay on that topic. Reply in Russian unless the student explicitly asks for another language. For a translation, give the exact translation first and a brief explanation after it. Never replace the question with an unrelated topic or ask a follow-up before answering.\n")
-                    lessonContext?.take(500)?.takeIf(String::isNotBlank)?.let {
-                        append("Current lesson context (reference only):\n").append(it).append("\n")
-                    }
-                    val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
-                    session?.turns?.takeLast(4)?.forEach { turn ->
-                        append("Previous study exchange:\nStudent: ").append(turn.question.take(1000))
-                            .append("\nTutor: ").append(turn.answer.take(1800)).append("\n")
-                        if (turn.attachmentNames.isNotEmpty()) append("Previous attachments: ").append(turn.attachmentNames.joinToString().take(400)).append("\n")
-                    }
-                    chatHistory.takeLast(6).filter { it.answer.isNotBlank() }.forEach { turn ->
-                        append("Previous chat exchange:\nUser: ").append(turn.question.take(1000))
-                            .append("\nAssistant: ").append(turn.answer.take(1800)).append("\n")
-                    }
-                    if (preparedAttachments.text.isNotBlank()) append(preparedAttachments.text).append("\n")
-                    append("Student question:\n").append(prompt.trim())
+                val pageImages = if (useRemote && includeVisualBookPages) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
+                val imagesUsed = preparedAttachments.images.mapNotNull { it.sourceId }.toSet()
+                require(!spec.needsSource || snippets.isNotEmpty() || imagesUsed.isNotEmpty()) { "CONTEXT_SOURCE_UNAVAILABLE" }
+                require(attachmentIds.all { it in imagesUsed }) { "ATTACHMENT_READ_FAILED" }
+                require(!spec.needsImage || pageImages.isNotEmpty() || preparedAttachments.images.isNotEmpty()) { "ATTACHMENT_UNSUPPORTED" }
+                val historyInput = chatHistory.filter { it.answer.isNotBlank() }.map { it.question to it.answer } +
+                    if (useRemote) emptyList() else activeSession?.turns.orEmpty().map { it.question to it.answer }
+                val targets = kotlinx.coroutines.runBlocking { libraryContext.existingTargets(proposalTargets) }
+                val system = when {
+                    !useRemote && mode == AiMode.SMART_TODAY -> AiPromptRegistry.SMART_TODAY_LOCAL
+                    !useRemote && mode == AiMode.VISUAL_GENERATION -> AiPromptRegistry.visualLocalSystem(prompt)
+                    else -> AiPromptRegistry.system(spec, studyContext, targets)
                 }
+                val contextualPrompt = AiContextEngine.userMessage(prompt, studyContext, historyInput, preparedAttachments.text,
+                    studentAnswer.takeIf { spec.needsStudentAnswer })
+                val cacheKey = if (spec.structured && !spec.needsImage && targets.isEmpty() && selectedAttachments.isEmpty() &&
+                    pageImages.isEmpty() && webSearchLanguage == null && historyInput.isEmpty()) {
+                    val identity = remoteConfig?.let { "${it.endpoint}|${it.model}|${chatRemoteProfile.orEmpty()}" }
+                        ?: "local|${mutable.value.digest}|${model.length()}|${model.lastModified()}|$gpu"
+                    AiContextEngine.cacheKey(spec, identity, contextualPrompt, snippets)
+                } else null
                 mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
-                val engine: AiProvider = if (useRemote) RemoteAiProvider(remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images) { attempt, delay ->
-                    mutable.update { it.copy(retrying = true, retryAttempt = attempt, retryDelayMillis = delay, phase = AiSessionPhase.GENERATING) }
-                } else MediaPipeProvider(app, model, gpu, operationCancellation)
-                engine.use {
-                    provider = engine
-                    val answer = engine.generate(contextualPrompt, snippets, { used -> mutable.update { it.copy(sources = used) } }) { partial ->
-                        mutable.update { it.copy(answer = partial) }
-                        updateStudyPartial(prompt, partial)
+                var usedSources = snippets
+                val cached = cacheKey?.let { responseCache[it] }
+                val rawAnswer = cached ?: run {
+                    val engine: AiProvider = if (useRemote) RemoteAiProvider(
+                        remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images,
+                        systemPrompt = system, streamText = !spec.structured,
+                        responseTokenLimit = if (mode == AiMode.STUDY_PACK) 4096 else 1024,
+                    ) { attempt, delay ->
+                        mutable.update { it.copy(retrying = true, retryAttempt = attempt, retryDelayMillis = delay, phase = AiSessionPhase.GENERATING) }
+                    } else MediaPipeProvider(
+                        app, model, gpu, operationCancellation, system, requireAllSources = mode == AiMode.STUDY_PACK,
+                        contextTokens = when {
+                            !mutable.value.digest.equals(LocalModelCatalog.qwen05b.sha256, ignoreCase = true) -> 1024
+                            mode == AiMode.STUDY_PACK -> 1280
+                            mode == AiMode.VISUAL_GENERATION -> 768
+                            else -> 1024
+                        },
+                        structuredVisual = mode == AiMode.VISUAL_GENERATION,
+                    )
+                    engine.use {
+                        provider = engine
+                        engine.generate(contextualPrompt, snippets, { used ->
+                            usedSources = used
+                            mutable.update { it.copy(sources = used) }
+                        }) { partial ->
+                            if (!spec.structured && !operationCancellation.get()) {
+                                val checked = AiContextEngine.checkTextCitations(partial, usedSources)
+                                mutable.update { it.copy(answer = checked) }
+                                updateStudyPartial(activeSession?.key, prompt, checked)
+                            }
+                        }
                     }
-                    if (saveAnswer != null) kotlinx.coroutines.runBlocking { saveAnswer(answer) }
-                    val session = mutable.value.studySession?.takeIf { it.subjectId == subjectId }
-                    val updatedSession = session?.copy(turns = (session.turns + LessonStudyTurn(prompt.trim().take(4000), answer.take(8000), selectedAttachments.map { it.name }.take(5))).takeLast(12), draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList())
-                    val history = updatedSession?.let(::persistStudySession)
-                    pendingRequest = null
-                    mutable.update { it.copy(answer = answer, studySession = updatedSession ?: it.studySession, studyHistory = history ?: it.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
                 }
+                if (operationCancellation.get()) throw CancellationException()
+                require(!spec.needsSource || usedSources.isNotEmpty() || imagesUsed.isNotEmpty()) { "PROMPT_TOO_LONG" }
+                val structured = if (spec.structured) runCatching { AiResponseValidator.parse(rawAnswer, spec, usedSources, targets, imagesUsed) }
+                    .getOrElse { error("INVALID_STRUCTURED_RESULT") } else null
+                if (cacheKey != null && structured != null && usedSources == snippets) responseCache.put(cacheKey, rawAnswer)
+                val answer = if (structured == null) AiContextEngine.checkTextCitations(rawAnswer, usedSources) else ""
+                if (structured != null && saveStructured != null) kotlinx.coroutines.runBlocking { saveStructured(structured) }
+                if (structured == null && saveAnswer != null) kotlinx.coroutines.runBlocking { saveAnswer(answer) }
+                val session = mutable.value.studySession?.takeIf { activeSession != null && it.key == activeSession.key }
+                val updatedSession = session?.copy(turns = if (structured == null) (session.turns + LessonStudyTurn(
+                    prompt.trim().take(4000), answer.take(8000), selectedAttachments.map { it.name }.take(5))).takeLast(12)
+                    else session.turns, draft = "", pendingQuestion = "", partialAnswer = "", pendingAttachments = emptyList())
+                val history = updatedSession?.let(::persistStudySession)
+                pendingRequest = null
+                mutable.update { it.copy(answer = answer, sources = usedSources, studySession = updatedSession ?: it.studySession,
+                    studyHistory = history ?: it.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
             } catch (_: CancellationException) {
                 // Keep any partial response; the UI explicitly marks a stopped request.
                 mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
             } catch (error: Exception) {
-                if (!operationCancellation.get()) mutable.update { it.copy(retrying = false, errorDetail = error.message?.take(240), problem = when (error.message) { "PROMPT_TOO_LONG" -> AiProblem.PROMPT; "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD" -> AiProblem.ATTACHMENT; else -> AiProblem.INFERENCE }, phase = AiSessionPhase.FAILED) }
+                if (!operationCancellation.get()) {
+                    val detail = when (error) {
+                        is RemoteAiHttpException -> when (error.status) {
+                            402, 429 -> "REMOTE_QUOTA"
+                            408 -> "REMOTE_TIMEOUT"
+                            else -> "AI API HTTP ${error.status}"
+                        }
+                        is java.net.SocketTimeoutException -> "REMOTE_TIMEOUT"
+                        else -> error.message?.takeIf { it in REQUEST_ERRORS }
+                    }
+                    val problem = when (detail) {
+                        "PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT" -> AiProblem.PROMPT
+                        "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD" -> AiProblem.ATTACHMENT
+                        else -> AiProblem.INFERENCE
+                    }
+                    mutable.update { it.copy(retrying = false, errorDetail = detail, problem = problem, phase = AiSessionPhase.FAILED) }
+                } else mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
             } catch (_: LinkageError) {
                 mutable.update { it.copy(retrying = false, problem = AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
             } catch (_: OutOfMemoryError) {
@@ -522,6 +617,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         val activeCancellation = cancelled
         val activeProvider = provider
         activeCancellation.set(true)
+        preparationJob?.cancel()
         if (activeProvider != null && !cancellationWorker.isShutdown) {
             cancellationWorker.execute { activeProvider.cancel() }
         }
@@ -539,12 +635,17 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(problem = AiProblem.REMOTE_CONSENT, errorDetail = null) }
                 return
             }
-            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext, request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments, webSearchLanguage = request.webSearchLanguage)
+            generate(request.prompt, request.gpu, request.useNotes, request.useTextbooks, request.lessonContext,
+                request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments,
+                request.chatHistory, request.chatRemoteProfile, request.requireRemote, request.webSearchLanguage,
+                request.context, request.mode, request.selectedMaterials, request.proposalTargets, request.studentAnswer,
+                request.studySessionKey, request.saveStructured, request.saveAnswer)
             return
         }
         val session = mutable.value.studySession ?: return
         if (session.pendingQuestion.isBlank()) return
-        generate(session.pendingQuestion, gpu, useNotes, true, session.context, session.subjectId, allowRemote, includeVisualBookPages, session.pendingAttachments)
+        generate(session.pendingQuestion, gpu, useNotes, true, session.context, session.subjectId, allowRemote,
+            includeVisualBookPages, session.pendingAttachments, context = session.aiContext, studySessionKey = session.key)
     }
 
     private fun prepareChatAttachments(
@@ -566,14 +667,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     if (images.size >= MAX_CHAT_IMAGES) error("ATTACHMENT_TOO_LARGE")
                     val page = renderAttachedPdfPages(uri, attachment.name, cancellation, attachment.pdfPage).singleOrNull()
                         ?: error("ATTACHMENT_READ_FAILED")
-                    images += page
+                    images += page.copy(sourceId = attachment.sourceId)
                 }
                 attachment.mimeType.startsWith("image/", true) -> {
                     if (!useRemote) error("ATTACH_IMAGE_REQUIRES_CLOUD")
                     if (images.size >= MAX_CHAT_IMAGES) error("ATTACHMENT_TOO_LARGE")
                     val bytes = readChatAttachment(uri, MAX_CHAT_FILE_BYTES.coerceAtMost(MAX_CHAT_TOTAL_BYTES - usedBytes))
                     usedBytes += bytes.size
-                    images += RemoteChatImage(attachment.name, "image/jpeg", toChatJpeg(bytes))
+                    images += RemoteChatImage(attachment.name, "image/jpeg", toChatJpeg(bytes), attachment.sourceId)
                 }
                 attachment.mimeType.equals("application/pdf", true) || attachment.name.endsWith(".pdf", true) -> {
                     val sourceBytes = readChatAttachment(uri, MAX_CHAT_FILE_BYTES.coerceAtMost(MAX_CHAT_TOTAL_BYTES - usedBytes))
@@ -705,7 +806,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     PdfRenderer(descriptor).use { pdf ->
                         bookPages.forEach { source ->
                         if (cancellation.get()) throw CancellationException()
-                        val pageIndex = source.pageNumber!!.coerceAtLeast(0)
+                        val pageIndex = source.pageNumber!! - 1
                         if (pageIndex < pdf.pageCount) pdf.openPage(pageIndex).use { page ->
                             val scale = minOf(1024f / page.width, 1600f / page.height, 1f)
                             val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -713,7 +814,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                                 bitmap.eraseColor(android.graphics.Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 val bytes = ByteArrayOutputStream().use { stream -> bitmap.compress(Bitmap.CompressFormat.JPEG, 78, stream); stream.toByteArray() }
-                                if (bytes.size <= 900_000) output += RemoteBookPageImage(source.title, pageIndex, bytes)
+                                if (bytes.size <= 900_000) output += RemoteBookPageImage(source.title, pageIndex + 1, bytes)
                             } finally { bitmap.recycle() }
                         }
                         }
@@ -726,41 +827,6 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             } finally { temporary.delete() }
         }
         return output
-    }
-
-    private suspend fun retrieveSources(
-        question: String,
-        useNotes: Boolean,
-        useTextbooks: Boolean,
-        subjectId: Long?,
-        operationCancellation: AtomicBoolean
-    ): List<StudySnippet> {
-        val notes = mutableListOf<StudyNote>()
-        val database = LessonDatabase.get(app)
-        if (useNotes) {
-            val query = SimpleSQLiteQuery("SELECT id, title, substr(text, 1, ${NotesRetriever.MAX_NOTE_CHARS}) FROM notes ORDER BY updatedAt DESC, id DESC LIMIT ${NotesRetriever.MAX_NOTES}")
-            database.query(query).use { cursor ->
-                while (cursor.moveToNext()) {
-                    if (operationCancellation.get()) throw CancellationException()
-                    notes += StudyNote(cursor.getLong(0), cursor.getString(1), cursor.getString(2))
-                }
-            }
-        }
-        if (useTextbooks) {
-            val requestedSection = NotesRetriever.requestedSection(question)
-            if (requestedSection != null) {
-                return database.dao().findBookText(requestedSection, null, subjectId, 50)
-                    .asSequence().mapNotNull { page ->
-                        if (operationCancellation.get()) throw CancellationException()
-                        NotesRetriever.sectionExcerpt(requestedSection, StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber))
-                    }.take(NotesRetriever.MAX_SOURCES).toList()
-            }
-            database.dao().indexedBookTextPages(NotesRetriever.MAX_NOTES, NotesRetriever.MAX_NOTE_CHARS, subjectId).forEach { page ->
-                if (operationCancellation.get()) throw CancellationException()
-                notes += StudyNote(page.bookId, page.title, page.text, page.bookId, page.pageNumber)
-            }
-        }
-        return NotesRetriever.select(question, notes)
     }
 
     @Synchronized fun removeModel() {
@@ -777,7 +843,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     override fun onCleared() {
         cancel()
         // shutdown, not shutdownNow: native resources close after cancellation settles.
-        flushStudySession()
+        mutable.value.studySession?.key?.let { flushStudySession(it) }
         worker.shutdown()
         cancellationWorker.shutdown()
         sessionSaveWorker.shutdown()
@@ -793,6 +859,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         private const val MAX_CHAT_TOTAL_BYTES = 20L * 1024 * 1024
         private const val MAX_CHAT_IMAGE_BYTES = 1_400_000
         private const val MAX_CHAT_TEXT_CHARS = 18_000
+        private val REQUEST_ERRORS = setOf("PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT",
+            "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD")
     }
 }
 
@@ -802,5 +870,16 @@ private data class PendingAiRequest(
     val prompt: String, val gpu: Boolean, val useNotes: Boolean, val useTextbooks: Boolean,
     val lessonContext: String?, val subjectId: Long?, val allowRemote: Boolean, val includeVisualBookPages: Boolean,
     val attachments: List<AiChatAttachment> = emptyList(),
-    val webSearchLanguage: String? = null
+    val webSearchLanguage: String?,
+    val context: AiStudyContext?,
+    val mode: AiMode,
+    val selectedMaterials: List<AiSourceMaterial>,
+    val proposalTargets: Set<AiProposalTarget>,
+    val chatHistory: List<ChatTurn>,
+    val chatRemoteProfile: String?,
+    val requireRemote: Boolean,
+    val studentAnswer: String?,
+    val studySessionKey: String?,
+    val saveStructured: (suspend (AiStructuredResult) -> Unit)?,
+    val saveAnswer: (suspend (String) -> Unit)?,
 )

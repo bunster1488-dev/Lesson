@@ -14,7 +14,8 @@ internal data class LessonStudySession(
     val draft: String = "",
     val pendingQuestion: String = "",
     val partialAnswer: String = "",
-    val pendingAttachments: List<AiChatAttachment> = emptyList()
+    val pendingAttachments: List<AiChatAttachment> = emptyList(),
+    val aiContext: AiStudyContext = AiStudyContext(),
 )
 
 /** Counts three separate valid swipes; direction is validated by the gesture handler. */
@@ -45,6 +46,7 @@ internal object LessonStudySessionCodec {
     fun encode(sessions: List<LessonStudySession>): String = JSONObject().put("sessions", JSONArray().apply {
         sessions.takeLast(8).forEach { session ->
             put(JSONObject().put("key", session.key.take(200)).put("subjectId", session.subjectId)
+                .put("aiContext", AiContextCodec.encode(session.aiContext))
                 .put("context", session.context.take(500)).put("draft", session.draft.take(4000))
                 .put("pendingQuestion", session.pendingQuestion.take(4000))
                 .put("partialAnswer", session.partialAnswer.take(8000))
@@ -79,7 +81,8 @@ internal object LessonStudySessionCodec {
             }.filter { it.question.isNotBlank() && it.answer.isNotBlank() },
             json.optString("draft").take(4000), json.optString("pendingQuestion").take(4000),
             json.optString("partialAnswer").take(8000),
-            json.optJSONArray("pendingAttachments")?.let { attachments -> List(minOf(attachments.length(), 5)) { attachments.optJSONObject(it)?.let(::decodeAttachment) }.filterNotNull() }.orEmpty())
+            json.optJSONArray("pendingAttachments")?.let { attachments -> List(minOf(attachments.length(), 5)) { attachments.optJSONObject(it)?.let(::decodeAttachment) }.filterNotNull() }.orEmpty(),
+            AiContextCodec.decode(json.optJSONObject("aiContext")))
     }.getOrNull()
 
     private fun attachmentJson(attachment: AiChatAttachment) = JSONObject()

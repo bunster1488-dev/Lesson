@@ -3,6 +3,7 @@ package app.lesson.ai
 import org.json.JSONArray
 import org.json.JSONObject
 import android.util.Base64
+import java.io.BufferedReader
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,24 +20,32 @@ internal class RemoteAiProvider(
     private val rawPrompt: Boolean = false,
     private val responseTokenLimit: Int = 1024,
     private val diaryVision: Boolean = false,
+    private val systemPrompt: String? = null,
+    private val streamText: Boolean = false,
     private val onRetry: (Int, Long) -> Unit = { _, _ -> },
 ) : AiProvider {
     @Volatile private var connection: HttpURLConnection? = null
 
     override fun generate(prompt: String, snippets: List<StudySnippet>, onContext: (List<StudySnippet>) -> Unit, onPartial: (String) -> Unit): String {
         if (cancelled.get()) throw CancellationException()
-        val selected = snippets.take(NotesRetriever.MAX_SOURCES)
+        val selected = snippets.take(if (systemPrompt == null) NotesRetriever.MAX_SOURCES else AiContextEngine.MAX_PACK_SOURCES)
         onContext(selected)
-        val fullPrompt = if (rawPrompt) prompt else NotesRetriever.prompt(prompt, selected)
+        val fullPrompt = when {
+            systemPrompt != null -> NotesRetriever.sourceData(prompt, selected)
+            rawPrompt -> prompt
+            else -> NotesRetriever.prompt(prompt, selected)
+        }
         val base = config.endpoint.trimEnd('/')
         val endpoint = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        val streaming = streamText && URL(endpoint).host.lowercase(java.util.Locale.ROOT) in STREAMING_HOSTS
         val content = if (pageImages.isEmpty() && chatImages.isEmpty()) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
             pageImages.take(MAX_BOOK_IMAGES).forEach { page ->
-                put(JSONObject().put("type", "text").put("text", "Imported textbook page ${page.pageNumber + 1}: ${page.title}"))
+                put(JSONObject().put("type", "text").put("text", "PDF file page ${page.pageNumber}: ${page.title}"))
                 put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${Base64.encodeToString(page.jpegBytes, Base64.NO_WRAP)}")))
             }
             chatImages.take(MAX_CHAT_IMAGES).forEach { image ->
-                put(JSONObject().put("type", "text").put("text", "User attachment: ${image.name.take(160)}"))
+                put(JSONObject().put("type", "text").put("text",
+                    JSONObject().put("attachment", image.name.take(160)).put("imageSourceId", image.sourceId).toString()))
                 put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${Base64.encodeToString(image.jpegBytes, Base64.NO_WRAP)}")))
             }
         }
@@ -44,12 +53,19 @@ internal class RemoteAiProvider(
             .put("model", config.model)
             .put("temperature", if (rawPrompt) 0.0 else 0.4)
             .put("max_tokens", responseTokenLimit)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", messageContent)))
-            .apply { if (diaryVision) configureOpenRouterOcr(endpoint, this) }
+            .put("messages", JSONArray().apply {
+                systemPrompt?.let { put(JSONObject().put("role", "system").put("content", it)) }
+                put(JSONObject().put("role", "user").put("content", messageContent))
+            })
+            .apply {
+                if (streaming) put("stream", true)
+                if (diaryVision) configureOpenRouterOcr(endpoint, this)
+            }
             .toString()
         var requestPayload = payload(content)
         var visionFallbackTried = false
         var attempt = 0
+        var streamed = false
         while (true) {
             if (cancelled.get()) throw CancellationException()
             var request: HttpURLConnection? = null
@@ -57,19 +73,27 @@ internal class RemoteAiProvider(
                 request = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     connection = this
                     requestMethod = "POST"
-                    if (singleRequest) instanceFollowRedirects = false
+                    instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = if (singleRequest && !diaryVision) 45_000 else 90_000
                     doOutput = true
                     setRequestProperty("Authorization", "Bearer ${config.apiKey}")
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Accept", if (streaming) "text/event-stream, application/json" else "application/json")
                 }
                 request.outputStream.use { it.write(requestPayload.toByteArray(Charsets.UTF_8)) }
                 if (cancelled.get()) throw CancellationException()
                 val status = request.responseCode
+                if (status in 200..299 && request.contentType?.startsWith("text/event-stream", ignoreCase = true) == true) {
+                    return request.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
+                        RemoteAiStream.read(input, cancelled) { partial ->
+                            streamed = true
+                            onPartial(partial)
+                        }
+                    }
+                }
                 val body = (if (status in 200..299) request.inputStream else request.errorStream)
-                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readBounded() }.orEmpty()
                 if (status !in 200..299) {
                     val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
                     val failure = request.httpFailure(status, error)
@@ -81,10 +105,10 @@ internal class RemoteAiProvider(
                         onRetry(0, 0)
                         continue
                     }
-                    // The user explicitly keeps this request alive until a model responds.
-                    // Retrying uses capped backoff, and the visible Stop control can cancel it.
+                    if (!failure.retryable || attempt >= MAX_RETRIES) throw failure
                     attempt++
-                    val delay = RetryPolicy.delayMillis(attempt, request.getHeaderField("Retry-After"))
+                    val delay = RetryPolicy.delayMillis(attempt, failure.retryAfter)
+                    request.disconnect()
                     onRetry(attempt, delay)
                     cancellableDelay(delay)
                     continue
@@ -119,15 +143,17 @@ internal class RemoteAiProvider(
             } catch (error: RemoteAiHttpException) {
                 throw error
             } catch (error: RemoteAiResponseException) {
-                if (singleRequest) throw error
+                if (singleRequest || streamed || attempt >= MAX_RETRIES) throw error
                 if (cancelled.get()) throw CancellationException()
+                request?.disconnect()
                 attempt++
                 val delay = RetryPolicy.delayMillis(attempt, null)
                 onRetry(attempt, delay)
                 cancellableDelay(delay)
             } catch (error: IOException) {
-                if (singleRequest) throw error
+                if (singleRequest || streamed || attempt >= MAX_RETRIES) throw error
                 if (cancelled.get()) throw CancellationException()
+                request?.disconnect()
                 attempt++
                 val delay = RetryPolicy.delayMillis(attempt, null)
                 onRetry(attempt, delay)
@@ -192,6 +218,58 @@ internal class RemoteAiHttpException(
 
 internal class RemoteAiResponseException(message: String, val truncated: Boolean = false) : IOException(message)
 
+internal object RemoteAiStream {
+    fun read(input: BufferedReader, cancelled: AtomicBoolean, onPartial: (String) -> Unit): String {
+        val output = StringBuilder()
+        var finished = false
+        var received = 0
+        while (!finished) {
+            if (cancelled.get()) throw CancellationException()
+            val line = input.readBoundedLine() ?: break
+            received += line.length + 1
+            if (received > MAX_RESPONSE_CHARS) throw RemoteAiResponseException("AI response exceeded the size limit.")
+            if (!line.startsWith("data:")) continue
+            val event = line.substringAfter("data:").trim()
+            if (event == "[DONE]") break
+            val payload = runCatching { JSONObject(event) }.getOrElse { throw RemoteAiResponseException("Invalid AI stream.") }
+            if (payload.has("error")) throw RemoteAiResponseException("AI stream returned an error.")
+            val choice = payload.optJSONArray("choices")?.optJSONObject(0) ?: continue
+            val fragment = choice.optJSONObject("delta")?.opt("content") as? String
+            if (!fragment.isNullOrEmpty()) {
+                output.append(fragment)
+                onPartial(output.toString())
+            }
+            finished = choice.opt("finish_reason") is String
+        }
+        if (cancelled.get()) throw CancellationException()
+        if (output.isBlank() || !finished) throw RemoteAiResponseException("AI stream ended before completion.")
+        return output.toString().trim()
+    }
+}
+
+private fun BufferedReader.readBounded(): String {
+    val output = StringBuilder()
+    val buffer = CharArray(4096)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return output.toString()
+        if (output.length + count > MAX_RESPONSE_CHARS) throw RemoteAiResponseException("AI response exceeded the size limit.")
+        output.append(buffer, 0, count)
+    }
+}
+
+private fun BufferedReader.readBoundedLine(): String? {
+    // BufferedReader.readLine would allocate unbounded memory before seeing a newline.
+    val line = StringBuilder()
+    while (true) {
+        val value = read()
+        if (value < 0) return if (line.isEmpty()) null else line.toString()
+        if (value == '\n'.code) return line.toString()
+        if (line.length >= MAX_RESPONSE_CHARS) throw RemoteAiResponseException("AI stream line exceeded the size limit.")
+        line.append(value.toChar())
+    }
+}
+
 internal fun configureOpenRouterOcr(endpoint: String, payload: JSONObject) {
     if (URL(endpoint).host.equals("openrouter.ai", ignoreCase = true)) {
         payload.put("reasoning", JSONObject().put("enabled", false))
@@ -200,10 +278,13 @@ internal fun configureOpenRouterOcr(endpoint: String, payload: JSONObject) {
 
 internal object RetryPolicy {
     fun delayMillis(attempt: Int, retryAfter: String?): Long {
-        val headerMillis = retryAfter?.trim()?.toLongOrNull()?.times(1000L)
+        val headerMillis = retryAfter?.trim()?.toLongOrNull()?.coerceIn(0L, 60L)?.times(1000L)
         return (headerMillis ?: (1000L shl (attempt - 1).coerceIn(0, 6))).coerceIn(1000L, 60_000L)
     }
 }
 
 private const val MAX_BOOK_IMAGES = 2
-        private const val MAX_CHAT_IMAGES = 4
+private const val MAX_CHAT_IMAGES = 4
+internal const val MAX_RETRIES = 2
+private const val MAX_RESPONSE_CHARS = 512 * 1024
+private val STREAMING_HOSTS = setOf("api.openai.com", "openrouter.ai")

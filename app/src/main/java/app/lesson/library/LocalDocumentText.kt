@@ -1,11 +1,15 @@
 package app.lesson.library
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
+import app.lesson.diary.DiaryOcr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,6 +42,63 @@ object LocalDocumentText {
     const val MAX_TEXT_CHARACTERS = 250_000
     const val MAX_QUERY_CHARACTERS = 200
     const val MAX_MATCHES = 50
+
+    internal suspend fun ocrStudyImage(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openInput(context, uri).use { BitmapFactory.decodeStream(it, null, info) }
+            if (info.outWidth <= 0 || info.outHeight <= 0) return@withContext null
+            val options = BitmapFactory.Options()
+            while (maxOf(info.outWidth, info.outHeight) / options.inSampleSize.coerceAtLeast(1) > 2300) {
+                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+            }
+            val bitmap = openInput(context, uri).use { BitmapFactory.decodeStream(it, null, options) } ?: return@withContext null
+            try {
+                val recognized = DiaryOcr.recognize(context, bitmap)
+                DiaryOcr.merge(recognized.cyrillic, recognized.latin).take(12_000).takeIf(String::isNotBlank)
+            } finally { bitmap.recycle() }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
+    /** OCR only the explicitly selected page. No network and no speculative page numbering. */
+    internal suspend fun ocrPdfPage(context: Context, uri: Uri, pdfIndex: Int): String? = withContext(Dispatchers.IO) {
+        val copy = File.createTempFile("lesson-ocr-page-", ".pdf", context.cacheDir)
+        try {
+            openInput(context, uri).use { input ->
+                copy.outputStream().use { input.copyBounded(it, MAX_PDF_BYTES) }
+            }
+            ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { pdf ->
+                    if (pdfIndex !in 0 until pdf.pageCount) return@withContext null
+                    pdf.openPage(pdfIndex).use { page ->
+                        val scale = minOf(1800f / page.width, 2200f / page.height)
+                        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1),
+                            (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                        try {
+                            bitmap.eraseColor(Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val result = DiaryOcr.recognize(context, bitmap)
+                            DiaryOcr.merge(result.cyrillic, result.latin).take(12_000).takeIf(String::isNotBlank)
+                        } finally { bitmap.recycle() }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        } finally {
+            copy.delete()
+        }
+    }
 
     suspend fun extract(
         context: Context,

@@ -34,7 +34,8 @@ import java.io.File
     onAdd: () -> Unit, onImport: (Long?) -> Unit, onEdit: (NoteEntity) -> Unit,
     onDelete: (Any) -> Unit, onOpen: (BookEntity, Int) -> Unit,
     onIndex: (BookEntity) -> Unit, onAssign: (BookEntity, Long?) -> Unit,
-    search: suspend (String, Long?) -> List<BookTextMatch>, onAi: () -> Unit, onGradeForecast: (() -> Unit)? = null
+    search: suspend (String, Long?) -> List<BookTextMatch>, onAi: () -> Unit, onGradeForecast: (() -> Unit)? = null,
+    onBookStudyPack: ((BookEntity) -> Unit)? = null,
 ) {
     val w = LocalWords.current
     val exportPdf = rememberNotePdfExport()
@@ -120,6 +121,10 @@ import java.io.File
                     Box {
                         LessonIconButton(onClick = { actions = true }) { Icon(Icons.Outlined.MoreHoriz, w.t("Book actions", "Действия с учебником", "Acțiuni manual")) }
                         DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                            if (onBookStudyPack != null) DropdownMenuItem(
+                                text = { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) },
+                                onClick = { actions = false; onBookStudyPack(book) },
+                            )
                             DropdownMenuItem(text = { Text(w.t("Choose subject", "Выбрать предмет", "Alege disciplina")) },
                                 onClick = { actions = false; choiceBook = book.id; choice = "assign" })
                             DropdownMenuItem(text = { Text(w.t("Index text", "Индексировать текст", "Indexează textul")) },

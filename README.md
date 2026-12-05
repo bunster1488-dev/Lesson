@@ -7,7 +7,7 @@
 Уроки, дедлайны и оценки на телефоне.<br>
 Расписание и точный таймер на запястье.
 
-**[Скачать для Android](https://github.com/bunster1488-dev/Lesson/releases/download/v8.85/Lesson-8.85-arm64-v8a.apk)** · **[Скачать для браслета](https://github.com/bunster1488-dev/Lesson/releases/download/v8.85/Lesson-Wear-0.2.11-Band9Pro.rpk)** · [Что нового в 8.85](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.85)
+**[Скачать Lesson 8.89 для Android](https://github.com/bunster1488-dev/Lesson/releases/download/v8.89/Lesson-8.89-arm64-v8a.apk)** · [Что нового в 8.89](https://github.com/bunster1488-dev/Lesson/releases/tag/v8.89)
 
 Android 8.0+ · AMOLED · Основные функции офлайн
 

@@ -667,6 +667,7 @@ class EditorAndHomeworkTest {
     @Test fun checkingTheLastHomeworkTodayShowsTheCelebration() {
         val subject = SubjectEntity(1, "Mathematics")
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 17, 30))
+        val assignmentView = mutableStateOf("ALL:DUE:dates")
         runBlocking {
             db.dao().upsertSubject(subject)
             db.dao().upsertHomework(HomeworkEntity(1, 1, "Read chapter one", date))
@@ -680,25 +681,38 @@ class EditorAndHomeworkTest {
                 LessonTheme(Preferences()) {
                     PlannerScreen(listOf(subject), emptyList(), tasks, date, {}, false,
                         {}, {}, {}, { task -> scope.launch { db.dao().setHomeworkCompleted(task.id, !task.completed) } },
-                        clock = clock)
+                        clock = clock, assignmentView = assignmentView.value,
+                        onAssignmentView = { assignmentView.value = it })
                 }
             }
         }
-        compose.onNodeWithContentDescription("Read chapter one").performScrollTo().performClick()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Read chapter one"))
+        compose.onNodeWithContentDescription("Read chapter one").performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Assignment done").fetchSemanticsNodes().size == 1
         }
         compose.onNodeWithText("All done for today!").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Solve the equation").performScrollTo().performClick()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Solve the equation"))
+        compose.onNodeWithContentDescription("Solve the equation").performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("All done for today!").fetchSemanticsNodes().size == 1
         }
-        compose.onNodeWithText("All done for today!").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("assignments-controls").performScrollTo()
+        compose.onNodeWithText("All done for today!").assertIsDisplayed()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Read tomorrow"))
         compose.onNodeWithContentDescription("Read tomorrow").assertExists()
+        compose.onNodeWithTag("assignments-controls").performScrollTo()
+        compose.onNodeWithText("Completed").performScrollTo().performClick()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Read chapter one"))
+        compose.onNodeWithContentDescription("Read chapter one").assertIsDisplayed()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Solve the equation"))
+        compose.onNodeWithContentDescription("Solve the equation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Read tomorrow").assertDoesNotExist()
     }
 
-    @Test fun completedAssignmentsRemainAccessibleThroughDoneFilter() {
+    @Test fun completedAssignmentsRemainAccessibleThroughCompletedSmartFilter() {
         val subject = SubjectEntity(1, "Matematică")
+        val assignmentView = mutableStateOf("ALL:DUE:dates")
         runBlocking {
             db.dao().upsertSubject(subject)
             db.dao().upsertHomework(HomeworkEntity(1, 1, "Read pages 8–10", date))
@@ -709,16 +723,29 @@ class EditorAndHomeworkTest {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     PlannerScreen(listOf(subject), emptyList(), tasks, date, {}, false,
-                        {}, {}, {}, { task -> scope.launch { db.dao().setHomeworkCompleted(task.id, !task.completed) } })
+                        {}, {}, {}, { task -> scope.launch { db.dao().setHomeworkCompleted(task.id, !task.completed) } },
+                        assignmentView = assignmentView.value,
+                        onAssignmentView = { assignmentView.value = it })
                 }
             }
         }
-        compose.onNodeWithContentDescription("Read pages 8–10").performScrollTo().performClick()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Read pages 8–10"))
+        compose.onNodeWithContentDescription("Read pages 8–10").performClick()
         compose.waitUntil(10000) { runBlocking { db.dao().allHomework().single().completed } }
-        compose.onNodeWithText("Done", useUnmergedTree = true).performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Read pages 8–10").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Completed"))
+        compose.onNodeWithTag("assignments-controls").performScrollTo()
+        compose.onNodeWithText("Completed").performScrollTo().performClick()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Read pages 8–10"))
+        compose.onNodeWithContentDescription("Read pages 8–10").assertIsDisplayed()
         compose.onNodeWithContentDescription("Read pages 8–10").performClick()
         compose.waitUntil(10000) { runBlocking { !db.dao().allHomework().single().completed } }
+        compose.onNodeWithTag("assignments-controls").performScrollTo()
+        compose.onNodeWithText("No assignments in this view.").assertIsDisplayed()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("All assignments · 1"))
+        compose.onNodeWithTag("assignments-controls").performScrollTo()
+        compose.onNodeWithText("All assignments · 1").performScrollTo().performClick()
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Read pages 8–10"))
+        compose.onNodeWithContentDescription("Read pages 8–10").assertIsDisplayed()
         runBlocking { assertEquals(1, db.dao().allHomework().size) }
     }
 }

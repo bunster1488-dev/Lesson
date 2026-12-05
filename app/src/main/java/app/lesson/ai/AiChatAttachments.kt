@@ -6,9 +6,11 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** Persistable document references selected through ACTION_OPEN_DOCUMENT. */
-internal data class AiChatAttachment(val uri: String, val name: String, val mimeType: String, val pdfPage: Int? = null)
+internal data class AiChatAttachment(
+    val uri: String, val name: String, val mimeType: String, val pdfPage: Int? = null, val sourceId: String? = null,
+)
 
-internal data class RemoteChatImage(val name: String, val mimeType: String, val jpegBytes: ByteArray)
+internal data class RemoteChatImage(val name: String, val mimeType: String, val jpegBytes: ByteArray, val sourceId: String? = null)
 
 internal data class OpenRouterModelInfo(val id: String, val name: String, val acceptsImages: Boolean)
 

@@ -1,6 +1,11 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package app.lesson.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -26,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +57,21 @@ import java.time.format.TextStyle
 @Composable
 internal fun rememberLessonTime(): State<LocalDateTime> {
     val now = remember { mutableStateOf(LocalDateTime.now()) }
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                now.value = LocalDateTime.now()
+            }
+        }
+        val changes = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, changes, ContextCompat.RECEIVER_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -129,6 +150,15 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     daySwipeEnabled: Boolean = false,
     showLessonFocus: Boolean = true,
     onResumeLessonFocus: () -> Unit = {},
+    assignmentView: String = "",
+    onAssignmentView: (String) -> Unit = {},
+    onAssignmentDeadline: (HomeworkEntity, Long) -> Unit = { _, _ -> },
+    onAssignmentImportance: (HomeworkEntity, Int) -> Unit = { _, _ -> },
+    onAddAssignmentStep: (HomeworkEntity, String) -> Unit = { _, _ -> },
+    onAssignmentStudyPack: ((HomeworkEntity) -> Unit)? = null,
+    onAssignmentMath: ((HomeworkEntity) -> Unit)? = null,
+    onTodayStudyPack: ((SubjectEntity?) -> Unit)? = null,
+    smartToday: (@Composable () -> Unit)? = null,
 ) {
     val w = LocalWords.current
     val now by clock
@@ -140,9 +170,27 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val plannerListState = rememberSaveable(saver=LazyListState.Saver) { LazyListState() }
     var plannerQuery by rememberSaveable { mutableStateOf("") }
     var todayFilter by rememberSaveable { mutableIntStateOf(0) }
-    var plannerFilter by rememberSaveable { mutableIntStateOf(0) }
     val query = if (todayMode) "" else plannerQuery
-    val filter = if (todayMode) todayFilter else plannerFilter
+    val filter = todayFilter
+    val viewParts = remember(assignmentView) { assignmentView.split(':') }
+    val smartList = AssignmentList.entries.find { it.name == viewParts.firstOrNull() } ?: AssignmentList.ALL
+    val assignmentSort = AssignmentSort.entries.find { it.name == viewParts.getOrNull(1) } ?: AssignmentSort.DUE
+    val groupSubjects = viewParts.getOrNull(2) != "dates"
+    fun saveView(list: AssignmentList = smartList, sort: AssignmentSort = assignmentSort, group: Boolean = groupSubjects) {
+        onAssignmentView("${list.name}:${sort.name}:${if (group) "subjects" else "dates"}")
+    }
+    var taskKind by rememberSaveable { mutableStateOf("") }
+    var taskSubject by rememberSaveable { mutableLongStateOf(0L) }
+    var taskOptions by remember { mutableStateOf(false) }
+    var subjectOptions by remember { mutableStateOf(false) }
+    var quickTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var quickAction by rememberSaveable { mutableStateOf("") }
+    var stepText by rememberSaveable { mutableStateOf("") }
+    fun quickAction(task: HomeworkEntity, action: String) {
+        quickTaskId = task.id
+        quickAction = action
+        stepText = ""
+    }
     val fontScale = LocalDensity.current.fontScale
     val timeWidth = maxOf(58.dp, 50.dp * fontScale)
     val epochDay = date.toEpochDay()
@@ -152,6 +200,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         ScheduleChangeResolver.effective(baseDayLessons, subjects, date, schoolClass, scheduleChanges)
     }
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
+    val filteredSubject = taskSubject.takeIf { it in subjectMap } ?: 0L
     fun subjectFor(lesson: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[lesson.id] ?: subjectMap[lesson.subjectId]
     val isAway = epochDay in awayDays
     val dayLessons = if (isAway) emptyList() else effectiveSchedule.lessons.filter { lesson ->
@@ -239,24 +288,27 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         }
     }
 
-    val assignmentContent: LazyListScope.() -> Unit = {
-        if (!todayMode || showHomeAssignments) {
-        val assignmentRows = if (todayMode && filter == 0) todayTasks else tasks
-        val assignmentLimit = if (!todayMode) assignmentRows.size else when (HomeWidgetSize.sanitize(homeWidgetSizes["assignments"] ?: HomeWidgetSize.STANDARD)) {
-            HomeWidgetSize.COMPACT -> 1
-            HomeWidgetSize.STANDARD -> 3
-            else -> assignmentRows.size
+    val counts = remember(homework, todayEpoch) {
+        AssignmentList.entries.associateWith { list -> homework.count { !it.completed && list.includes(it, todayEpoch) } }
+    }
+    val datedGroups = remember(homework, subjectMap, smartList, assignmentSort, groupSubjects, query, taskKind, filteredSubject, todayEpoch) {
+        val search = query.trim()
+        val titleOrder = compareBy<HomeworkEntity, String>(String.CASE_INSENSITIVE_ORDER) { it.text }
+        val order = when (assignmentSort) {
+            AssignmentSort.DUE -> compareBy<HomeworkEntity> { it.completed }.thenByDescending { it.importance }
+            AssignmentSort.PRIORITY -> compareByDescending<HomeworkEntity> { it.importance }.thenBy { it.completed }
+            AssignmentSort.TITLE -> titleOrder
+        }.thenBy { it.id }
+        homework.filter { task ->
+            smartList.includes(task, todayEpoch) &&
+                (taskKind.isEmpty() || task.kind == taskKind) &&
+                (filteredSubject == 0L || task.subjectId == filteredSubject) &&
+                (task.text.contains(search, true) || subjectMap[task.subjectId]?.name.orEmpty().contains(search, true))
+        }.groupBy { it.dueEpochDay }.toSortedMap().mapValues { (_, rows) ->
+            rows.sortedWith(order).groupBy { if (groupSubjects) it.subjectId else 0L }
         }
-        if(subjects.isNotEmpty()) item {
-            SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
-                listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate"),w.t("Tomorrow","На завтра","Mâine"),
-                    w.t("Overdue","Просрочено","Restante"),w.t("Tests in 7 days","Контрольные на неделе","Teste în următoarele 7 zile")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={if(todayMode)todayFilter=i else plannerFilter=i},label={Text(title)})}
-            }
-            HomeworkCompletionFeedback(allDoneToday, homeworkCompletionEvent, homeworkCelebrationEvent)
-            if(assignmentRows.isEmpty() && !allDoneToday)Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
-        }
-        items(assignmentRows.take(assignmentLimit),key={"homework-${it.id}"}) { task->
+    }
+    val assignmentRow: @Composable androidx.compose.foundation.lazy.LazyItemScope.(HomeworkEntity) -> Unit = { task ->
             val reducedMotion = LocalLessonReducedMotion.current
             val rowMotion = if (reducedMotion) Modifier else Modifier.animateItem(
                 fadeInSpec = tween(140),
@@ -266,34 +318,53 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             val steps = remember(task.stepsJson) { HomeworkSteps.decode(task.stepsJson) }
             var stepsExpanded by rememberSaveable { mutableStateOf(false) }
             Column(rowMotion) {
-                Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
                     Checkbox(checked = task.completed, onCheckedChange = { checked ->
                         pendingHomeworkChecks = if (checked) pendingHomeworkChecks + task.id else pendingHomeworkChecks - task.id
                         onToggle(task)
                     }, modifier = Modifier.semantics { contentDescription = task.text })
                     Column(Modifier.weight(1f).heightIn(min=48.dp).clickable{onEdit(EditRequest("homework",task))}.padding(start=8.dp,top=12.dp,bottom=12.dp)) {
-                        if(task.kind=="EXAM" || task.importance>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            if(task.kind=="EXAM") AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
-                            if(task.importance>1) AssistChip(onClick={onEdit(EditRequest("homework",task))},label={Text(if(task.importance==3)w.t("Urgent","Срочно","Urgent") else w.t("Important","Важно","Important"))})
-                        }
                         Text(task.text,textDecoration=if(task.completed)TextDecoration.LineThrough else null,lineHeight=23.sp)
                         val overdue=task.dueEpochDay<today.toEpochDay()&&!task.completed
-                        Text((subjectMap[task.subjectId]?.name?:"")+" · "+LocalDate.ofEpochDay(task.dueEpochDay).format(DateTimeFormatter.ofPattern("d MMM",w.locale))+if(overdue)" · "+w.t("Overdue","Просрочено","Restantă") else "",fontSize=12.sp,color=if(overdue)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                        if(task.kind=="EXAM" && !task.completed && task.dueEpochDay>=today.toEpochDay()) {
-                            LessonTextButton(onClick={onPrepareExam(task)}, modifier=Modifier.testTag("prepare-exam-${task.id}")) {
-                                Text(w.t("Prepare with AI","Подготовиться с AI","Pregătește-te cu AI"))
+                        val deadline = assignmentDeadlineLabel(task.dueEpochDay, w)
+                        val metadata = listOfNotNull(
+                            subjectMap[task.subjectId]?.name?.takeIf { todayMode || !groupSubjects },
+                            deadline.takeIf { todayMode },
+                            w.t("Test", "Контрольная", "Test").takeIf { task.kind == "EXAM" },
+                            priorityLabel(task.importance, w).takeIf { task.importance > 1 },
+                        ).joinToString(" · ")
+                        if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodySmall,
+                            color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (task.kind == "EXAM" && !task.completed && (task.dueEpochDay >= todayEpoch || !todayMode)) {
+                            LessonTextButton(onClick = { onPrepareExam(task) }, modifier = Modifier.testTag("prepare-exam-${task.id}")) {
+                                Text(w.t("Prepare for test", "Подготовиться к контрольной", "Pregătește-te pentru test"))
                             }
                         }
                     }
                     ItemMenu({ onEdit(EditRequest("homework", task)) }, { onDelete(task) },
-                        w.t("Suggest subtasks with AI", "Предложить подзадачи с ИИ", "Sugerează subsarcini cu AI") to { onSuggestSteps(task) })
+                        w.t("Suggest subtasks with AI", "Предложить подзадачи с ИИ", "Sugerează subsarcini cu AI") to { onSuggestSteps(task) },
+                        modifier = Modifier.testTag("assignment-actions-${task.id}"),
+                        actions = buildList {
+                            if (onAssignmentStudyPack != null) {
+                                add(w.t("Study Pack", "Учебный набор", "Pachet de studiu") to { onAssignmentStudyPack(task) })
+                            }
+                            if (onAssignmentMath != null) {
+                                add(w.t("Solve with LessCalc", "Решить в LessCalc", "Rezolvă în LessCalc") to { onAssignmentMath(task) })
+                            }
+                            if (!todayMode) {
+                                add(w.t("Change due date", "Перенести срок", "Schimbă termenul") to { quickAction(task, "date") })
+                                add(w.t("Change priority", "Изменить приоритет", "Schimbă prioritatea") to { quickAction(task, "priority") })
+                                add(w.t("Add subtask", "Добавить подзадачу", "Adaugă o subsarcină") to { quickAction(task, "step") })
+                            }
+                        })
                 }
                 if (steps.isNotEmpty()) {
                     val count = "${steps.count { it.done }}/${steps.size}"
                     LessonTextButton({ stepsExpanded = !stepsExpanded }, modifier = Modifier.padding(start = 48.dp)) {
                         Text(w.t("Subtasks · $count", "Подзадачи · $count", "Subsarcini · $count"))
                     }
-                    AnimatedVisibility(stepsExpanded) {
+                    AnimatedVisibility(stepsExpanded, enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+                        exit = if (reducedMotion) ExitTransition.None else fadeOut()) {
                         Column(Modifier.padding(start = 40.dp, bottom = 8.dp)) {
                             steps.forEachIndexed { index, step ->
                                 Row(
@@ -311,11 +382,121 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             }
         }
-        if (todayMode && assignmentRows.size > assignmentLimit) item {
+    val assignmentContent: LazyListScope.() -> Unit = {
+        if (showHomeAssignments) {
+        val assignmentRows = if (filter == 0) todayTasks else tasks
+        val assignmentLimit = when (HomeWidgetSize.sanitize(homeWidgetSizes["assignments"] ?: HomeWidgetSize.STANDARD)) {
+            HomeWidgetSize.COMPACT -> 1
+            HomeWidgetSize.STANDARD -> 3
+            else -> assignmentRows.size
+        }
+        if(subjects.isNotEmpty()) item {
+            SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(w.t("To do","Сделать","De făcut"),w.t("Done","Готово","Finalizate"),w.t("All","Все","Toate"),w.t("Tomorrow","На завтра","Mâine"),
+                    w.t("Overdue","Просрочено","Restante"),w.t("Tests in 7 days","Контрольные на неделе","Teste în următoarele 7 zile")).forEachIndexed{i,title->FilterChip(selected=filter==i,onClick={todayFilter=i},label={Text(title)})}
+            }
+            HomeworkCompletionFeedback(allDoneToday, homeworkCompletionEvent, homeworkCelebrationEvent)
+            if(assignmentRows.isEmpty() && !allDoneToday)Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
+        }
+        items(assignmentRows.take(assignmentLimit), key = { "homework-${it.id}" }, contentType = { "assignment" }) { assignmentRow(it) }
+        if (assignmentRows.size > assignmentLimit) item {
             LessonTextButton(onClick = { onOpenHomeWidget("assignments") }, modifier = Modifier.fillMaxWidth()) {
                 Text(w.t("Show all ${assignmentRows.size} tasks", "Показать все задания · ${assignmentRows.size}", "Arată toate cele ${assignmentRows.size} teme"))
             }
         }
+        }
+    }
+    val plannerAssignments: LazyListScope.() -> Unit = {
+        item(key = "assignments-controls") {
+            Box(Modifier.testTag("assignments-controls")) {
+                SectionTitle(w.t("Assignments", "Домашние задания", "Teme"), w.add) {
+                    onAdd(if (subjects.isEmpty()) "subject" else "homework")
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssignmentList.entries.forEach { list ->
+                    val count = if (list == AssignmentList.COMPLETED) null else counts[list]
+                    FilterChip(
+                        selected = smartList == list,
+                        onClick = { saveView(list = list) },
+                        label = { Text(list.label(w) + (count?.let { " · $it" } ?: "")) },
+                    )
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    LessonTextButton(onClick = { taskOptions = true }) {
+                        Text(w.t("Sort and group", "Сортировка и группы", "Sortare și grupare"))
+                    }
+                    DropdownMenu(taskOptions, { taskOptions = false }) {
+                        val labels = listOf(w.t("By due date", "По сроку", "După termen"),
+                            w.t("Priority within date", "По приоритету внутри даты", "După prioritate în cadrul datei"),
+                            w.t("Title within date", "По названию внутри даты", "După titlu în cadrul datei"))
+                        AssignmentSort.entries.forEach { sort ->
+                            DropdownMenuItem(text = { Text(labels[sort.ordinal]) },
+                                trailingIcon = { if (assignmentSort == sort) Icon(Icons.Outlined.Check, w.t("Selected", "Выбрано", "Selectat")) },
+                                onClick = { saveView(sort = sort); taskOptions = false })
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text(if (groupSubjects) w.t("Group by date only", "Только по датам", "Doar după dată")
+                            else w.t("Group by date and subject", "По датам и предметам", "După dată și disciplină")) },
+                            onClick = { saveView(group = !groupSubjects); taskOptions = false })
+                    }
+                }
+                Box {
+                    LessonTextButton(onClick = { subjectOptions = true }) {
+                        Text(subjectMap[taskSubject]?.name ?: w.t("All subjects", "Все предметы", "Toate disciplinele"), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                    }
+                    DropdownMenu(subjectOptions, { subjectOptions = false }) {
+                        DropdownMenuItem(text = { Text(w.t("All subjects", "Все предметы", "Toate disciplinele")) },
+                            onClick = { taskSubject = 0L; subjectOptions = false })
+                        subjects.forEach { subject ->
+                            DropdownMenuItem(text = { Text(subject.name) },
+                                onClick = { taskSubject = subject.id; subjectOptions = false })
+                        }
+                    }
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to w.t("All types", "Все типы", "Toate tipurile"),
+                    "HOMEWORK" to w.t("Homework", "Домашние задания", "Teme"),
+                    "EXAM" to w.t("Tests", "Контрольные", "Teste")).forEach { (kind, label) ->
+                    FilterChip(taskKind == kind, { taskKind = kind }, { Text(label) })
+                }
+            }
+            HomeworkCompletionFeedback(allDoneToday, homeworkCompletionEvent, homeworkCelebrationEvent)
+            if (datedGroups.isEmpty()) {
+                Text(w.t("No assignments in this view.", "Здесь пока нет заданий.", "Nicio temă în această listă."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
+            }
+        }
+        datedGroups.forEach { (day, groups) ->
+            val bucket = AssignmentBucket.of(day, todayEpoch)
+            val overdueGroup = bucket == AssignmentBucket.OVERDUE && groups.values.any { rows -> rows.any { !it.completed } }
+            val dateLabel = when {
+                bucket == AssignmentBucket.OVERDUE && !overdueGroup -> assignmentDeadlineLabel(day, w)
+                bucket in setOf(AssignmentBucket.UNDATED, AssignmentBucket.TODAY, AssignmentBucket.TOMORROW) -> bucket.label(w)
+                else -> "${bucket.label(w)} · ${assignmentDeadlineLabel(day, w)}"
+            }
+            stickyHeader(key = "assignment-date-$day") {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(12.dp)) {
+                    Text(
+                        dateLabel,
+                        modifier = Modifier.fillMaxWidth().semantics { heading() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (overdueGroup) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            groups.forEach { (subjectId, rows) ->
+                if (subjectId != 0L) item(key = "assignment-subject-$day-$subjectId") {
+                    Text(subjectMap[subjectId]?.name.orEmpty(), modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(rows, key = { "homework-${it.id}" }, contentType = { "assignment" }) { assignmentRow(it) }
+            }
         }
     }
     val extraClassContent: LazyListScope.() -> Unit = {
@@ -420,7 +601,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         },
     )
-    LazyColumn(Modifier.fillMaxSize().then(swipeDays),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+    LazyColumn(Modifier.fillMaxSize().then(swipeDays).testTag(if (todayMode) "today-list" else "planner-list"),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
         if (todayMode) item {
             if (today.toEpochDay() in awayDays) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -574,6 +755,13 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     }
                 }
             }
+            if (smartToday != null) item(key = "smart-today") { smartToday() }
+            if (onTodayStudyPack != null) item(key = "today-study-pack") {
+                LessonOutlinedButton(
+                    onClick = { onTodayStudyPack(active?.let(::subjectFor)) },
+                    modifier = Modifier.fillMaxWidth().testTag("today-study-pack"),
+                ) { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) }
+            }
             val order = HomeWidgetIds.sanitize(homeWidgetOrder)
             fun sizeOf(id: String) = HomeWidgetSize.sanitize(homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)
             order.forEach { id ->
@@ -596,7 +784,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         HomeWidgetTile(w.t("Substitutions", "Замены уроков", "Înlocuiri"), changes.take(if(sizeOf(id)==HomeWidgetSize.COMPACT)1 else 3).joinToString(" · ") { "${it.lessonNumber}: ${when(it.kind){"HOME"->w.t("home","домой","acasă");"CANCELLED"->w.t("cancelled","отменён","anulat");"REPLACEMENT"->it.replacementSubject;else->it.room}}" }, w.t("Manage", "Управлять", "Gestionează"), sizeOf(id)) { onOpenHomeWidget("substitutions") }
                     }
                     "exams" -> {
-                        val exams = homework.filter { it.kind == "EXAM" && !it.completed && it.dueEpochDay >= today.toEpochDay() }.sortedBy { it.dueEpochDay }
+                        val exams = homework.filter { it.kind == "EXAM" && !it.completed && it.dueEpochDay != NO_HOMEWORK_DEADLINE && it.dueEpochDay >= today.toEpochDay() }.sortedBy { it.dueEpochDay }
                         if (exams.isNotEmpty()) item { HomeWidgetTile(w.t("Tests and preparation", "Контрольные и подготовка", "Teste și pregătire"), exams.take(if(sizeOf(id)==HomeWidgetSize.COMPACT)1 else 2).joinToString(" · ") { "${subjectMap[it.subjectId]?.name.orEmpty()}: ${it.text}" }, w.t("Prepare", "Подготовиться", "Pregătire"), sizeOf(id)) { onOpenHomeWidget("exams") } }
                     }
                     "quick_ai" -> item { HomeWidgetTile(w.t("AI study helper", "Учебный AI-помощник", "Asistent AI"), w.t("Ask about a subject, homework or your connected textbook.", "Спроси о предмете, задании или подключённом учебнике.", "Întreabă despre disciplină, teme sau manual."), w.t("Open AI", "Открыть AI", "Deschide AI"), sizeOf(id)) { onOpenHomeWidget("quick_ai") } }
@@ -612,13 +800,27 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         } else {
             scheduleContent()
             extraClassContent()
-            assignmentContent()
+            plannerAssignments()
         }
-        if(!todayMode && subjects.isNotEmpty())item {
-            SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})
+        if(!todayMode && subjects.isNotEmpty()) {
+            stickyHeader(key = "planner-subjects") {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SectionTitle(w.t("Subjects","Предметы","Discipline"),w.add,{onAdd("subject")})
+                }
+            }
+            item {
             subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(Color(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
+            }
         }
     }
+    val quickTask = homework.firstOrNull { it.id == quickTaskId }
+    if (quickTask != null) AssignmentQuickAction(
+        quickTask, quickAction, todayEpoch, stepText, { stepText = it },
+        onClose = { quickTaskId = null },
+        onDeadline = { onAssignmentDeadline(quickTask, it) },
+        onImportance = { onAssignmentImportance(quickTask, it) },
+        onStep = { onAddAssignmentStep(quickTask, it) },
+    )
     if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
 }
 

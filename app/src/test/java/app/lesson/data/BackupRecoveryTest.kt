@@ -87,6 +87,36 @@ class BackupRecoveryTest {
         assertTrue(HomeworkSteps.decode(dao.allHomework().single().stepsJson).isEmpty())
     }
 
+    @Test fun undatedHomeworkSurvivesBackupAndRecoveryAlongsideLegacyDatedHomework() = runBlocking<Unit> {
+        populate()
+        val legacyBackup = repository.exportJson()
+        val dated = dao.allHomework().single()
+        assertTrue(dated.hasDeadline)
+
+        assertEquals(1, dao.setHomeworkDueDay(dated.id, NO_HOMEWORK_DEADLINE))
+        assertEquals(1, dao.setHomeworkImportance(dated.id, 3))
+        assertEquals(0, dao.setHomeworkDueDay(dated.id, NO_HOMEWORK_DEADLINE - 1))
+        assertEquals(0, dao.setHomeworkImportance(dated.id, 4))
+        val undated = dated.copy(dueEpochDay = NO_HOMEWORK_DEADLINE, importance = 3)
+        assertEquals(undated, dao.allHomework().single())
+        assertFalse(undated.hasDeadline)
+        assertEquals(0, dao.dueHomeworkCount(NO_HOMEWORK_DEADLINE))
+        val backup = repository.exportJson()
+        assertEquals(undated, LessonRepository.parseBackup(backup).homework.single())
+
+        repository.importJson(legacyBackup)
+        assertEquals(dated, dao.allHomework().single())
+        repository.restorePrevious()
+        assertEquals(undated, dao.allHomework().single())
+
+        val invalidGrade = JSONObject(backup).apply {
+            getJSONArray("grades").getJSONObject(0).put("date", NO_HOMEWORK_DEADLINE)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LessonRepository.parseBackup(invalidGrade.toString())
+        }
+    }
+
     @Test fun temporaryBellOverridesSurviveBackupRestore() = runBlocking {
         populate()
         val values = listOf(TemporaryBellOverrideEntity(20_787, 30, 5), TemporaryBellOverrideEntity(20_788, 30, 5))

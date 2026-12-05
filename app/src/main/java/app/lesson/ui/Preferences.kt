@@ -82,7 +82,7 @@ internal fun ExtraClassRepeat.label(w: Words): String = when (this) {
     ExtraClassRepeat.FORTNIGHTLY -> w.t("Every two weeks", "Раз в две недели", "La două săptămâni")
 }
 
-data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="",val homeWidgetSizes:Map<String,Int> = emptyMap(),val awayDays:Set<Long> = emptySet(),val studentName:String="",val profileSetupComplete:Boolean=false,val customAccentColor:Int?=null,val customHomeWidgetTitle:String="",val customHomeWidgetBody:String="",val extraClasses:List<ExtraClassEntry> = emptyList(), val gradeScale: Int = 10)
+data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="",val homeWidgetSizes:Map<String,Int> = emptyMap(),val awayDays:Set<Long> = emptySet(),val studentName:String="",val profileSetupComplete:Boolean=false,val customAccentColor:Int?=null,val customHomeWidgetTitle:String="",val customHomeWidgetBody:String="",val extraClasses:List<ExtraClassEntry> = emptyList(), val gradeScale: Int = 10, val assignmentView: String = "")
 class PreferencesStore(context:Context) {
     private val store = context.applicationContext.lessonPreferences
     private val theme = stringPreferencesKey("theme")
@@ -105,6 +105,7 @@ class PreferencesStore(context:Context) {
     private val awayDaysKey = stringPreferencesKey("away-days")
     private val customHomeWidgetTitleKey = stringPreferencesKey("custom-home-widget-title")
     private val customHomeWidgetBodyKey = stringPreferencesKey("custom-home-widget-body")
+    private val assignmentViewKey = stringPreferencesKey("assignment-view")
     private val gradeScaleKey = intPreferencesKey("grade-scale")
     private val extraClassesKey = stringPreferencesKey("extra-classes")
     private val data = store.data.catch { error ->
@@ -114,7 +115,7 @@ class PreferencesStore(context:Context) {
         val legacy = buildList { if (preferences[homeTimetable] != false) add("schedule"); if (preferences[homeAssignments] != false) add("assignments") }
         val widgets = preferences[homeWidgetsKey]?.let(::decodeHomeWidgets) ?: (listOf("lesson") + legacy)
         val sizes = preferences[homeWidgetSizesKey]?.let(::decodeHomeWidgetSizes).orEmpty()
-        Preferences(preferences[theme]?:"amoled",preferences[language]?:"system",preferences[motion]?:false,preferences[haptics]?:true,preferences[accent]?:0,preferences[quickLessonGesture]?:true,preferences[homeTimetable]?:true,preferences[homeAssignments]?:true,preferences[silenceDuringLessons]?:true,preferences[homeAssignmentsFirst]?:false,HomeWidgetIds.sanitize(widgets),preferences[schoolClassKey].orEmpty(),sizes,decodeAwayDays(preferences[awayDaysKey]),preferences[studentNameKey].orEmpty(),preferences[profileSetupCompleteKey]?:false,preferences[customAccentColor],preferences[customHomeWidgetTitleKey].orEmpty(),preferences[customHomeWidgetBodyKey].orEmpty(),decodeExtraClasses(preferences[extraClassesKey]), gradeScale = if (preferences[gradeScaleKey] == 5) 5 else 10)
+        Preferences(preferences[theme]?:"amoled",preferences[language]?:"system",preferences[motion]?:false,preferences[haptics]?:true,preferences[accent]?:0,preferences[quickLessonGesture]?:true,preferences[homeTimetable]?:true,preferences[homeAssignments]?:true,preferences[silenceDuringLessons]?:true,preferences[homeAssignmentsFirst]?:false,HomeWidgetIds.sanitize(widgets),preferences[schoolClassKey].orEmpty(),sizes,decodeAwayDays(preferences[awayDaysKey]),preferences[studentNameKey].orEmpty(),preferences[profileSetupCompleteKey]?:false,preferences[customAccentColor],preferences[customHomeWidgetTitleKey].orEmpty(),preferences[customHomeWidgetBodyKey].orEmpty(),decodeExtraClasses(preferences[extraClassesKey]), gradeScale = if (preferences[gradeScaleKey] == 5) 5 else 10, assignmentView = preferences[assignmentViewKey].orEmpty())
     }
     val calculatorHistory = data.map { readCalculatorHistory(it[calculatorHistoryKey]) }
 
@@ -155,7 +156,7 @@ class PreferencesStore(context:Context) {
             quickLessonGesture, homeTimetable, homeAssignments, silenceDuringLessons,
             homeAssignmentsFirst, homeWidgetsKey, homeWidgetSizesKey, schoolClassKey,
             studentNameKey, profileSetupCompleteKey, calculatorHistoryKey, awayDaysKey,
-            customHomeWidgetTitleKey, customHomeWidgetBodyKey, extraClassesKey, gradeScaleKey)
+            customHomeWidgetTitleKey, customHomeWidgetBodyKey, extraClassesKey, gradeScaleKey, assignmentViewKey)
             .map { it.name }.toSet()
         store.edit { target ->
             target.clear()
@@ -166,6 +167,8 @@ class PreferencesStore(context:Context) {
             }
         }
     }
+
+    suspend fun saveAssignmentView(view: String) { store.edit { it[assignmentViewKey] = view } }
 
     suspend fun save(p:Preferences) { store.edit { it[gradeScaleKey]=if(p.gradeScale==5)5 else 10; it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;p.customAccentColor?.let { color -> it[customAccentColor]=color } ?: it.remove(customAccentColor);it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30);it[awayDaysKey]=JSONArray(p.awayDays.sorted()).toString();it[studentNameKey]=p.studentName.trim().take(60);it[profileSetupCompleteKey]=p.profileSetupComplete;it[customHomeWidgetTitleKey]=p.customHomeWidgetTitle.trim().take(80);it[customHomeWidgetBodyKey]=p.customHomeWidgetBody.trim().take(500);it[extraClassesKey]=JSONArray().apply { p.extraClasses.take(50).forEach { e -> put(org.json.JSONObject().put("id",e.id).put("date",e.dateEpochDay).put("title",e.title.take(100)).put("start",e.startMinute).put("end",e.endMinute).put("location",e.location.take(100)).put("repeat",e.repeat.name).put("approxStart",e.approximateStart)
             .put("approxEnd",e.approximateEnd).put("weeklyTimes", org.json.JSONObject().apply {

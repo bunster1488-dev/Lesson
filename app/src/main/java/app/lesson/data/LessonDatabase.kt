@@ -34,6 +34,7 @@ interface LessonDao {
     fun observeGrades(): Flow<List<GradeEntity>>
     @Query("SELECT * FROM notes ORDER BY updatedAt DESC, id DESC")
     fun observeNotes(): Flow<List<NoteEntity>>
+    @Query("SELECT * FROM notes WHERE id = :id") suspend fun noteForStudy(id: Long): NoteEntity?
     @Query("SELECT * FROM books ORDER BY title COLLATE NOCASE, id")
     fun observeBooks(): Flow<List<BookEntity>>
 
@@ -59,6 +60,12 @@ interface LessonDao {
     suspend fun isLessonDayClosed(epochDay: Long): Boolean
 
     @Query("SELECT * FROM homework ORDER BY id") suspend fun allHomework(): List<HomeworkEntity>
+    @Query("SELECT * FROM homework WHERE id = :id") suspend fun homeworkForContext(id: Long): HomeworkEntity?
+    @Query("SELECT * FROM homework WHERE instr(lower(text), lower(:topic)) > 0 AND (:subjectId IS NULL OR subjectId = :subjectId) ORDER BY completed, dueEpochDay, id LIMIT 2")
+    suspend fun findAssignmentsForContext(topic: String, subjectId: Long?): List<HomeworkEntity>
+    @Query("SELECT * FROM homework WHERE completed = 0 AND kind = 'EXAM' AND dueEpochDay BETWEEN :first AND :last AND (:subjectId IS NULL OR subjectId = :subjectId) ORDER BY dueEpochDay, id LIMIT 2")
+    suspend fun upcomingExamsForContext(first: Long, last: Long, subjectId: Long?): List<HomeworkEntity>
+    @Query("SELECT EXISTS(SELECT 1 FROM lessons WHERE id = :id)") suspend fun hasLesson(id: Long): Boolean
     @Query("SELECT * FROM lesson_ai_sessions ORDER BY updatedAt DESC LIMIT 8") suspend fun recentAiSessions(): List<LessonAiSessionEntity>
     @Upsert suspend fun upsertAiSession(session: LessonAiSessionEntity)
     @Query("DELETE FROM lesson_ai_sessions WHERE sessionKey = :key") suspend fun deleteAiSession(key: String)
@@ -152,10 +159,17 @@ interface LessonDao {
     @Delete suspend fun deleteNote(value: NoteEntity)
     @Delete suspend fun deleteBook(value: BookEntity)
 
-    @Query("SELECT COUNT(*) FROM homework WHERE completed = 0 AND dueEpochDay <= :epochDay")
-    suspend fun dueHomeworkCount(epochDay:Long):Int
+    @Query("""
+        SELECT COUNT(*) FROM homework
+        WHERE completed = 0 AND dueEpochDay != $NO_HOMEWORK_DEADLINE AND dueEpochDay <= :epochDay
+    """)
+    suspend fun dueHomeworkCount(epochDay: Long): Int
 
-    @Query("SELECT COUNT(*) FROM homework WHERE completed = 0 AND kind = 'EXAM' AND dueEpochDay BETWEEN :today AND :throughDay")
+    @Query("""
+        SELECT COUNT(*) FROM homework
+        WHERE completed = 0 AND kind = 'EXAM'
+            AND dueEpochDay != $NO_HOMEWORK_DEADLINE AND dueEpochDay BETWEEN :today AND :throughDay
+    """)
     suspend fun upcomingExamCount(today: Long, throughDay: Long): Int
 
     @Query("UPDATE homework SET completed = NOT completed WHERE id = :id")
@@ -163,6 +177,15 @@ interface LessonDao {
 
     @Query("UPDATE homework SET completed = :completed WHERE id = :id")
     suspend fun setHomeworkCompleted(id: Long, completed: Boolean)
+
+    @Query("""
+        UPDATE homework SET dueEpochDay = :day WHERE id = :id
+            AND (:day = $NO_HOMEWORK_DEADLINE OR :day BETWEEN $MIN_HOMEWORK_DUE_DAY AND $MAX_HOMEWORK_DUE_DAY)
+    """)
+    suspend fun setHomeworkDueDay(id: Long, day: Long): Int
+
+    @Query("UPDATE homework SET importance = :importance WHERE id = :id AND :importance BETWEEN 1 AND 3")
+    suspend fun setHomeworkImportance(id: Long, importance: Int): Int
 
     @Query("DELETE FROM lesson_day_closures")
     suspend fun clearLessonDayClosures()

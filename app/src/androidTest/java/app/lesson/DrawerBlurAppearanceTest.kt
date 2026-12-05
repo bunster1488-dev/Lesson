@@ -72,8 +72,9 @@ class DrawerBlurAppearanceTest {
         assertTrue("Closed drawer must leave the scene sharp: $closed",closed>.9f)
         compose.runOnIdle{progress.floatValue=.5f}
         val half=compose.onRoot().captureToImage()
-        assertTrue("A half-closed drawer must retain its narrower blur tail",farEdgeContrast(half)>.8f)
         save(half,"drawer-blur-half.png")
+        val halfContrast=farEdgeContrast(half)
+        assertTrue("A half-closed drawer must retain its narrower blur tail: $halfContrast",halfContrast>.8f)
         compose.runOnIdle{progress.floatValue=.75f}
         val mostlyOpen=compose.onRoot().captureToImage()
         save(mostlyOpen,"drawer-blur-mostly-open.png")

@@ -49,7 +49,6 @@ import kotlinx.coroutines.withContext
     initialPrompt: String = "",
     onInitialPromptConsumed: () -> Unit = {},
     onAutoAnalysisResult: (String) -> Unit = {},
-    autoUseTextbooks: Boolean = true,
     onOpenBook: (Long, Int) -> Unit = { _, _ -> }
 ) {
     val vm: AiViewModel = viewModel()
@@ -58,9 +57,8 @@ import kotlinx.coroutines.withContext
     val context = LocalContext.current
     var prompt by rememberSaveable { mutableStateOf(initialPrompt) }
     var gpu by rememberSaveable { mutableStateOf(false) }
-    var useNotes by rememberSaveable { mutableStateOf(false) }
-    var useTextbooks by rememberSaveable { mutableStateOf(initialPrompt.isNotBlank()) }
-    var visualBookPages by rememberSaveable { mutableStateOf(true) }
+    var studyContext by remember(lessonContext) { mutableStateOf(AiStudyContext(topic = lessonContext.orEmpty().take(240))) }
+    var visualBookPages by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var commonsImages by remember { mutableStateOf(emptyList<CommonsImage>()) }
     var imageSearchBusy by remember { mutableStateOf(false) }
@@ -95,7 +93,6 @@ import kotlinx.coroutines.withContext
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
             prompt = initialPrompt
-            useTextbooks = autoUseTextbooks
             autoPrompt = initialPrompt
             autoAnalysisPending = true
             autoSubmitted = false
@@ -107,7 +104,8 @@ import kotlinx.coroutines.withContext
             val request = autoPrompt
             autoPrompt = ""
             autoSubmitted = true
-            vm.generate(request, gpu = false, useTextbooks = autoUseTextbooks, lessonContext = lessonContext, subjectId = lessonSubjectId, allowRemote = remoteConsent)
+            vm.generate(request, gpu = false, lessonContext = lessonContext, subjectId = lessonSubjectId,
+                allowRemote = remoteConsent, context = studyContext)
         }
     }
     LaunchedEffect(state.busy, state.answer, autoAnalysisPending) {
@@ -353,30 +351,18 @@ import kotlinx.coroutines.withContext
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(w.t("Use indexed textbooks", "Использовать учебники с индексом", "Folosește manualele indexate"))
-                    Text(w.t("Search locally in textbooks you imported and indexed. Selected excerpts are sent to a remote provider only if you enable remote access and consent.", "Поиск идёт локально по импортированным учебникам. Выбранные фрагменты отправляются облачному провайдеру только при включённом API и вашем согласии.", "Căutarea este locală în manualele importate. Fragmentele selectate se trimit unui furnizor la distanță numai cu API activ și acordul tău."), style = MaterialTheme.typography.bodySmall)
-                }
-                LessonSwitch(checked = useTextbooks, onCheckedChange = { useTextbooks = it }, enabled = !state.busy)
+            AiContextButton(vm, studyContext, prompt, enabled = !state.busy, subjectId = lessonSubjectId) {
+                studyContext = it
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(w.t("Read textbook pages visually", "Читать страницы учебника визуально", "Citește vizual paginile manualului"))
-                    Text(w.t("For a visual answer, send up to two relevant PDF pages to the selected remote model. Requires textbook search and your provider consent.", "Для визуального ответа выбранная облачная модель получит до двух найденных страниц PDF. Нужны поиск по учебнику и ваше согласие на передачу.", "Pentru un răspuns vizual, modelul la distanță primește până la două pagini PDF relevante. Necesită căutarea în manual și acordul tău."), style = MaterialTheme.typography.bodySmall)
+                    Text(w.t("Send images of up to two selected PDF pages to your provider.", "Отправить провайдеру изображения не более двух выбранных страниц PDF.", "Trimite furnizorului imagini pentru cel mult două pagini PDF selectate."), style = MaterialTheme.typography.bodySmall)
                 }
-                LessonSwitch(checked = visualBookPages, onCheckedChange = { visualBookPages = it }, enabled = !state.busy && useTextbooks)
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(w.t("Use my study notes", "Использовать мои конспекты", "Folosește notițele mele"))
-                    Text(w.t("Add matching excerpts from recent notes to this question. They remain on this device.", "Добавить подходящие фрагменты недавних конспектов к вопросу. Они останутся на устройстве.", "Adaugă la întrebare fragmente relevante din notițele recente. Acestea rămân pe dispozitiv."), style = MaterialTheme.typography.bodySmall)
-                }
-                LessonSwitch(checked = useNotes, onCheckedChange = { useNotes = it }, enabled = !state.busy)
+                LessonSwitch(checked = visualBookPages, onCheckedChange = { visualBookPages = it },
+                    enabled = !state.busy && remoteConsent && studyContext.sources.any { it.kind == AiSourceKind.TEXTBOOK })
             }
         }
         item {
@@ -426,13 +412,10 @@ import kotlinx.coroutines.withContext
                     enabled = canAsk && !state.busy && !imageSearchBusy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        val visualPrompt = w.t(
-                            "Explain this visually. When a process is involved, include one short arrow-separated flow line (A -> B -> C). When comparing numeric values, include a compact Markdown table with a numeric column. Then explain the visual in plain language: ",
-                            "Объясни это визуально. Для процесса добавь короткую цепочку этапов через стрелки (A -> B -> C). Для сравнения чисел добавь таблицу Markdown с числовым столбцом. Затем объясни схему простыми словами: ",
-                            "Explică vizual. Pentru un proces, include o succesiune scurtă cu săgeți (A -> B -> C). Pentru valori numerice, include un tabel Markdown compact cu o coloană numerică. Apoi explică pe scurt: "
-                        ) + chatQuestion
                         lastSentAttachmentNames = chatAttachments.map { it.name }
-                        vm.generate(visualPrompt, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments)
+                        vm.generate(chatQuestion, gpu, lessonContext = lessonContext, subjectId = lessonSubjectId,
+                            allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments,
+                            context = studyContext, mode = AiMode.EXPLAIN_TOPIC)
                         chatAttachmentUris = emptyList()
                     }
                 ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
@@ -459,7 +442,8 @@ import kotlinx.coroutines.withContext
                 LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
             } else LessonButton(onClick = {
                 lastSentAttachmentNames = chatAttachments.map { it.name }
-                vm.generate(chatQuestion, gpu, useNotes, useTextbooks, lessonContext, lessonSubjectId, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments)
+                vm.generate(chatQuestion, gpu, lessonContext = lessonContext, subjectId = lessonSubjectId,
+                    allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments, context = studyContext)
                 chatAttachmentUris = emptyList()
             }, enabled = canAsk) { Text(if (state.remoteEnabled && remoteConsent) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
@@ -479,10 +463,12 @@ import kotlinx.coroutines.withContext
         } }
         if (state.sources.isNotEmpty()) item {
             Text(w.t("Study sources used", "Учебные источники", "Surse de studiu folosite"), style = MaterialTheme.typography.titleMedium)
-            state.sources.forEachIndexed { index, source ->
+            state.sources.forEach { source ->
                 val citationTitle = buildString {
-                    append("[${index + 1}] ${source.title}")
-                    source.pageNumber?.let { append(" · ${w.t("page", "стр.", "pag.")} $it") }
+                    source.sourceId?.let { append("[$it] ") }
+                    append(source.title)
+                    source.pageNumber?.let { append(" · PDF $it") }
+                    source.printedPage?.let { append(" · ${w.t("Printed", "Печатная", "Tipărită")} $it") }
                 }
                 if (source.bookId != null && source.pageNumber != null) {
                     LessonTextButton(onClick = { onOpenBook(source.bookId, source.pageNumber) }) { Text(citationTitle) }
@@ -497,7 +483,7 @@ import kotlinx.coroutines.withContext
         if (state.stopped && !state.busy) item {
             Text(w.t("Stopped. Any response shown may be incomplete.", "Остановлено. Показанный ответ может быть неполным.", "Oprit. Răspunsul afișat poate fi incomplet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             LessonButton(enabled = state.studySession?.pendingQuestion?.isNotBlank() == true || prompt.isNotBlank(), onClick = {
-                vm.resumePending(gpu, useNotes, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
+                vm.resumePending(gpu, false, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
             }) { Text(w.t("Continue request", "Продолжить запрос", "Continuă cererea")) }
         }
         if (state.answer.isNotBlank()) item {

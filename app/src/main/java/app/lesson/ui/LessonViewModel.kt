@@ -117,6 +117,15 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
         }
     }
 
+    fun saveAssignmentView(view: String) = viewModelScope.launch {
+        try {
+            prefs.saveAssignmentView(view)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            errors.emit(Unit)
+        }
+    }
+
     fun preferences(p:Preferences) = viewModelScope.launch {try{
         val previous = prefs.flow.first()
         prefs.save(p)

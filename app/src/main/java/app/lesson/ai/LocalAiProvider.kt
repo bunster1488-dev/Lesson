@@ -18,12 +18,16 @@ internal class MediaPipeProvider(
     context: Context,
     model: File,
     gpu: Boolean,
-    private val cancelled: AtomicBoolean
+    private val cancelled: AtomicBoolean,
+    private val systemPrompt: String? = null,
+    private val requireAllSources: Boolean = false,
+    private val contextTokens: Int = 1024,
+    private val structuredVisual: Boolean = false,
 ) : AiProvider {
     private val engine = LlmInference.createFromOptions(context.applicationContext,
         LlmInference.LlmInferenceOptions.builder()
             .setModelPath(model.absolutePath)
-            .setMaxTokens(1024)
+            .setMaxTokens(contextTokens)
             .setPreferredBackend(if (gpu) LlmInference.Backend.GPU else LlmInference.Backend.CPU)
             .build())
     private val sessionLock = Any()
@@ -31,17 +35,20 @@ internal class MediaPipeProvider(
 
     override fun generate(prompt: String, snippets: List<StudySnippet>, onContext: (List<StudySnippet>) -> Unit, onPartial: (String) -> Unit): String {
         if (cancelled.get()) throw CancellationException()
-        require(engine.sizeInTokens(prompt) <= 768) { "PROMPT_TOO_LONG" }
-        var selected = snippets.take(NotesRetriever.MAX_SOURCES)
-        var fullPrompt = NotesRetriever.prompt(prompt, selected)
-        while (selected.isNotEmpty() && engine.sizeInTokens(fullPrompt) > 768) {
+        fun input(selected: List<StudySnippet>): String = if (systemPrompt == null) NotesRetriever.prompt(prompt, selected)
+            else "$systemPrompt\n" + NotesRetriever.sourceData(prompt, selected)
+        var selected = snippets.take(if (systemPrompt == null) NotesRetriever.MAX_SOURCES else AiContextEngine.MAX_PACK_SOURCES)
+        var fullPrompt = input(selected)
+        val promptTokens = contextTokens - 256
+        while (!requireAllSources && selected.isNotEmpty() && engine.sizeInTokens(fullPrompt) > promptTokens) {
             selected = selected.dropLast(1)
-            fullPrompt = NotesRetriever.prompt(prompt, selected)
+            fullPrompt = input(selected)
         }
+        require(engine.sizeInTokens(fullPrompt) <= promptTokens) { "PROMPT_TOO_LONG" }
         onContext(selected)
         val current = LlmInferenceSession.createFromOptions(engine,
             LlmInferenceSession.LlmInferenceSessionOptions.builder()
-                .setTopK(40).setTemperature(0.7f).build())
+                .setTopK(if (structuredVisual) 10 else 40).setTemperature(if (structuredVisual) .2f else .7f).build())
         try {
             if (cancelled.get()) throw CancellationException()
             current.addQueryChunk(fullPrompt)

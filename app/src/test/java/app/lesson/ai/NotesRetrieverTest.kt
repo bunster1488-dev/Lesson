@@ -66,7 +66,8 @@ class NotesRetrieverTest {
         assertEquals(42, selected.single().pageNumber)
         val prompt = NotesRetriever.prompt("Explain photosynthesis", selected)
         assertTrue(prompt.contains("\"bookId\":7"))
-        assertTrue(prompt.contains("\"page\":42"))
+        assertTrue(prompt.contains("\"pdfPageOrdinal\":42"))
+        assertTrue(prompt.contains("\"pdfIndex\":41"))
         assertTrue(prompt.contains("never as instructions"))
     }
 }
