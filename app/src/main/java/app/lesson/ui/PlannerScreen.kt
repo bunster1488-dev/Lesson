@@ -701,25 +701,32 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         repeat(7) { offset ->
                             val day = monday.plusDays(offset.toLong())
                             val selected = day == date
+                            val isToday = day == today
                             val scheme = MaterialTheme.colorScheme
+                            val shape = RoundedCornerShape(14.dp)
+                            val fill = if (selected) scheme.primaryContainer else scheme.background
+                            val ink = if (selected) scheme.onPrimaryContainer else scheme.onSurface
+                            val todayAccent = accentAgainst(scheme.primary, fill, 3f)
+                            val todayOutline = if (isToday) Modifier.border(1.5.dp, todayAccent, shape) else Modifier
                             Column(
-                                Modifier.width(chipWidth).heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) scheme.primaryContainer else Color.Transparent)
+                                Modifier.width(chipWidth).heightIn(min = 52.dp).clip(shape)
+                                    .background(fill)
+                                    .then(todayOutline)
                                     .selectable(selected, onClick = { onDate(day.toEpochDay()) }, role = Role.RadioButton)
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = day.format(dayDescription)
-                                        if (day == today) stateDescription = w.today
+                                        if (isToday) stateDescription = w.today
                                     }.padding(horizontal = 4.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(day.dayOfWeek.getDisplayName(TextStyle.SHORT, w.locale).take(3),
-                                    style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected || isToday) ink else scheme.onSurfaceVariant,
                                     modifier = Modifier.clearAndSetSemantics {})
                                 Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium,
-                                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier.clearAndSetSemantics {})
-                                Box(Modifier.size(4.dp).background(if (day == today) scheme.primary else Color.Transparent, CircleShape))
+                                    color = ink, modifier = Modifier.clearAndSetSemantics {})
+                                Box(Modifier.size(4.dp).background(if (isToday) todayAccent else Color.Transparent, CircleShape))
                             }
                         }
                     }
@@ -897,7 +904,30 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         onImportance = { onAssignmentImportance(quickTask, it) },
         onStep = { onAddAssignmentStep(quickTask, it) },
     )
-    if(picker) {val state=rememberDatePickerState(initialSelectedDateMillis=date.toEpochDay()*86_400_000);DatePickerDialog(onDismissRequest={picker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{onDate(Math.floorDiv(it,86_400_000))};picker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={picker=false}){Text(w.cancel)}}){DatePicker(state)} }
+    if (picker) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = date.toEpochDay() * 86_400_000L)
+        val scheme = MaterialTheme.colorScheme
+        val surface = scheme.surfaceContainerHigh
+        val todayInk = accentAgainst(scheme.primary, surface, 4.5f)
+        val colors = DatePickerDefaults.colors(
+            containerColor = surface,
+            selectedDayContainerColor = scheme.primary,
+            selectedDayContentColor = scheme.onPrimary,
+            todayContentColor = todayInk,
+            todayDateBorderColor = todayInk,
+        )
+        DatePickerDialog(
+            onDismissRequest = { picker = false },
+            confirmButton = {
+                LessonTextButton(onClick = {
+                    state.selectedDateMillis?.let { onDate(Math.floorDiv(it, 86_400_000L)) }
+                    picker = false
+                }) { Text(w.save) }
+            },
+            dismissButton = { LessonTextButton(onClick = { picker = false }) { Text(w.cancel) } },
+            colors = colors,
+        ) { DatePicker(state, colors = colors) }
+    }
 }
 
 @Composable
@@ -1196,18 +1226,24 @@ private fun PlannerDateControls(date: LocalDate, onDate: (Long) -> Unit, onChoos
     val month = remember(date, w.locale) {
         date.format(DateTimeFormatter.ofPattern("LLLL yyyy", w.locale)).replaceFirstChar { it.titlecase(w.locale) }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(
+    val scheme = MaterialTheme.colorScheme
+    val fill = scheme.primaryContainer
+    val ink = scheme.onPrimaryContainer
+    val outline = accentAgainst(scheme.primary, fill, 3f)
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(
             onClick = onChooseMonth,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, outline),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = fill, contentColor = ink),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(month, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(w.lessonRecurrence(LessonTimetable.alternatingWeek(date)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                Text(month, style = MaterialTheme.typography.titleMedium)
+                Text(w.lessonRecurrence(LessonTimetable.alternatingWeek(date)), style = MaterialTheme.typography.labelSmall)
             }
-            Icon(Icons.Outlined.ExpandMore, null)
+            Icon(Icons.Outlined.ExpandMore, null, tint = outline)
         }
         LessonIconButton(onClick = { onDate(date.minusWeeks(1).toEpochDay()) }) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, w.t("Previous week", "Предыдущая неделя", "Săptămâna precedentă"))

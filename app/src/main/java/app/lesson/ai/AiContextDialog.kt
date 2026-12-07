@@ -50,7 +50,17 @@ internal fun AiContextButton(
             context.sources.size.takeIf { it > 0 }?.toString()).joinToString(" · "),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    if (!open) return
+    if (open) AiContextDialog(vm, context, question, subjectId, noteSearch, bookSearch, sourceLimit,
+        onClose = { open = false }, onSave = onSave)
+}
+
+@Composable
+internal fun AiContextDialog(
+    vm: AiViewModel, context: AiStudyContext, question: String, subjectId: Long? = null,
+    noteSearch: Boolean = true, bookSearch: Boolean = true, sourceLimit: Int = AiContextEngine.MAX_SELECTED,
+    onClose: () -> Unit, onSave: (AiStudyContext) -> Unit,
+) {
+    val words = LocalWords.current
     var pending by remember { mutableStateOf(context) }
     var proposals by remember { mutableStateOf(emptyList<StudySnippet>()) }
     var searched by remember { mutableStateOf(false) }
@@ -68,7 +78,7 @@ internal fun AiContextButton(
         catch (_: Exception) { exams = emptyList() }
     }
     AlertDialog(
-        onDismissRequest = { open = false },
+        onDismissRequest = onClose,
         title = { Text(words.t("Study context", "Учебный контекст", "Context de studiu")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,9 +163,9 @@ internal fun AiContextButton(
             }
         },
         confirmButton = {
-            LessonTextButton(onClick = { onSave(pending); open = false }) { Text(words.t("Save", "Сохранить", "Salvează")) }
+            LessonTextButton(onClick = { onSave(pending); onClose() }) { Text(words.t("Save", "Сохранить", "Salvează")) }
         },
-        dismissButton = { LessonTextButton(onClick = { open = false }) { Text(words.cancel) } },
+        dismissButton = { LessonTextButton(onClick = onClose) { Text(words.cancel) } },
     )
 }
 

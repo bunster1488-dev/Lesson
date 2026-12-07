@@ -4,13 +4,16 @@ package app.lesson.ai
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,7 +74,8 @@ internal fun SmartTodaySessionChat(
     val assignment = candidate?.instructions?.takeIf(String::isNotBlank)
         ?: step.detail?.takeIf(String::isNotBlank) ?: step.title.orEmpty()
     val tutor = SmartTodayTutorContext(run.startedAt, run.position, step.subjectId, subject, assignment,
-        step.plannedMinutes, run.events.filter { it.stepIndex == run.position }.map { "${it.kind.name}: ${it.title}" })
+        step.plannedMinutes, run.events.filter { it.stepIndex == run.position }.map { "${it.kind.name}: ${it.title}" },
+        homeworkId = step.assignmentId()?.takeIf { step.isHomework() })
     val failure = words.t("Lesson could not save the change.", "Не удалось сохранить изменение.", "Lesson nu a putut salva modificarea.")
     val stale = words.t("The assignment changed. Ask again to review its current version.",
         "Задание изменилось. Повтори запрос для актуальной версии.", "Tema s-a schimbat. Repetă cererea pentru versiunea curentă.")
@@ -154,6 +158,7 @@ internal fun SmartTodaySessionChat(
                                 input, gpu = false, mode = AiMode.SESSION_FLASHCARDS,
                                 context = if (typed) message.studyContext else message.studyContext.copy(sources = emptyList()),
                                 attachments = message.attachments,
+                                includeVisualBookPages = typed && message.remote,
                                 smartToday = message.session.takeIf { typed }?.let { SmartTodayTutorInput(it, opening = false) },
                                 allowRemote = message.remote, requireRemote = message.remote, chatRemoteProfile = message.remoteProfile,
                                 saveStructured = { result ->
@@ -192,8 +197,8 @@ internal fun SmartTodaySessionChat(
             onManageProvider = onManageProvider,
             smartToday = tutor, smartTodayActions = tutorActions, onOpenTextbook = onOpenTextbook,
             smartTodayActionBusy = preparingCards || aiState.busy || cards != null || saving,
-            smartTodayHeader = { keyboardVisible ->
-                SmartTutorHeader(run, subject, assignment, state.working || saving, keyboardVisible, vm::pause, onShowTasks)
+            smartTodayHeader = { keyboardVisible, tools ->
+                SmartTutorHeader(run, subject, assignment, state.working || saving, keyboardVisible, vm::pause, onShowTasks, tools)
                 readyToComplete?.let { (message, receipt) ->
                     LessonTextButton(onClick = {
                         scope.launch {
@@ -340,42 +345,48 @@ private fun SmartHomeworkReceipt.eventKind(): SmartEventKind = when (action) {
 @Composable
 private fun SmartTutorHeader(
     run: SmartRun, subject: String, assignment: String, working: Boolean, keyboardVisible: Boolean,
-    onPause: () -> Unit, onShowTasks: () -> Unit,
+    onPause: () -> Unit, onShowTasks: () -> Unit, tools: @Composable () -> Unit,
 ) {
     val words = LocalWords.current
-    if (keyboardVisible) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(subject, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SmartSessionTimer(run, compact = true)
+    var expanded by rememberSaveable(run.startedAt, run.position) { mutableStateOf(false) }
+    val showDetails = expanded && !keyboardVisible
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .testTag("smart-today-session-details")
+                .clickable(enabled = !keyboardVisible) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SmartSessionTimer(run, compact = true)
+            }
+            if (!keyboardVisible) Icon(
+                if (showDetails) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                if (showDetails) words.t("Hide session details", "Свернуть подготовку", "Restrânge detaliile sesiunii")
+                else words.t("Show session details", "Развернуть подготовку", "Extinde detaliile sesiunii"),
+                modifier = Modifier.size(20.dp),
+            )
         }
-    } else {
-        SmartPanel {
-            val index = run.position + 1
-            val total = run.plan.steps.size
-            val stepLabel = words.t("Step $index of $total", "Шаг $index из $total", "Pasul $index din $total")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(subject, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$index / $total", Modifier.semantics { contentDescription = stepLabel },
-                    style = MaterialTheme.typography.labelLarge)
+        tools()
+    }
+    if (showDetails) SmartPanel(Modifier.testTag("smart-today-session-expanded")) {
+        val index = run.position + 1
+        val total = run.plan.steps.size
+        SmartDetail(words.t("Step $index of $total", "Шаг $index из $total", "Pasul $index din $total"))
+        if (assignment.isNotBlank()) SmartDetail(assignment, maxLines = 3)
+        val next = run.plan.steps.drop(index).firstNotNullOfOrNull {
+            it.subjectName?.takeUnless { name -> name == subject }
+        }
+        if (next != null) SmartDetail(words.t("Next subject: $next", "Следующий предмет: $next", "Următoarea materie: $next"), maxLines = 1)
+        LinearProgressIndicator(progress = { index.toFloat() / total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LessonOutlinedButton(onShowTasks, modifier = Modifier.testTag("smart-today-session-tasks")) {
+                Text(words.t("Tasks", "Задания", "Sarcini"))
             }
-            if (assignment.isNotBlank()) SmartDetail(assignment, maxLines = 2)
-            SmartSessionTimer(run, compact = true)
-            val next = run.plan.steps.drop(run.position + 1).firstNotNullOfOrNull {
-                it.subjectName?.takeUnless { name -> name == subject }
-            }
-            if (next != null) SmartDetail(words.t("Next subject: $next", "Следующий предмет: $next", "Următoarea materie: $next"), maxLines = 1)
-            LinearProgressIndicator(progress = { run.position.toFloat() / total.coerceAtLeast(1) },
-                modifier = Modifier.fillMaxWidth())
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LessonOutlinedButton(onShowTasks, modifier = Modifier.testTag("smart-today-session-tasks")) {
-                    Text(words.t("Tasks", "Задания", "Sarcini"))
-                }
-                LessonTextButton(onPause, enabled = !working, modifier = Modifier.testTag("smart-today-tutor-pause")) {
-                    Text(words.t("Take a break", "Сделать перерыв", "Ia o pauză"))
-                }
+            LessonTextButton(onPause, enabled = !working, modifier = Modifier.testTag("smart-today-tutor-pause")) {
+                Text(words.t("Take a break", "Сделать перерыв", "Ia o pauză"))
             }
         }
     }

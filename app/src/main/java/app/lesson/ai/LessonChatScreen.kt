@@ -4,6 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.testTag
 import app.lesson.visual.VisualLessonCard
 import app.lesson.visual.VisualSpec
 import androidx.compose.foundation.clickable
@@ -39,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.StudyAnalyticsRepository
+import app.lesson.data.LessonDatabase
+import java.io.File
 import app.lesson.system.WearChatPhone
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonOutlinedButton
@@ -63,7 +69,7 @@ internal fun LessonChatScreen(
     initialChatId: String? = null,
     onSolveMath: ((String, String?) -> Unit)? = null,
     smartToday: SmartTodayTutorContext? = null,
-    smartTodayHeader: @Composable ((Boolean) -> Unit)? = null,
+    smartTodayHeader: (@Composable (Boolean, @Composable () -> Unit) -> Unit)? = null,
     smartTodayActions: SmartTodayTutorActions? = null,
     onOpenTextbook: ((Long, Int) -> Unit)? = null,
     smartTodayActionBusy: Boolean = false,
@@ -121,7 +127,7 @@ private fun LessonChatConversation(
     initialPrompt: String?,
     onSolveMath: ((String, String?) -> Unit)?,
     smartToday: SmartTodayTutorContext?,
-    smartTodayHeader: @Composable ((Boolean) -> Unit)?,
+    smartTodayHeader: (@Composable (Boolean, @Composable () -> Unit) -> Unit)?,
     smartTodayActions: SmartTodayTutorActions?,
     onOpenTextbook: ((Long, Int) -> Unit)?,
     smartTodayActionBusy: Boolean,
@@ -163,16 +169,79 @@ private fun LessonChatConversation(
     val choice = choices.firstOrNull { it.id == selectedModel } ?: choices.firstOrNull()
 
     val turns = conversation?.turns.orEmpty()
-    val studyContext = smartToday?.studyContext(conversation?.context, w.language)
+    val savedContext = smartToday?.studyContext(conversation?.context, w.language)
         ?: conversation?.context ?: AiStudyContext()
+    val allBooks = if (smartToday != null) {
+        val lessonVm: LessonViewModel = viewModel()
+        val loadedBooks by lessonVm.books.collectAsStateWithLifecycle()
+        loadedBooks.orEmpty()
+    } else emptyList()
+    val homeworkId = smartToday?.homeworkId
+    val homeworkPage by produceState<AiSourceRef?>(null, homeworkId, smartToday?.assignment, allBooks) {
+        value = null
+        if (homeworkId != null && allBooks.isNotEmpty()) {
+            val database = LessonDatabase.get(context)
+            val task = database.dao().homeworkForContext(homeworkId)
+            if (task != null) {
+                val lookup = HomeworkPageLookup(context, database)
+                try {
+                    value = lookup.find(task).exact.singleOrNull()?.takeIf { lookup.canOpen(task, it) }?.source
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // The textbook picker is still available if the document provider is unavailable.
+                }
+            }
+        }
+    }
+    var dismissedPage by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
+    val automaticPage = homeworkPage?.takeIf { source ->
+        source.id != dismissedPage && savedContext.sources.none { it.kind == AiSourceKind.TEXTBOOK } &&
+            savedContext.sources.size < AiContextEngine.MAX_SELECTED
+    }
+    val studyContext = automaticPage?.let { savedContext.copy(sources = savedContext.sources + it) } ?: savedContext
     var draft by rememberSaveable(chatId) { mutableStateOf(initialPrompt.orEmpty()) }
     var requestVisual by rememberSaveable(chatId) { mutableStateOf(false) }
     var attachedScene by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
     var attachmentUris by rememberSaveable(chatId) { mutableStateOf(emptyList<String>()) }
     var bookPickerOpen by rememberSaveable(chatId) { mutableStateOf(false) }
     var attachmentError by remember(chatId) { mutableStateOf(false) }
-    val draftAttachments = remember(attachmentUris) {
-        attachmentUris.map { describeChatAttachment(context, Uri.parse(it)) }
+    var pendingPhoto by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
+    val capturePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        pendingPhoto?.let { name ->
+            val photo = File(context.filesDir, "chat-images/$name")
+            if (captured && photo.length() > 0 && attachmentUris.size < 5) {
+                attachmentUris = attachmentUris + FileProvider.getUriForFile(context, "${context.packageName}.files", photo).toString()
+            } else {
+                photo.delete()
+                if (captured) attachmentError = true
+            }
+        }
+        pendingPhoto = null
+    }
+    fun takePhoto() {
+        attachmentError = false
+        val name = "photo-${UUID.randomUUID()}.jpg"
+        val folder = File(context.filesDir, "chat-images")
+        val photo = File(folder, name)
+        runCatching {
+            folder.mkdirs()
+            pendingPhoto = name
+            capturePhoto.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", photo))
+        }.onFailure {
+            pendingPhoto = null
+            photo.delete()
+            attachmentError = true
+        }
+    }
+    val draftAttachments = remember(attachmentUris, w.language) {
+        attachmentUris.map { item ->
+            val uri = Uri.parse(item)
+            val attachment = describeChatAttachment(context, uri)
+            if (uri.authority == "${context.packageName}.files" && uri.pathSegments.firstOrNull() == "chat-images") {
+                attachment.copy(name = w.t("Photo", "Фото", "Fotografie"))
+            } else attachment
+        }
     }
     val pickDocuments = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val added = uris.distinct().filter { it.toString() !in attachmentUris }
@@ -193,8 +262,8 @@ private fun LessonChatConversation(
     }
     val imageDraft = remember(draft) { LessonImageSearch.queryFor(draft) }
     val analyticsDraft = remember(draft, smartToday != null) { if (smartToday == null) StudyTimeChat.parse(draft) else null }
-    val canSend = (smartToday == null || historyReady) &&
-        choice != null && (!choice.remote || allowRemote) && !model.busy && !smartTodayActionBusy && !saving
+    val readyToSend = (smartToday == null || historyReady) && choice != null && !model.busy && !smartTodayActionBusy && !saving
+    val canSend = readyToSend && (choice?.remote != true || allowRemote)
     val currentTurn = activeTurn
     val isCurrentChatBusy = model.busy && turns.any { it.id == currentTurn }
     val previousSolid = turns.lastOrNull { it.visual?.kind?.solid == true }?.visual
@@ -353,6 +422,7 @@ private fun LessonChatConversation(
                     turn.question.take(3400) + "\nSelected scene data: " + visualContext.reference()
                 vm.generate(
                     question, gpu = false, allowRemote = allowRemote,
+                    includeVisualBookPages = smartToday != null && allowRemote && scheduling == null,
                     subjectId = smartToday?.subjectId,
                     attachments = if (scheduling != null) emptyList() else
                         (turn.attachments + recentAttachments).distinctBy { it.uri }.take(5),
@@ -460,10 +530,10 @@ private fun LessonChatConversation(
     val wearEnabled = WearChatPhone.enabled(context)
     var wearSending by remember(chatId) { mutableStateOf(false) }
     var wearStatus by remember(chatId) { mutableStateOf<String?>(null) }
+    var sourceDialogOpen by rememberSaveable(chatId) { mutableStateOf(false) }
+    var consentDialogOpen by rememberSaveable(chatId) { mutableStateOf(false) }
+    val sourceQuery = draft.ifBlank { turns.lastOrNull()?.takeUnless { it.tutorOpening }?.question ?: studyContext.topic }
     if (smartToday != null && bookPickerOpen) {
-        val lessonVm: LessonViewModel = viewModel()
-        val loadedBooks by lessonVm.books.collectAsStateWithLifecycle()
-        val allBooks = loadedBooks.orEmpty()
         val subjectBooks = allBooks.filter { it.subjectId == smartToday.subjectId || it.subjectId == null }
         SmartTodayTextbookDialog(
             books = if (smartToday.subjectId == null) allBooks else subjectBooks.ifEmpty { allBooks },
@@ -471,42 +541,114 @@ private fun LessonChatConversation(
             onClose = { bookPickerOpen = false },
             onOpen = onOpenTextbook?.let { open -> { id, page -> bookPickerOpen = false; open(id, page) } },
             onSelect = { source ->
-                val sources = (studyContext.sources.filterNot { it.id == source.id } + source)
+                val sources = (savedContext.sources.filterNot { it.id == source.id } + source)
                     .takeLast(AiContextEngine.MAX_SELECTED)
-                saveContext(studyContext.copy(sources = sources))
+                saveContext(savedContext.copy(sources = sources))
                 bookPickerOpen = false
+            },
+            onRemove = { source ->
+                dismissedPage = homeworkPage?.id
+                if (source != automaticPage) saveContext(savedContext.copy(sources = savedContext.sources - source))
             },
         )
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        smartTodayHeader?.invoke(keyboardVisible)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (smartToday != null && !keyboardVisible) {
-                IconButton(onClick = { bookPickerOpen = true }, enabled = !saving) {
-                    Icon(Icons.AutoMirrored.Outlined.MenuBook, w.t("Textbook", "Учебник", "Manual"))
-                }
+    if (smartToday != null && sourceDialogOpen) AiContextDialog(
+        vm, studyContext, sourceQuery, subjectId = smartToday.subjectId, onClose = { sourceDialogOpen = false },
+    ) { updated ->
+        if (automaticPage != null && automaticPage !in updated.sources) dismissedPage = automaticPage.id
+        saveContext(updated)
+    }
+    if (smartToday != null && choice?.remote == true && consentDialogOpen) SmartTodayCloudConsent(
+        choice.label, remoteConsent, historyConsent, turns.any { it.answer.isNotBlank() },
+        onClose = { consentDialogOpen = false },
+        onSave = { allow, includeHistory ->
+            remoteConsent = allow
+            historyConsent = allow && includeHistory
+            consentDialogOpen = false
+        },
+    )
+
+    fun pickFiles() {
+        attachmentError = false
+        runCatching {
+            pickDocuments.launch(arrayOf("image/*", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"))
+        }.onFailure { attachmentError = true }
+    }
+
+    fun startQuiz() {
+        if (choice?.remote == true && !remoteConsent) {
+            consentDialogOpen = true
+            return
+        }
+        val question = draft.trim().ifBlank {
+            w.t("Quiz me on this assignment.", "Проверь меня по этому заданию.", "Testează-mă pe această temă.")
+        }
+        send(ChatTurn(UUID.randomUUID().toString(), question, attachments = draftAttachments, quizRequest = true), isNew = true)
+    }
+
+    val modelSelector: @Composable () -> Unit = {
+        DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
+            modifier = Modifier.widthIn(max = 320.dp)) {
+            choices.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    onClick = { selectedModel = option.id; modelMenuOpen = false },
+                )
             }
-            if (!keyboardVisible) {
-                IconButton(enabled = canUseLocalAction && attachmentUris.size < 5, onClick = {
-                    attachmentError = false
-                    runCatching {
-                        pickDocuments.launch(arrayOf("image/*", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"))
-                    }.onFailure { attachmentError = true }
-                }) {
-                    Icon(Icons.Outlined.AttachFile, w.t("Attach photo or file", "Прикрепить фото или файл", "Atașează o fotografie sau un fișier"))
-                }
+            if (choices.isNotEmpty()) HorizontalDivider()
+            DropdownMenuItem(text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
+                onClick = { modelMenuOpen = false; onManageProvider() })
+        }
+    }
+    val chatTools: @Composable () -> Unit = {
+        if (smartToday != null && !keyboardVisible) {
+            val page = studyContext.sources.lastOrNull { it.page != null }?.page
+            IconButton(onClick = { bookPickerOpen = true }, enabled = !saving) {
+                Icon(Icons.AutoMirrored.Outlined.MenuBook, if (page == null) w.t("Textbook", "Учебник", "Manual")
+                    else w.t("Textbook, PDF page ${page.filePage}", "Учебник, страница PDF ${page.filePage}", "Manual, pagina PDF ${page.filePage}"),
+                    tint = if (page != null) MaterialTheme.colorScheme.primary else LocalContentColor.current)
             }
-            Spacer(Modifier.weight(1f))
-            if (!keyboardVisible) AiContextButton(
-                vm, studyContext, draft.ifBlank { turns.lastOrNull()?.takeUnless { it.tutorOpening }?.question ?: studyContext.topic },
-                enabled = !model.busy && !saving, subjectId = smartToday?.subjectId, compact = true, onSave = ::saveContext,
-            )
+        }
             Box {
                 IconButton(onClick = { chatMenuOpen = true }) {
                     Icon(Icons.Outlined.MoreVert, w.t("Chat options", "Действия в чате", "Opțiuni de chat"))
                 }
                 DropdownMenu(chatMenuOpen, onDismissRequest = { chatMenuOpen = false }) {
                     if (smartToday != null) {
+                        DropdownMenuItem(
+                            text = { Text(w.t("Take a photo", "Сфотографировать", "Fă o fotografie")) },
+                            enabled = canUseLocalAction && attachmentUris.size < 5 && pendingPhoto == null,
+                            onClick = { chatMenuOpen = false; takePhoto() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(w.t("Attach a file", "Прикрепить файл", "Atașează un fișier")) },
+                            enabled = canUseLocalAction && attachmentUris.size < 5,
+                            onClick = { chatMenuOpen = false; pickFiles() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            enabled = !model.busy,
+                            onClick = { chatMenuOpen = false; if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true },
+                        )
+                        if (choice?.remote == true) DropdownMenuItem(
+                            text = { Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud")) },
+                            enabled = !model.busy,
+                            onClick = { chatMenuOpen = false; consentDialogOpen = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(w.t("Study sources", "Учебные источники", "Surse de studiu")) },
+                            enabled = !model.busy && !saving,
+                            onClick = { chatMenuOpen = false; sourceDialogOpen = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (requestVisual) w.t("Turn off visualization", "Выключить визуализацию", "Oprește vizualizarea")
+                                else w.t("Visualize next answer", "Визуализировать следующий ответ", "Vizualizează răspunsul următor")) },
+                            enabled = !model.busy,
+                            onClick = { chatMenuOpen = false; requestVisual = !requestVisual },
+                        )
+                        DropdownMenuItem(text = { Text(w.t("Quiz", "Тест", "Test")) }, enabled = readyToSend,
+                            onClick = { chatMenuOpen = false; startQuiz() })
                         DropdownMenuItem(
                             text = { Text(w.t("Explain this assignment", "Объясни это задание", "Explică această temă")) },
                             onClick = {
@@ -552,30 +694,38 @@ private fun LessonChatConversation(
                         onClick = { chatMenuOpen = false; onManageProvider() },
                     )
                 }
+                if (smartToday != null) modelSelector()
             }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (smartTodayHeader != null) smartTodayHeader(keyboardVisible, chatTools)
+        else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!keyboardVisible) IconButton(enabled = canUseLocalAction && attachmentUris.size < 5, onClick = ::pickFiles) {
+                Icon(Icons.Outlined.AttachFile, w.t("Attach photo or file", "Прикрепить фото или файл", "Atașează o fotografie sau un fișier"))
+            }
+            Spacer(Modifier.weight(1f))
+            if (!keyboardVisible) AiContextButton(vm, studyContext, sourceQuery,
+                enabled = !model.busy && !saving, compact = true, onSave = ::saveContext)
+            chatTools()
         }
         if (wearEnabled) wearStatus?.let { status ->
             Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
         }
-        if (smartToday != null && !keyboardVisible && studyContext.sources.any { it.kind == AiSourceKind.TEXTBOOK }) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(studyContext.sources.filter { it.page != null }, key = { it.id }) { source ->
-                    val page = requireNotNull(source.page)
-                    val bookId = source.objectId.toLongOrNull()
-                    AssistChip(onClick = {
-                        if (bookId != null && onOpenTextbook != null) onOpenTextbook(bookId, page.filePage)
-                    }, enabled = bookId != null && onOpenTextbook != null, label = {
-                        Text(listOfNotNull(source.title.take(36), "PDF ${page.filePage}", source.section?.let { "§ $it" }).joinToString(" · "))
-                    })
-                }
-            }
-        }
         LazyColumn(
             state = list,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("lesson-chat-messages"),
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (smartToday != null && turns.isEmpty()) {
+                val selection = studyContext.sources.lastOrNull { it.page != null }
+                if (selection != null) item {
+                    val page = requireNotNull(selection.page)
+                    LessonTextButton(onClick = { bookPickerOpen = true }) {
+                        Text(selection.title.take(48) + " · PDF ${page.filePage}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             if (turns.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -590,6 +740,15 @@ private fun LessonChatConversation(
                         modifier = Modifier.widthIn(max = 480.dp).padding(horizontal = 12.dp),
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (smartToday != null && choice == null) {
+                        LessonTextButton(onClick = onManageProvider) {
+                            Text(w.t("Open model settings", "Открыть настройки модели", "Deschide setările modelului"))
+                        }
+                    } else if (smartToday != null && choice?.remote == true && !allowRemote) {
+                        LessonTextButton(onClick = { consentDialogOpen = true }) {
+                            Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud"))
+                        }
+                    }
                     if (smartToday != null && storageError && canSend) {
                         LessonTextButton(onClick = { send(ChatTurn("opening", openingPrompt, tutorOpening = true), isNew = true) }) {
                             Text(w.t("Retry", "Повторить", "Încearcă din nou"))
@@ -606,9 +765,15 @@ private fun LessonChatConversation(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) { SelectionContainer { Text(turn.question, Modifier.padding(12.dp)) } }
                     if (turn.context.sources.isNotEmpty()) {
+                        val textbook = turn.context.sources.firstOrNull { it.page != null }
+                        val bookId = textbook?.objectId?.toLongOrNull()
+                        val openPage = if (smartToday != null && bookId != null && onOpenTextbook != null) {
+                            Modifier.clickable { onOpenTextbook(bookId, requireNotNull(textbook.page).filePage) }
+                        } else Modifier
                         Text(
                             w.t("Selected sources: ", "Выбранные источники: ", "Surse selectate: ") +
                                 turn.context.sources.joinToString { ref -> ref.title + (ref.page?.let { " (PDF ${it.filePage})" } ?: "") },
+                            modifier = openPage,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -629,7 +794,8 @@ private fun LessonChatConversation(
                     }
                     val pending = turn.id == activeTurn
                     val streaming = pending && model.busy && model.answer.isNotBlank()
-                    val answer = if (streaming) model.answer else turn.answer
+                    val rawAnswer = if (streaming) model.answer else turn.answer
+                    val answer = if (smartToday == null) rawAnswer else readableBookCitations(rawAnswer, turn.context.sources, w)
                     if (answer.isNotBlank()) {
                         if (turn.visual == null && !streaming && turn.interruption == null)
                             AiVisualizationParser.parse(answer)?.let { AiAnswerVisualization(it) }
@@ -653,7 +819,7 @@ private fun LessonChatConversation(
                         if (turn.cards.isNotEmpty()) LessonChatFlashcards(turn.cards)
                         if (turn.answer.isNotBlank() && !(pending && model.busy)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { clipboard.setText(AnnotatedString(turn.answer)) }) {
+                                IconButton(onClick = { clipboard.setText(AnnotatedString(answer)) }) {
                                     Icon(Icons.Outlined.ContentCopy,
                                         w.t("Copy reply", "Копировать ответ", "Copiază răspunsul"),
                                         modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -740,7 +906,7 @@ private fun LessonChatConversation(
         ) {
             Column(Modifier.padding(10.dp)) {
                 if (!keyboardVisible) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    if (smartToday == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(Modifier.weight(1f)) {
                             LessonTextButton(enabled = !model.busy, onClick = {
@@ -750,18 +916,7 @@ private fun LessonChatConversation(
                                     modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
                             }
-                            DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
-                                modifier = Modifier.widthIn(max = 320.dp)) {
-                                choices.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                        onClick = { selectedModel = option.id; modelMenuOpen = false },
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
-                                    onClick = { modelMenuOpen = false; onManageProvider() })
-                            }
+                            modelSelector()
                         }
                         FilterChip(requestVisual, { requestVisual = !requestVisual }, enabled = !model.busy,
                             label = { Text(w.t("Visualize", "Визуализация", "Vizualizează"), maxLines = 1) })
@@ -782,7 +937,7 @@ private fun LessonChatConversation(
                     if (quizReportError) LessonTextButton(onClick = { quizReportRetry++ }) {
                         Text(w.t("Retry saving quiz results", "Сохранить результат теста повторно", "Reîncearcă salvarea rezultatului"))
                     }
-                    if (choice?.remote == true && appActionDraft == null && (analyticsDraft == null || analyticsDraft.explain)) {
+                    if (smartToday == null && choice?.remote == true && appActionDraft == null && (analyticsDraft == null || analyticsDraft.explain)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val isAnalytics = analyticsDraft != null
                             Checkbox(checked = if (isAnalytics) analyticsRemoteConsent else remoteConsent,
@@ -810,7 +965,7 @@ private fun LessonChatConversation(
                         }
                     }
                 }
-                if (keyboardVisible && draft.isNotBlank() && appActionDraft == null && analyticsDraft == null) {
+                if (smartToday == null && keyboardVisible && draft.isNotBlank() && appActionDraft == null && analyticsDraft == null) {
                     if (choice == null) LessonTextButton(onClick = onManageProvider) {
                         Text(w.t("Choose a model", "Выбрать модель", "Alege un model"))
                     }
@@ -831,6 +986,9 @@ private fun LessonChatConversation(
                             "Modelul a returnat o scenă nevalidă. Încearcă din nou sau alege alt model.",
                         )
                         smartToday != null && !storageError -> when (model.errorDetail) {
+                            "TEXTBOOK_VISION_REQUIRED" -> w.t("Choose a model that can read PDF page images.",
+                                "Выбери модель, которая принимает изображения страниц PDF.",
+                                "Alege un model care poate citi imaginile paginilor PDF.")
                             "CONTEXT_SOURCE_UNAVAILABLE" -> w.t("Check the selected textbook page or section, then retry.",
                                 "Проверь выбранную страницу или параграф и повтори запрос.",
                                 "Verifică pagina sau secțiunea selectată, apoi reîncearcă.")
@@ -852,14 +1010,6 @@ private fun LessonChatConversation(
                 if (!keyboardVisible && attachedScene != null) FilterChip(true, { attachedScene = null },
                     label = { Text(w.t("Scene attached", "Сцена приложена", "Scenă atașată")) })
 
-                if (!keyboardVisible && smartToday != null) {
-                    LessonTextButton(enabled = canSend, onClick = {
-                        val quizPrompt = draft.trim().ifBlank {
-                            w.t("Quiz me on this assignment.", "Проверь меня по этому заданию.", "Testează-mă pe această temă.")
-                        }
-                        send(ChatTurn(UUID.randomUUID().toString(), quizPrompt, attachments = draftAttachments, quizRequest = true), isNew = true)
-                    }) { Text(w.t("Quiz", "Тест", "Test")) }
-                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -867,7 +1017,7 @@ private fun LessonChatConversation(
                 ) {
                     TextField(
                         value = draft, onValueChange = { draft = it.take(4000) },
-                        modifier = Modifier.weight(1f), maxLines = if (keyboardVisible) 3 else 4,
+                        modifier = Modifier.weight(1f).testTag("lesson-chat-input"), maxLines = if (keyboardVisible) 3 else 4,
                         label = { Text(w.t("Message", "Сообщение", "Mesaj")) },
                         shape = MaterialTheme.shapes.large,
                         colors = TextFieldDefaults.colors(
@@ -880,8 +1030,12 @@ private fun LessonChatConversation(
                     if (isCurrentChatBusy) {
                         LessonTextButton(onClick = vm::cancel) { Text(w.t("Stop", "Стоп", "Oprește")) }
                     } else LessonButton(enabled = (draft.isNotBlank() || draftAttachments.isNotEmpty()) &&
-                        (canSend || (canUseLocalAction && (appActionDraft != null || analyticsDraft != null || imageDraft != null ||
+                        (canSend || (smartToday != null && readyToSend) || (canUseLocalAction && (appActionDraft != null || analyticsDraft != null || imageDraft != null ||
                             localSceneEdit(draft, if (asksForDiagonals(draft)) previousScene else previousSolid) != null))), onClick = {
+                        if (smartToday != null && choice?.remote == true && !remoteConsent) {
+                            consentDialogOpen = true
+                            return@LessonButton
+                        }
                         val question = draft.trim().ifBlank {
                             w.t("Help me study the attached material.",
                                 "Помоги разобраться в приложенном материале.", "Ajută-mă să înțeleg materialul atașat.")

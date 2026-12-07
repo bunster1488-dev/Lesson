@@ -12,10 +12,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
+import kotlin.math.min
 
 val SubjectColors = listOf(0xFFE7E7E9,0xFFBCED8F,0xFFABC5FF,0xFFFFC78E,0xFFD6B4FF,0xFFFFB3C1,0xFF91DFD2).map { Color(it) }
 val LocalLessonReducedMotion = staticCompositionLocalOf { false }
 val LocalLessonHaptics = staticCompositionLocalOf { true }
+
+internal fun contrastingAccentText(background: Color): Color {
+    val luminance = background.luminance() + 0.05f
+    val blackContrast = luminance / 0.05f
+    val whiteContrast = 1.05f / luminance
+    return if (blackContrast >= whiteContrast) Color.Black else Color.White
+}
+
+internal fun accentAgainst(accent: Color, background: Color, minimumContrast: Float): Color {
+    val backgroundLuminance = background.luminance() + .05f
+    fun contrast(color: Color): Float {
+        val luminance = color.luminance() + .05f
+        return max(luminance, backgroundLuminance) / min(luminance, backgroundLuminance)
+    }
+    if (contrast(accent) >= minimumContrast) return accent
+    val ink = contrastingAccentText(background)
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val fraction = (low + high) / 2f
+        if (contrast(lerp(accent, ink, fraction)) >= minimumContrast) high = fraction
+        else low = fraction
+    }
+    return lerp(accent, ink, high)
+}
 
 // Define every surface role so dialogs, menus, pickers and sheets share Lesson's
 // neutral palette instead of inheriting the Material default purple containers.
@@ -33,8 +60,8 @@ val LocalLessonHaptics = staticCompositionLocalOf { true }
     val accent = customAccent ?: if (usesSystemAccent) systemScheme?.primary ?: accents.first()
         else accents[preferences.accent.coerceIn(1,accents.lastIndex)]
     val accentOnPrimary = when {
-        customAccent != null -> if (accent.luminance() > 0.46f) Color(0xFF171719) else Color.White
-        usesSystemAccent -> systemScheme?.onPrimary ?: Color(0xFF171719)
+        customAccent != null -> contrastingAccentText(accent)
+        usesSystemAccent -> systemScheme?.onPrimary ?: contrastingAccentText(accent)
         else -> if (dark) Color(0xFF171719) else Color.White
     }
     val accentContainer = when {
@@ -44,7 +71,7 @@ val LocalLessonHaptics = staticCompositionLocalOf { true }
     }
     // Dynamic palette pairs can be too dim on some OEM palettes. Derive foreground from the
     // actual container luminance so no selected control renders dark text on a dark fill.
-    val onAccentContainer = if (accentContainer.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
+    val onAccentContainer = contrastingAccentText(accentContainer)
     val scheme = if(dark) darkColorScheme(
         primary=accent,onPrimary=accentOnPrimary,
         primaryContainer=accentContainer,onPrimaryContainer=onAccentContainer,

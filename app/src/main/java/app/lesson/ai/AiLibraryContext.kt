@@ -110,6 +110,7 @@ internal class AiLibraryContext(private val app: Context, private val database: 
     suspend fun resolve(
         question: String, context: AiStudyContext, supplied: List<AiSourceMaterial>, limit: Int = AiContextEngine.MAX_SELECTED,
         indexedOnly: Boolean = false,
+        illustratedPages: Set<Pair<Long, Int>> = emptySet(),
     ): List<StudySnippet> = withContext(Dispatchers.IO) {
         val section = if (indexedOnly) null else section(context, question)
         val selected = context.sources.distinctBy { it.id }.take(limit)
@@ -128,13 +129,19 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                         (LocalDocumentText.extract(app, Uri.parse(book.uri), book.mimeType, book.title) as? app.lesson.library.DocumentTextExtraction.Success)
                             ?.pages?.firstOrNull { it.pageIndex == page.pdfIndex }?.text
                     } else null
-                    val scanned = if (indexed.isNullOrBlank() && fromFile.isNullOrBlank() &&
+                    val hasPageImage = (book.id to page.pdfIndex) in illustratedPages
+                    val scanned = if (!hasPageImage && indexed.isNullOrBlank() && fromFile.isNullOrBlank() &&
                         (book.mimeType.equals("application/pdf", true) || book.title.endsWith(".pdf", true)))
                         LocalDocumentText.ocrPdfPage(app, Uri.parse(book.uri), page.pdfIndex) else null
-                    val extracted = indexed ?: fromFile ?: scanned ?: return@mapNotNull null
-                    val note = StudyNote(book.id, book.title, extracted, book.id, page.filePage)
-                    excerpt(question, context, note, ref.section ?: section.takeIf { limit == AiContextEngine.MAX_SELECTED })
-                        ?.copy(printedPage = page.printedLabel, ocr = scanned != null, explicitRef = ref)
+                    val extracted = indexed ?: fromFile ?: scanned
+                    val snippet = extracted?.let {
+                        val note = StudyNote(book.id, book.title, it, book.id, page.filePage)
+                        excerpt(question, context, note, ref.section ?: section.takeIf { limit == AiContextEngine.MAX_SELECTED })
+                    }
+                    if (snippet != null) snippet.copy(printedPage = page.printedLabel, ocr = scanned != null, explicitRef = ref)
+                    else if (hasPageImage) StudySnippet(book.id, book.title, "", book.id, page.filePage,
+                        printedPage = page.printedLabel, explicitRef = ref)
+                    else null
                 }
                 AiSourceKind.NOTE -> {
                     val note = id?.let { readNotes(it).singleOrNull() } ?: return@mapNotNull null

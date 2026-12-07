@@ -500,13 +500,18 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             try {
+                var selectedBookImages = emptyMap<Pair<Long, Int>, RemoteBookPageImage>()
                 val localSnippets = kotlinx.coroutines.runBlocking {
                     preparationJob = coroutineContext[kotlinx.coroutines.Job]
                     try {
                         if (operationCancellation.get()) throw CancellationException()
+                        if (useRemote && includeVisualBookPages) {
+                            selectedBookImages = renderBookPageImages(app, database, textContext.sources, operationCancellation)
+                        }
                         when {
                             textContext.sources.isNotEmpty() -> libraryContext.resolve(
                                 prompt, textContext, selectedMaterials, packSourceLimit, indexedOnly = mode == AiMode.FIND_HOMEWORK_PAGE,
+                                illustratedPages = selectedBookImages.keys,
                             )
                             useAutomaticSources && (useNotes || useTextbooks) ->
                                 libraryContext.suggest(prompt, studyContext, subjectId, useNotes, useTextbooks)
@@ -530,7 +535,12 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     .take(packSourceLimit)
                 val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation,
                     readImagesOnDevice = smartToday != null)
-                val pageImages = if (useRemote && includeVisualBookPages) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
+                val pageImages = if (useRemote && includeVisualBookPages && textContext.sources.isEmpty()) {
+                    kotlinx.coroutines.runBlocking {
+                        renderBookPageImages(app, database, localSnippets.mapNotNull(StudySnippet::ref), operationCancellation)
+                    }.values.toList()
+                } else selectedBookImages.values.toList()
+                val needsPageImages = localSnippets.any { it.bookId != null && it.text.isBlank() }
                 val imagesUsed = preparedAttachments.images.mapNotNull { it.sourceId }.toSet()
                 require(!spec.needsSource || snippets.isNotEmpty() || imagesUsed.isNotEmpty()) { "CONTEXT_SOURCE_UNAVAILABLE" }
                 require(attachmentIds.all { it in imagesUsed }) { "ATTACHMENT_READ_FAILED" }
@@ -578,7 +588,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 fun request(input: String, instructions: String, repair: Boolean = false): String {
                     val engine: AiProvider = if (useRemote) RemoteAiProvider(
                         remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images,
-                        singleRequest = repair,
+                        singleRequest = repair, allowBookTextFallback = !needsPageImages,
                         systemPrompt = instructions, streamText = !spec.structured,
                         responseTokenLimit = when (mode) {
                             AiMode.STUDY_PACK -> 4096
@@ -706,6 +716,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         is RemoteAiHttpException -> when (error.status) {
                             402, 429 -> "REMOTE_QUOTA"
                             408 -> "REMOTE_TIMEOUT"
+                            400, 404, 415, 422 -> if (error.bookImagesRequired) "TEXTBOOK_VISION_REQUIRED" else "AI API HTTP ${error.status}"
                             else -> "AI API HTTP ${error.status}"
                         }
                         is java.net.SocketTimeoutException -> "REMOTE_TIMEOUT"
@@ -714,7 +725,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     val problem = when (detail) {
                         "PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT" -> AiProblem.PROMPT
-                        "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD" -> AiProblem.ATTACHMENT
+                        "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD",
+                        "TEXTBOOK_VISION_REQUIRED" -> AiProblem.ATTACHMENT
                         else -> AiProblem.INFERENCE
                     }
                     mutable.update { it.copy(retrying = false, errorDetail = detail, problem = problem, phase = AiSessionPhase.FAILED) }
@@ -912,58 +924,6 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 }
             } finally { runCatching { descriptor.close() } }
         } finally { temporary.delete() }
-    }
-
-    private fun renderRelevantBookPages(snippets: List<StudySnippet>, cancellation: AtomicBoolean): List<RemoteBookPageImage> {
-        val pages = snippets.filter { it.bookId != null && it.pageNumber != null }.distinctBy { it.bookId to it.pageNumber }.take(2)
-        if (pages.isEmpty()) return emptyList()
-        val output = mutableListOf<RemoteBookPageImage>()
-        for ((bookId, bookPages) in pages.groupBy { it.bookId }) {
-            if (cancellation.get()) throw CancellationException()
-            val book = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { database.dao().book(bookId!!) } ?: continue
-            if (!book.mimeType.contains("pdf", true) && !book.title.endsWith(".pdf", true)) continue
-            val temporary = File.createTempFile("lesson-ai-page-", ".pdf", app.cacheDir)
-            try {
-                app.contentResolver.openInputStream(Uri.parse(book.uri))?.use { input ->
-                    FileOutputStream(temporary).use { sink ->
-                        val buffer = ByteArray(64 * 1024)
-                        var total = 0L
-                        while (true) {
-                            if (cancellation.get()) throw CancellationException()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > 32L * 1024 * 1024) error("Textbook PDF exceeds visual page limit")
-                            sink.write(buffer, 0, count)
-                        }
-                    }
-                } ?: continue
-                val descriptor = ParcelFileDescriptor.open(temporary, ParcelFileDescriptor.MODE_READ_ONLY)
-                try {
-                    PdfRenderer(descriptor).use { pdf ->
-                        bookPages.forEach { source ->
-                        if (cancellation.get()) throw CancellationException()
-                        val pageIndex = source.pageNumber!! - 1
-                        if (pageIndex < pdf.pageCount) pdf.openPage(pageIndex).use { page ->
-                            val scale = minOf(1024f / page.width, 1600f / page.height, 1f)
-                            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                            try {
-                                bitmap.eraseColor(android.graphics.Color.WHITE)
-                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                val bytes = ByteArrayOutputStream().use { stream -> bitmap.compress(Bitmap.CompressFormat.JPEG, 78, stream); stream.toByteArray() }
-                                if (bytes.size <= 900_000) output += RemoteBookPageImage(source.title, pageIndex + 1, bytes)
-                            } finally { bitmap.recycle() }
-                        }
-                        }
-                    }
-                } finally { runCatching { descriptor.close() } }
-            } catch (cancelledError: CancellationException) {
-                throw cancelledError
-            } catch (_: Exception) {
-                // Keep text RAG available if this PDF cannot be rendered by the document provider.
-            } finally { temporary.delete() }
-        }
-        return output
     }
 
     @Synchronized fun removeModel() {

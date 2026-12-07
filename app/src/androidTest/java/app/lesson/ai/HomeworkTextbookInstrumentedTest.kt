@@ -1,6 +1,14 @@
 package app.lesson.ai
 
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfDocument
+import androidx.core.content.FileProvider
 import androidx.room.Room
+import app.lesson.ui.Words
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lesson.data.BookEntity
@@ -79,4 +87,47 @@ class HomeworkTextbookInstrumentedTest {
             db.close()
         }
     }
+    @Test fun selectedScannedPageReachesVisionWithoutAnOcrExcerpt() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build().use { db ->
+            val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+            val file = File.createTempFile("test-book-", ".pdf", folder)
+            try {
+                val pdf = PdfDocument()
+                try {
+                    (1..2).forEach { number ->
+                        val page = pdf.startPage(PdfDocument.PageInfo.Builder(200, 240, number).create())
+                        val paint = Paint().apply { color = if (number == 1) Color.RED else Color.BLUE }
+                        page.canvas.drawRect(10f, 10f, 190f, 230f, paint)
+                        pdf.finishPage(page)
+                    }
+                    file.outputStream().use(pdf::writeTo)
+                } finally {
+                    pdf.close()
+                }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val id = db.dao().upsertBook(BookEntity(title = "Математика", uri = uri.toString()))
+                val page = AiSourceRef(AiSourceKind.TEXTBOOK, id.toString(), "Математика", AiPage(1, "17"))
+                val images = renderBookPageImages(context, db, listOf(page), AtomicBoolean(false))
+                val rendered = images.getValue(id to 1)
+                assertEquals(2, rendered.pageNumber)
+                val image = BitmapFactory.decodeByteArray(rendered.jpegBytes, 0, rendered.jpegBytes.size)
+                try {
+                    val middle = image.getPixel(image.width / 2, image.height / 2)
+                    assertTrue(Color.blue(middle) > 200 && Color.red(middle) < 50)
+                } finally {
+                    image.recycle()
+                }
+                val resolved = AiLibraryContext(context, db).resolve(
+                    "Упражнение 12", AiStudyContext(sources = listOf(page)), emptyList(), illustratedPages = images.keys,
+                ).single()
+                assertEquals(page.id, resolved.sourceId)
+                assertTrue(resolved.text.isBlank())
+                assertEquals("Проверка (Математика, стр. 17)", readableBookCitations("Проверка [book:$id:1]", listOf(page), Words("ru")))
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
 }

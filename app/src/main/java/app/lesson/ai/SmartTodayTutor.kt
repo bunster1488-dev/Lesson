@@ -3,6 +3,7 @@ package app.lesson.ai
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +29,10 @@ import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalWords
+import app.lesson.ui.Words
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,6 +44,7 @@ internal data class SmartTodayTutorContext(
     val assignment: String,
     val plannedMinutes: Int,
     val completedWork: List<String> = emptyList(),
+    val homeworkId: Long? = null,
 ) {
     val chatId get() = smartTodayChatId(sessionStartedAt, stepIndex)
 
@@ -92,12 +99,14 @@ internal fun SmartTodayTextbookDialog(
     onClose: () -> Unit,
     onOpen: ((Long, Int) -> Unit)?,
     onSelect: (AiSourceRef) -> Unit,
+    onRemove: (AiSourceRef) -> Unit,
 ) {
     val words = LocalWords.current
-    var bookId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val activePage = selectedSources.lastOrNull { it.kind == AiSourceKind.TEXTBOOK }
+    var bookId by rememberSaveable { mutableStateOf(activePage?.objectId?.toLongOrNull()) }
     var menu by remember { mutableStateOf(false) }
-    var pageText by rememberSaveable { mutableStateOf("1") }
-    var section by rememberSaveable { mutableStateOf("") }
+    var pageText by rememberSaveable { mutableStateOf(activePage?.page?.filePage?.toString() ?: "1") }
+    var section by rememberSaveable { mutableStateOf(activePage?.section.orEmpty()) }
     val book = books.firstOrNull { it.id == bookId } ?: books.firstOrNull { current ->
         selectedSources.any { it.kind == AiSourceKind.TEXTBOOK && it.objectId == current.id.toString() }
     } ?: books.singleOrNull()
@@ -128,6 +137,12 @@ internal fun SmartTodayTextbookDialog(
                                     menu = false
                                 })
                             }
+                        }
+                    }
+                    selectedSources.filter { it.kind == AiSourceKind.TEXTBOOK }.forEach { source ->
+                        LessonTextButton(onClick = { onRemove(source) }) {
+                            val folio = requireNotNull(source.page).filePage
+                            Text(words.t("Remove PDF page $folio", "Убрать страницу PDF $folio", "Elimină pagina PDF $folio"))
                         }
                     }
                     if (isPdf) {
@@ -189,4 +204,50 @@ internal fun SmartTodayChatQuiz(quiz: ChatQuiz, onAnswer: (Int, Int) -> Unit) {
             }
         }
     }
+}
+
+private val bookCitation = Regex("""(?i)\[(?:book|textbook):(\d+):(\d+)(?::section:[0-9.]+)?]""")
+
+internal fun readableBookCitations(answer: String, sources: List<AiSourceRef>, words: Words): String =
+    bookCitation.replace(answer) { citation ->
+        val (_, id, index) = citation.groupValues
+        val source = sources.firstOrNull { it.kind == AiSourceKind.TEXTBOOK && it.objectId == id &&
+            it.page?.pdfIndex?.toString() == index }
+        val page = source?.page ?: return@replace ""
+        val label = page.printedLabel?.let { words.t("p. $it", "стр. $it", "p. $it") }
+            ?: "PDF ${page.filePage}"
+        "(${source.title}, $label)"
+    }
+
+@Composable
+internal fun SmartTodayCloudConsent(
+    provider: String, allow: Boolean, includeHistory: Boolean, canShareHistory: Boolean,
+    onClose: () -> Unit, onSave: (Boolean, Boolean) -> Unit,
+) {
+    val words = LocalWords.current
+    var share by rememberSaveable(provider) { mutableStateOf(allow) }
+    var history by rememberSaveable(provider) { mutableStateOf(includeHistory) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(words.t("Share with the cloud model", "Отправка в облако", "Trimitere către modelul cloud")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(provider, style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(share, { share = it })
+                    Text(words.t("Send the assignment, question, selected PDF page images and attachments.",
+                        "Передавать задание, вопрос, изображения выбранных страниц PDF и вложения.",
+                        "Trimite tema, întrebarea, imaginile paginilor PDF selectate și atașamentele."))
+                }
+                if (canShareHistory) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(history, { history = it }, enabled = share)
+                    Text(words.t("Also send up to three recent exchanges and their attachments.",
+                        "Также передавать до трёх последних обменов и их вложения.",
+                        "Trimite și până la trei schimburi recente, cu atașamentele lor."))
+                }
+            }
+        },
+        confirmButton = { LessonTextButton(onClick = { onSave(share, canShareHistory && history) }) { Text(words.save) } },
+        dismissButton = { LessonTextButton(onClick = onClose) { Text(words.cancel) } },
+    )
 }

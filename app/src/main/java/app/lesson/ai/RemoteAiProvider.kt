@@ -17,6 +17,7 @@ internal class RemoteAiProvider(
     private val pageImages: List<RemoteBookPageImage> = emptyList(),
     private val chatImages: List<RemoteChatImage> = emptyList(),
     private val singleRequest: Boolean = false,
+    private val allowBookTextFallback: Boolean = true,
     private val rawPrompt: Boolean = false,
     private val responseTokenLimit: Int = 1024,
     private val diaryVision: Boolean = false,
@@ -96,10 +97,13 @@ internal class RemoteAiProvider(
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readBounded() }.orEmpty()
                 if (status !in 200..299) {
                     val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
-                    val failure = request.httpFailure(status, error)
+                    val rejectedImage = status in setOf(400, 404, 415, 422)
+                    val failure = request.httpFailure(status, error,
+                        bookImagesRequired = rejectedImage && pageImages.isNotEmpty() && !allowBookTextFallback)
+                    if (failure.bookImagesRequired) throw failure
                     if (singleRequest) throw failure
                     if (chatImages.isNotEmpty() && status in setOf(400, 404, 415, 422)) throw failure
-                    if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404)) {
+                    if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404, 415, 422)) {
                         visionFallbackTried = true
                         requestPayload = payload(fullPrompt)
                         onRetry(0, 0)
@@ -180,7 +184,9 @@ internal class RemoteAiProvider(
 
 internal data class RemoteBookPageImage(val title: String, val pageNumber: Int, val jpegBytes: ByteArray)
 
-private fun HttpURLConnection.httpFailure(status: Int, error: JSONObject?): RemoteAiHttpException {
+private fun HttpURLConnection.httpFailure(
+    status: Int, error: JSONObject?, bookImagesRequired: Boolean = false,
+): RemoteAiHttpException {
     val metadata = error?.optJSONObject("metadata")
     val metadataHeaders = metadata?.optJSONObject("headers")
     fun header(name: String): String? = getHeaderField(name)?.takeIf { it.isNotBlank() }
@@ -196,6 +202,7 @@ private fun HttpURLConnection.httpFailure(status: Int, error: JSONObject?): Remo
         limitSource = metadata?.optString("limit_source").orEmpty().ifBlank { metadata?.optString("reason").orEmpty() },
         errorCode = error?.optString("code").orEmpty(),
         providerMessage = message.take(300),
+        bookImagesRequired = bookImagesRequired,
     )
 }
 
@@ -207,6 +214,7 @@ internal class RemoteAiHttpException(
     val limitSource: String = "",
     val errorCode: String = "",
     val providerMessage: String = "",
+    val bookImagesRequired: Boolean = false,
 ) : IOException(message) {
     val retryable = status == 408 || status == 409 || status == 425 || status == 429 || status in 500..599
 }

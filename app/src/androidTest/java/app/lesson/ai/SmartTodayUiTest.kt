@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -68,9 +69,9 @@ class SmartTodayUiTest {
             compose.waitUntil(10_000) { vm.state.value.plan?.steps?.singleOrNull()?.targetId == "homework:$id" }
             compose.onNodeWithTag("smart-today-open").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("smart-today-session-tasks").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("smart-today-session-details").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("smart-today-session-tasks").performClick()
+            openSessionTasks()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("smart-today-homework-done").fetchSemanticsNodes().isNotEmpty()
             }
@@ -79,9 +80,7 @@ class SmartTodayUiTest {
             compose.onNodeWithTag("smart-today-homework-done").assertIsNotEnabled()
             compose.onNodeWithTag("smart-today-resume").performScrollTo().performClick()
             compose.waitUntil(10_000) { vm.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
-            if (compose.onAllNodesWithTag("smart-today-session-tasks").fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithTag("smart-today-session-tasks").performClick()
-            }
+            if (compose.onAllNodesWithTag("smart-today-session-details").fetchSemanticsNodes().isNotEmpty()) openSessionTasks()
             compose.onNodeWithTag("smart-today-homework-done").performScrollTo().performClick()
             compose.waitUntil(10_000) { vm.state.value.run?.finished == true }
             compose.waitUntil(10_000) { runBlocking {
@@ -161,12 +160,15 @@ class SmartTodayUiTest {
                 assertEquals(24, saved.plan.steps.sumOf { it.plannedMinutes })
             }
             capture("tutor")
+            compose.onNodeWithTag("smart-today-session-expanded").assertDoesNotExist()
+            compose.onNodeWithTag("lesson-chat-messages").assertIsDisplayed()
+            compose.onNodeWithTag("smart-today-session-details").performClick()
             compose.onNodeWithTag("smart-today-tutor-pause").performClick()
             compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.PAUSED }
             capture("break")
             compose.onNodeWithTag("smart-today-resume").performScrollTo().performClick()
             compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
-            compose.onNodeWithTag("smart-today-session-tasks").performClick()
+            openSessionTasks()
             compose.onNodeWithTag("smart-today-homework-done").performScrollTo().performClick()
             compose.waitUntil(10_000) { model.state.value.run?.awaitingNext == true }
             capture("subject-finished")
@@ -189,4 +191,11 @@ class SmartTodayUiTest {
             }
         }
     }
+    private fun openSessionTasks() {
+        if (compose.onAllNodesWithTag("smart-today-session-expanded").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("smart-today-session-details").performClick()
+        }
+        compose.onNodeWithTag("smart-today-session-tasks").performClick()
+    }
+
 }
