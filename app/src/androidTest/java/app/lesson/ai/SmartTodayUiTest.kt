@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -162,6 +164,11 @@ class SmartTodayUiTest {
             capture("tutor")
             compose.onNodeWithTag("smart-today-session-expanded").assertDoesNotExist()
             compose.onNodeWithTag("lesson-chat-messages").assertIsDisplayed()
+            compose.onNodeWithTag("lesson-chat-input").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Chat options").performClick()
+            compose.onNodeWithText("Take a photo").assertIsDisplayed()
+            compose.onNodeWithText("Attach a file").assertIsDisplayed()
+            proof.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             compose.onNodeWithTag("smart-today-session-details").performClick()
             compose.onNodeWithTag("smart-today-tutor-pause").performClick()
             compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.PAUSED }

@@ -141,6 +141,8 @@ internal fun SmartTodayScreen(
     val active = state.run?.takeUnless { it.finished }
     val finished = state.run?.takeIf { it.finished }
     var reportSession by rememberSaveable { mutableStateOf<Long?>(null) }
+    var cloudAccess by rememberSaveable(active?.startedAt) { mutableStateOf<ChatCloudAccess?>(null) }
+    var chatModelId by rememberSaveable(active?.startedAt) { mutableStateOf<String?>(null) }
     var showTasks by rememberSaveable(active?.startedAt, active?.position) { mutableStateOf(false) }
     val reportRun = finished?.takeIf { it.startedAt == reportSession }
     val tutorState = rememberSaveableStateHolder()
@@ -216,7 +218,8 @@ internal fun SmartTodayScreen(
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             if (!history && !showTasks && active?.timingStatus == SmartTimingStatus.ACTIVE) {
                 tutorState.SaveableStateProvider(smartTodayChatId(active.startedAt, active.position)) {
-                    SmartTodaySessionChat(active, state, vm, onManageProvider, onOpenTextbook) { showTasks = true }
+                    SmartTodaySessionChat(active, state, vm, onManageProvider, onOpenTextbook,
+                        cloudAccess, { cloudAccess = it }, chatModelId, { chatModelId = it }) { showTasks = true }
                 }
                 return@Box
             }

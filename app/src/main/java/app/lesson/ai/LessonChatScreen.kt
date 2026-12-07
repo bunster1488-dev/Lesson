@@ -52,13 +52,19 @@ import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonViewModel
 import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
+import app.lesson.ui.accentAgainst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.util.UUID
 
-private data class ChatModelChoice(val id: String, val label: String, val remote: Boolean, val profile: String? = null)
+private data class ChatModelChoice(
+    val id: String, val label: String, val remote: Boolean, val profile: String? = null,
+    val endpoint: String = "", val modelId: String = "",
+) {
+    val accessKey get() = "$id|$endpoint|$modelId"
+}
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -163,10 +169,13 @@ private fun LessonChatConversation(
     val named = remember(context) { RemoteAiConfigStore.namedProviders(context) }
     val choices = buildList {
         if (model.modelName.isNotBlank()) add(ChatModelChoice("local", model.modelName, false))
-        if (model.remoteEnabled && defaultRemote != null) add(ChatModelChoice("cloud", defaultRemote.model, true))
-        named.forEach { profile -> add(ChatModelChoice("named:${profile.name}", "${profile.name} · ${profile.model}", true, profile.name)) }
+        if (model.remoteEnabled && defaultRemote != null) add(ChatModelChoice(
+            "cloud", defaultRemote.model, true, endpoint = defaultRemote.endpoint, modelId = defaultRemote.model))
+        named.forEach { profile -> add(ChatModelChoice("named:${profile.name}", "${profile.name} · ${profile.model}", true,
+            profile.name, profile.endpoint, profile.model)) }
     }
-    val choice = choices.firstOrNull { it.id == selectedModel } ?: choices.firstOrNull()
+    val chosenId = if (smartToday != null) smartTodayActions?.chatModelId else selectedModel
+    val choice = choices.firstOrNull { it.id == chosenId } ?: choices.firstOrNull()
 
     val turns = conversation?.turns.orEmpty()
     val savedContext = smartToday?.studyContext(conversation?.context, w.language)
@@ -196,7 +205,7 @@ private fun LessonChatConversation(
     }
     var dismissedPage by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
     val automaticPage = homeworkPage?.takeIf { source ->
-        source.id != dismissedPage && savedContext.sources.none { it.kind == AiSourceKind.TEXTBOOK } &&
+        source.id != dismissedPage && savedContext.textbook == null && savedContext.sources.none { it.kind == AiSourceKind.TEXTBOOK } &&
             savedContext.sources.size < AiContextEngine.MAX_SELECTED
     }
     val studyContext = automaticPage?.let { savedContext.copy(sources = savedContext.sources + it) } ?: savedContext
@@ -253,10 +262,14 @@ private fun LessonChatConversation(
         attachmentUris = attachmentUris + added.map(Uri::toString)
     }
     val list = rememberLazyListState()
-    var remoteConsent by remember(chatId, choice?.id) { mutableStateOf(false) }
-    var analyticsRemoteConsent by remember(chatId, choice?.id) { mutableStateOf(false) }
-    var historyConsent by remember(chatId, choice?.id) { mutableStateOf(false) }
-    val allowRemote = choice?.remote == true && remoteConsent
+    var chatCloudAccess by rememberSaveable(chatId) { mutableStateOf<ChatCloudAccess?>(null) }
+    val cloudAccess = (if (smartToday != null) smartTodayActions?.cloudAccess else chatCloudAccess)
+        ?.takeIf { it.provider == choice?.accessKey }
+    var analyticsRemoteConsent by remember(chatId, choice?.accessKey) { mutableStateOf(false) }
+    val allowRemote = choice?.remote == true && cloudAccess != null
+    val historyConsent = cloudAccess?.history == true
+    var consentDialogOpen by rememberSaveable(chatId, choice?.accessKey) { mutableStateOf(false) }
+    var pendingCloudTurn by remember(chatId, choice?.accessKey) { mutableStateOf<ChatTurn?>(null) }
     val appActionDraft = remember(draft, smartToday != null) {
         if (smartToday == null) LessonChatAppActions.intent(draft) else null
     }
@@ -285,6 +298,15 @@ private fun LessonChatConversation(
         }
     }
     fun send(turn: ChatTurn, isNew: Boolean) {
+        val requestedBook = if (smartToday != null && studyContext.textbook == null &&
+            wholeTextbookRequest.containsMatchIn(turn.question)) {
+            val openBook = studyContext.sources.firstOrNull { it.kind == AiSourceKind.TEXTBOOK }?.objectId?.toLongOrNull()
+            openBook ?: allBooks.filter { it.subjectId == smartToday.subjectId && it.isHomeworkPdf() }.singleOrNull()?.id
+        } else null
+        val requestContext = if (requestedBook == null) studyContext else studyContext.copy(
+            textbook = ChatTextbook(requestedBook),
+            sources = studyContext.sources.filterNot { it.kind == AiSourceKind.TEXTBOOK },
+        )
         val appAction = LessonChatAppActions.intent(turn.question).takeIf { smartToday == null }
         val scheduling = if (appAction == null) {
             LessonChatScheduling.intent(turn.question) ?: LessonChatScheduling.studyFollowUp(turn.question).takeIf {
@@ -307,7 +329,7 @@ private fun LessonChatConversation(
         val canExplain = choice != null && (!choice.remote || explainRemotely)
         scope.launch {
             try {
-                val savedTurn = if (analytics == null && appAction == null) turn.copy(context = studyContext) else turn.copy(
+                val savedTurn = if (analytics == null && appAction == null) turn.copy(context = requestContext) else turn.copy(
                     context = AiStudyContext(), visualRequest = false, visualContext = null,
                 )
                 if (isNew && turn.tutorOpening) {
@@ -394,7 +416,7 @@ private fun LessonChatConversation(
                 ) {
                     activeTurn = turn.id
                     sessionFlashcards(SmartTodayTutorMessage(
-                        smartToday, turn.id, turn.question, studyContext, allowRemote, choice?.profile,
+                        smartToday, turn.id, turn.question, requestContext, allowRemote, choice?.profile,
                         history.filter { it.quiz?.completed ?: it.answer.isNotBlank() }.takeLast(if (allowRemote) 3 else 6),
                         attachments = (turn.attachments + recentAttachments).distinctBy { it.uri }.take(5),
                     ))
@@ -403,7 +425,7 @@ private fun LessonChatConversation(
                 if (smartToday != null && scheduling == null && !turn.tutorOpening && !turn.visualRequest &&
                     !turn.quizRequest && !turn.flashcardRequest) {
                     val handled = smartTodayActions?.onMessage?.invoke(SmartTodayTutorMessage(
-                        smartToday, turn.id, turn.question, studyContext, allowRemote, choice?.profile,
+                        smartToday, turn.id, turn.question, requestContext, allowRemote, choice?.profile,
                         history.filter { it.answer.isNotBlank() }.takeLast(3),
                     ))
                     if (handled == true) return@launch
@@ -430,7 +452,7 @@ private fun LessonChatConversation(
                         history.takeLast(1).map { it.copy(question = it.question.take(120), answer = it.answer.take(160)) }
                     } else history,
                     chatRemoteProfile = choice?.profile, requireRemote = choice?.remote == true,
-                    context = if (scheduling != null) AiStudyContext(language = w.language) else studyContext, mode = mode,
+                    context = if (scheduling != null) AiStudyContext(language = w.language) else requestContext, mode = mode,
                     smartToday = smartToday?.let { SmartTodayTutorInput(it, turn.tutorOpening) },
                     chatInteractive = turn.quizRequest || turn.flashcardRequest,
                     saveInterrupted = { partial, reason -> store.interrupt(chatId, turn.id, partial, reason) },
@@ -445,7 +467,7 @@ private fun LessonChatConversation(
                         AiMode.GENERATE_QUIZ -> { result ->
                             val questions = result.blocks.map { it.content as AiBlockContent.Quiz }
                             val topic = result.blocks.firstNotNullOfOrNull { it.topicId.takeIf(String::isNotBlank) }
-                                ?: studyContext.topic.ifBlank { studyContext.subject }
+                                ?: requestContext.topic.ifBlank { requestContext.subject }
                             store.answer(chatId, turn.id, w.t("Practice quiz", "Проверочный тест", "Test de exersare"),
                                 quiz = ChatQuiz(topic, questions))
                         }
@@ -464,7 +486,9 @@ private fun LessonChatConversation(
                         else -> null
                     },
                 ) { answer ->
-                    store.answer(chatId, turn.id, answer)
+                    val retrievedPages = if (requestContext.textbook?.sendFullPdf == false)
+                        vm.state.value.sources.mapNotNull(StudySnippet::ref) else null
+                    store.answer(chatId, turn.id, answer, usedSources = retrievedPages)
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -475,11 +499,24 @@ private fun LessonChatConversation(
         }
     }
 
+    fun submit(turn: ChatTurn, allowLocalAction: Boolean = false) {
+        if (choice?.remote == true && !allowRemote && !allowLocalAction) {
+            pendingCloudTurn = turn
+            consentDialogOpen = true
+        } else send(turn, isNew = true)
+    }
+
     val openingPrompt = w.t("Start helping me with this study block.",
         "Помоги начать работу над этим заданием.", "Ajută-mă să încep lucrul la această temă.")
     var openingAttempted by remember(chatId) { mutableStateOf(false) }
-    LaunchedEffect(chatId, canSend, turns.isEmpty()) {
-        if (smartToday != null && canSend && turns.isEmpty() && !openingAttempted) {
+    LaunchedEffect(chatId, canSend, turns.isEmpty(), pendingCloudTurn) {
+        if (!canSend) return@LaunchedEffect
+        val queued = pendingCloudTurn
+        if (queued != null) {
+            pendingCloudTurn = null
+            openingAttempted = true
+            send(queued, isNew = true)
+        } else if (smartToday != null && turns.isEmpty() && !openingAttempted && studyContext.textbook == null) {
             openingAttempted = true
             send(ChatTurn("opening", openingPrompt, tutorOpening = true), isNew = true)
         }
@@ -531,19 +568,25 @@ private fun LessonChatConversation(
     var wearSending by remember(chatId) { mutableStateOf(false) }
     var wearStatus by remember(chatId) { mutableStateOf<String?>(null) }
     var sourceDialogOpen by rememberSaveable(chatId) { mutableStateOf(false) }
-    var consentDialogOpen by rememberSaveable(chatId) { mutableStateOf(false) }
     val sourceQuery = draft.ifBlank { turns.lastOrNull()?.takeUnless { it.tutorOpening }?.question ?: studyContext.topic }
     if (smartToday != null && bookPickerOpen) {
         val subjectBooks = allBooks.filter { it.subjectId == smartToday.subjectId || it.subjectId == null }
         SmartTodayTextbookDialog(
             books = if (smartToday.subjectId == null) allBooks else subjectBooks.ifEmpty { allBooks },
             selectedSources = studyContext.sources,
+            textbook = studyContext.textbook,
+            supportsWholePdf = choice?.remote == true && supportsFullTextbook(choice.endpoint),
+            onSelectTextbook = { selected ->
+                val remaining = savedContext.sources.filterNot { it.kind == AiSourceKind.TEXTBOOK }
+                saveContext(savedContext.copy(sources = remaining, textbook = selected))
+                bookPickerOpen = false
+            },
             onClose = { bookPickerOpen = false },
             onOpen = onOpenTextbook?.let { open -> { id, page -> bookPickerOpen = false; open(id, page) } },
             onSelect = { source ->
-                val sources = (savedContext.sources.filterNot { it.id == source.id } + source)
-                    .takeLast(AiContextEngine.MAX_SELECTED)
-                saveContext(savedContext.copy(sources = sources))
+                val remaining = savedContext.sources.filterNot { it.kind == AiSourceKind.TEXTBOOK && it.objectId == source.objectId }
+                val sources = listOf(source) + remaining.take(AiContextEngine.MAX_SELECTED - 1)
+                saveContext(savedContext.copy(sources = sources, textbook = null))
                 bookPickerOpen = false
             },
             onRemove = { source ->
@@ -558,12 +601,15 @@ private fun LessonChatConversation(
         if (automaticPage != null && automaticPage !in updated.sources) dismissedPage = automaticPage.id
         saveContext(updated)
     }
-    if (smartToday != null && choice?.remote == true && consentDialogOpen) SmartTodayCloudConsent(
-        choice.label, remoteConsent, historyConsent, turns.any { it.answer.isNotBlank() },
-        onClose = { consentDialogOpen = false },
+    if (choice?.remote == true && consentDialogOpen) ChatCloudConsent(
+        choice.label, allowRemote, historyConsent, turns.any { it.answer.isNotBlank() },
+        inSession = smartToday != null, fullPdf = studyContext.textbook?.sendFullPdf == true,
+        onClose = { pendingCloudTurn = null; consentDialogOpen = false },
         onSave = { allow, includeHistory ->
-            remoteConsent = allow
-            historyConsent = allow && includeHistory
+            val access = if (allow) ChatCloudAccess(choice.accessKey, includeHistory) else null
+            if (smartToday != null) smartTodayActions?.onCloudAccess?.invoke(access)
+            else chatCloudAccess = access
+            if (!allow) pendingCloudTurn = null
             consentDialogOpen = false
         },
     )
@@ -576,14 +622,10 @@ private fun LessonChatConversation(
     }
 
     fun startQuiz() {
-        if (choice?.remote == true && !remoteConsent) {
-            consentDialogOpen = true
-            return
-        }
         val question = draft.trim().ifBlank {
             w.t("Quiz me on this assignment.", "Проверь меня по этому заданию.", "Testează-mă pe această temă.")
         }
-        send(ChatTurn(UUID.randomUUID().toString(), question, attachments = draftAttachments, quizRequest = true), isNew = true)
+        submit(ChatTurn(UUID.randomUUID().toString(), question, attachments = draftAttachments, quizRequest = true))
     }
 
     val modelSelector: @Composable () -> Unit = {
@@ -592,7 +634,11 @@ private fun LessonChatConversation(
             choices.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    onClick = { selectedModel = option.id; modelMenuOpen = false },
+                    onClick = {
+                        if (smartToday != null) smartTodayActions?.onChatModel?.invoke(option.id)
+                        else selectedModel = option.id
+                        modelMenuOpen = false
+                    },
                 )
             }
             if (choices.isNotEmpty()) HorizontalDivider()
@@ -603,10 +649,14 @@ private fun LessonChatConversation(
     val chatTools: @Composable () -> Unit = {
         if (smartToday != null && !keyboardVisible) {
             val page = studyContext.sources.lastOrNull { it.page != null }?.page
+            val full = studyContext.textbook != null
             IconButton(onClick = { bookPickerOpen = true }, enabled = !saving) {
-                Icon(Icons.AutoMirrored.Outlined.MenuBook, if (page == null) w.t("Textbook", "Учебник", "Manual")
-                    else w.t("Textbook, PDF page ${page.filePage}", "Учебник, страница PDF ${page.filePage}", "Manual, pagina PDF ${page.filePage}"),
-                    tint = if (page != null) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                val scheme = MaterialTheme.colorScheme
+                Icon(Icons.AutoMirrored.Outlined.MenuBook, when {
+                    full -> w.t("Whole textbook", "Весь учебник", "Tot manualul")
+                    page != null -> w.t("Textbook, PDF page ${page.filePage}", "Учебник, страница PDF ${page.filePage}", "Manual, pagina PDF ${page.filePage}")
+                    else -> w.t("Textbook", "Учебник", "Manual")
+                }, tint = if (page != null || full) accentAgainst(scheme.primary, scheme.background, 3f) else LocalContentColor.current)
             }
         }
             Box {
@@ -614,6 +664,11 @@ private fun LessonChatConversation(
                     Icon(Icons.Outlined.MoreVert, w.t("Chat options", "Действия в чате", "Opțiuni de chat"))
                 }
                 DropdownMenu(chatMenuOpen, onDismissRequest = { chatMenuOpen = false }) {
+                    if (choice?.remote == true) DropdownMenuItem(
+                        text = { Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud")) },
+                        enabled = !model.busy,
+                        onClick = { chatMenuOpen = false; consentDialogOpen = true },
+                    )
                     if (smartToday != null) {
                         DropdownMenuItem(
                             text = { Text(w.t("Take a photo", "Сфотографировать", "Fă o fotografie")) },
@@ -630,11 +685,6 @@ private fun LessonChatConversation(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             enabled = !model.busy,
                             onClick = { chatMenuOpen = false; if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true },
-                        )
-                        if (choice?.remote == true) DropdownMenuItem(
-                            text = { Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud")) },
-                            enabled = !model.busy,
-                            onClick = { chatMenuOpen = false; consentDialogOpen = true },
                         )
                         DropdownMenuItem(
                             text = { Text(w.t("Study sources", "Учебные источники", "Surse de studiu")) },
@@ -718,6 +768,13 @@ private fun LessonChatConversation(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (smartToday != null && turns.isEmpty()) {
+                val selectedBook = allBooks.firstOrNull { it.id == studyContext.textbook?.id }
+                if (selectedBook != null) item {
+                    LessonTextButton(onClick = { bookPickerOpen = true }) {
+                        Text(selectedBook.title.take(48) + " · " + w.t("Whole textbook", "Весь учебник", "Tot manualul"),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 val selection = studyContext.sources.lastOrNull { it.page != null }
                 if (selection != null) item {
                     val page = requireNotNull(selection.page)
@@ -735,6 +792,8 @@ private fun LessonChatConversation(
                         choice == null -> w.t("Choose an AI model to start", "Выбери модель ИИ, чтобы начать", "Alege un model AI pentru a începe")
                         choice.remote && !allowRemote -> w.t("Allow sending the study context to start", "Разреши отправку учебного контекста, чтобы начать",
                             "Permite trimiterea contextului de studiu pentru a începe")
+                        studyContext.textbook != null -> w.t("What should I look for in the textbook?",
+                            "Что поискать в учебнике?", "Ce să caut în manual?")
                         else -> w.t("Opening the tutor", "Запускаем репетитора", "Se pornește tutorele")
                     },
                         modifier = Modifier.widthIn(max = 480.dp).padding(horizontal = 12.dp),
@@ -937,43 +996,14 @@ private fun LessonChatConversation(
                     if (quizReportError) LessonTextButton(onClick = { quizReportRetry++ }) {
                         Text(w.t("Retry saving quiz results", "Сохранить результат теста повторно", "Reîncearcă salvarea rezultatului"))
                     }
-                    if (smartToday == null && choice?.remote == true && appActionDraft == null && (analyticsDraft == null || analyticsDraft.explain)) {
+                    if (smartToday == null && choice?.remote == true && analyticsDraft?.explain == true) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val isAnalytics = analyticsDraft != null
-                            Checkbox(checked = if (isAnalytics) analyticsRemoteConsent else remoteConsent,
-                                onCheckedChange = { if (isAnalytics) analyticsRemoteConsent = it else remoteConsent = it },
-                                enabled = !model.busy)
-                            Text(if (analyticsDraft?.explain == true) w.t(
-                                "Send the study-time summary to this provider for an explanation",
+                            Checkbox(analyticsRemoteConsent, { analyticsRemoteConsent = it }, enabled = !model.busy)
+                            Text(w.t("Send the study-time summary to this provider for an explanation",
                                 "Отправить сводку учебного времени этому провайдеру для пояснения",
-                                "Trimite acestui furnizor rezumatul timpului de studiu pentru o explicație",
-                            ) else if (smartToday != null) w.t(
-                                "Send the assignment, selected sources, messages and attachments to this provider",
-                                "Передавать задание, выбранные источники, сообщения и вложения этому провайдеру",
-                                "Trimite acestui furnizor tema, sursele selectate, mesajele și atașamentele",
-                            ) else w.t("Send this message and selected context to this provider", "Отправлять сообщение и выбранный контекст этому провайдеру",
-                                "Trimite mesajul și contextul selectat acestui furnizor"), style = MaterialTheme.typography.bodySmall)
+                                "Trimite acestui furnizor rezumatul timpului de studiu pentru o explicație"),
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        if (analyticsDraft == null && remoteConsent && turns.any { it.answer.isNotBlank() }) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = historyConsent, onCheckedChange = { historyConsent = it }, enabled = !model.busy)
-                            Text(if (smartToday != null) w.t(
-                                "Also send up to three recent exchanges and the latest attached material",
-                                "Также передавать до трёх последних обменов и последние вложения",
-                                "Trimite și până la trei schimburi recente și ultimele atașamente",
-                            ) else w.t("Also send up to three recent exchanges", "Также отправлять до трёх последних обменов",
-                                "Trimite și ultimele trei schimburi de mesaje"), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                if (smartToday == null && keyboardVisible && draft.isNotBlank() && appActionDraft == null && analyticsDraft == null) {
-                    if (choice == null) LessonTextButton(onClick = onManageProvider) {
-                        Text(w.t("Choose a model", "Выбрать модель", "Alege un model"))
-                    }
-                    if (choice?.remote == true && !remoteConsent) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = false, onCheckedChange = { remoteConsent = it }, enabled = !model.busy)
-                        Text(w.t("Send this message and selected context to this provider",
-                            "Передать сообщение и выбранный контекст провайдеру",
-                            "Trimite mesajul și contextul selectat acestui furnizor"), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (storageError || (model.problem != null && turns.any { it.id == activeTurn })) {
@@ -986,6 +1016,18 @@ private fun LessonChatConversation(
                             "Modelul a returnat o scenă nevalidă. Încearcă din nou sau alege alt model.",
                         )
                         smartToday != null && !storageError -> when (model.errorDetail) {
+                            "TEXTBOOK_NO_MATCH" -> w.t("The textbook search found no match. Try a topic, exercise or page number.",
+                                "В учебнике не найдено совпадение. Попробуй указать тему, номер упражнения или страницы.",
+                                "Căutarea nu a găsit rezultate. Încearcă o temă, un exercițiu sau o pagină.")
+                            "TEXTBOOK_NO_TEXT" -> w.t("This device cannot read the book's full text. Choose a page or use full PDF via OpenRouter.",
+                                "На устройстве недоступен текст всей книги. Выбери страницу или отправь PDF целиком через OpenRouter.",
+                                "Textul complet nu poate fi citit pe dispozitiv. Alege o pagină sau trimite PDF-ul prin OpenRouter.")
+                            "TEXTBOOK_INDEX_LIMIT" -> w.t("The book exceeds the on-device indexing limit. Choose a page or use full PDF via OpenRouter.",
+                                "Книга превышает лимит индексации на устройстве. Выбери страницу или отправь PDF целиком через OpenRouter.",
+                                "Manualul depășește limita de indexare. Alege o pagină sau trimite PDF-ul prin OpenRouter.")
+                            "TEXTBOOK_PDF_PROVIDER" -> w.t("Choose OpenRouter to send a full PDF, or use on-device search.",
+                                "Для передачи всего PDF выбери OpenRouter или включи поиск на устройстве.",
+                                "Alege OpenRouter pentru PDF-ul întreg sau caută pe dispozitiv.")
                             "TEXTBOOK_VISION_REQUIRED" -> w.t("Choose a model that can read PDF page images.",
                                 "Выбери модель, которая принимает изображения страниц PDF.",
                                 "Alege un model care poate citi imaginile paginilor PDF.")
@@ -1029,32 +1071,36 @@ private fun LessonChatConversation(
                     )
                     if (isCurrentChatBusy) {
                         LessonTextButton(onClick = vm::cancel) { Text(w.t("Stop", "Стоп", "Oprește")) }
-                    } else LessonButton(enabled = (draft.isNotBlank() || draftAttachments.isNotEmpty()) &&
-                        (canSend || (smartToday != null && readyToSend) || (canUseLocalAction && (appActionDraft != null || analyticsDraft != null || imageDraft != null ||
-                            localSceneEdit(draft, if (asksForDiagonals(draft)) previousScene else previousSolid) != null))), onClick = {
-                        if (smartToday != null && choice?.remote == true && !remoteConsent) {
-                            consentDialogOpen = true
-                            return@LessonButton
-                        }
-                        val question = draft.trim().ifBlank {
-                            w.t("Help me study the attached material.",
-                                "Помоги разобраться в приложенном материале.", "Ajută-mă să înțeleg materialul atașat.")
-                        }
-                        val quiz = quizRequestWords.containsMatchIn(question)
-                        val cards = !quiz && flashcardRequestWords.containsMatchIn(question)
-                        val visual = !quiz && !cards && (requestVisual || isVisualQuestion(question))
-                        val selectedScene = attachedScene?.let { runCatching { VisualSpec.parse(org.json.JSONObject(it)) }.getOrNull() }
-                        val prior = if (visual && asksForDiagonals(question)) previousScene
-                            else previousSolid?.takeIf { visual && referencesSection(question) }
-                        val visualContext = selectedScene?.takeIf { !asksToShowSection(question) || it.kind.solid } ?: prior
-                        send(ChatTurn(UUID.randomUUID().toString(), question, visualRequest = visual,
-                            visualContext = visualContext, attachments = draftAttachments, quizRequest = quiz, flashcardRequest = cards), isNew = true)
-                    }) { Text(w.t("Send", "Отправить", "Trimite")) }
+                    } else {
+                        val localAction = canUseLocalAction && (appActionDraft != null || analyticsDraft != null || imageDraft != null ||
+                            localSceneEdit(draft, if (asksForDiagonals(draft)) previousScene else previousSolid) != null)
+                        LessonButton(enabled = (draft.isNotBlank() || draftAttachments.isNotEmpty()) &&
+                            (readyToSend || localAction), onClick = {
+                            val question = draft.trim().ifBlank {
+                                w.t("Help me study the attached material.",
+                                    "Помоги разобраться в приложенном материале.", "Ajută-mă să înțeleg materialul atașat.")
+                            }
+                            val quiz = quizRequestWords.containsMatchIn(question)
+                            val cards = !quiz && flashcardRequestWords.containsMatchIn(question)
+                            val visual = !quiz && !cards && (requestVisual || isVisualQuestion(question))
+                            val selectedScene = attachedScene?.let { runCatching { VisualSpec.parse(org.json.JSONObject(it)) }.getOrNull() }
+                            val prior = if (visual && asksForDiagonals(question)) previousScene
+                                else previousSolid?.takeIf { visual && referencesSection(question) }
+                            val visualContext = selectedScene?.takeIf { !asksToShowSection(question) || it.kind.solid } ?: prior
+                            submit(ChatTurn(UUID.randomUUID().toString(), question, visualRequest = visual,
+                                visualContext = visualContext, attachments = draftAttachments, quizRequest = quiz, flashcardRequest = cards),
+                                allowLocalAction = localAction)
+                        }) { Text(w.t("Send", "Отправить", "Trimite")) }
+                    }
                 }
             }
         }
     }
 }
+
+private val wholeTextbookRequest = Regex(
+    """(?iu)(?:весь|целый|всей|всему|целиком|whole|entire|full|tot)\s+(?:учебник\p{L}*|книг\p{L}*|textbook|book|manual\p{L}*)|(?:учебник\p{L}*|textbook|manual\p{L}*)\s+целиком""",
+)
 
 internal val quizRequestWords = Regex(
     """(?iu)^(?:(?:please|пожалуйста|te rog)\s*,?\s*)?(?:quiz me|test me|(?:make|create|generate|build) (?:me )?(?:an? )?(?:interactive |practice )?quiz|проверь меня|протестируй меня|(?:сделай|создай|дай|сгенерируй)(?: мне)? (?:интерактивный |проверочный )?тест|testează-mă|fă-mi un test|creează (?:un )?test)\b"""

@@ -66,13 +66,14 @@ internal object NotesRetriever {
         return StudySnippet(note.id, note.title.take(120), excerpt, note.bookId, note.pageNumber)
     }
 
-    fun select(question: String, notes: List<StudyNote>): List<StudySnippet> {
+    fun select(question: String, notes: List<StudyNote>, wholeBook: Boolean = false): List<StudySnippet> {
         val terms = word.findAll(normalized(question.take(4000))).map { it.value }.filter { it.length >= 2 && it !in stop }.distinct().take(12).toList()
         if (terms.isEmpty()) return emptyList()
         data class Candidate(val note: StudyNote, val firstHit: Int, val score: Int)
-        val ranked = notes.asSequence().take(MAX_CANDIDATES).mapNotNull { raw ->
+        val candidates = if (wholeBook) notes.asSequence() else notes.asSequence().take(MAX_CANDIDATES)
+        val ranked = candidates.mapNotNull { raw ->
             val note = raw.copy(title = raw.title.take(500), text = raw.text.take(MAX_NOTE_CHARS))
-            val titleTokens = word.findAll(normalized(note.title)).map { it.value }.toSet()
+            val titleTokens = if (wholeBook) emptySet() else word.findAll(normalized(note.title)).map { it.value }.toSet()
             val matches = word.findAll(normalized(note.text)).toList()
             val counts = matches.groupingBy { it.value }.eachCount()
             val hits = terms.filter { it in titleTokens || it in counts }

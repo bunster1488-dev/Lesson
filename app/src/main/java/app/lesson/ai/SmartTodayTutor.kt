@@ -86,7 +86,13 @@ internal data class SmartTodayTutorMessage(
     val attachments: List<AiChatAttachment> = emptyList(),
 )
 
+internal data class ChatCloudAccess(val provider: String, val history: Boolean) : java.io.Serializable
+
 internal data class SmartTodayTutorActions(
+    val cloudAccess: ChatCloudAccess? = null,
+    val onCloudAccess: (ChatCloudAccess?) -> Unit = {},
+    val chatModelId: String? = null,
+    val onChatModel: (String) -> Unit = {},
     val onMessage: suspend (SmartTodayTutorMessage) -> Boolean = { false },
     val onQuizCompleted: suspend (quizId: String, topic: String, correct: Int, total: Int) -> Unit = { _, _, _, _ -> },
     val onFlashcards: (suspend (SmartTodayTutorMessage) -> Unit)? = null,
@@ -96,6 +102,9 @@ internal data class SmartTodayTutorActions(
 internal fun SmartTodayTextbookDialog(
     books: List<BookEntity>,
     selectedSources: List<AiSourceRef>,
+    textbook: ChatTextbook?,
+    supportsWholePdf: Boolean,
+    onSelectTextbook: (ChatTextbook?) -> Unit,
     onClose: () -> Unit,
     onOpen: ((Long, Int) -> Unit)?,
     onSelect: (AiSourceRef) -> Unit,
@@ -103,7 +112,7 @@ internal fun SmartTodayTextbookDialog(
 ) {
     val words = LocalWords.current
     val activePage = selectedSources.lastOrNull { it.kind == AiSourceKind.TEXTBOOK }
-    var bookId by rememberSaveable { mutableStateOf(activePage?.objectId?.toLongOrNull()) }
+    var bookId by rememberSaveable { mutableStateOf(textbook?.id ?: activePage?.objectId?.toLongOrNull()) }
     var menu by remember { mutableStateOf(false) }
     var pageText by rememberSaveable { mutableStateOf(activePage?.page?.filePage?.toString() ?: "1") }
     var section by rememberSaveable { mutableStateOf(activePage?.section.orEmpty()) }
@@ -117,7 +126,7 @@ internal fun SmartTodayTextbookDialog(
         onDismissRequest = onClose,
         title = { Text(words.t("Textbook", "Учебник", "Manual")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (books.isEmpty()) {
                     Text(words.t("Add a textbook for this subject in the Library.", "Добавь учебник для этого предмета в библиотеку.",
                         "Adaugă în bibliotecă un manual pentru această disciplină."))
@@ -137,6 +146,18 @@ internal fun SmartTodayTextbookDialog(
                                     menu = false
                                 })
                             }
+                        }
+                    }
+                    if (book != null) {
+                        val canSearch = isPdf || book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)
+                        if (canSearch) LessonOutlinedButton(onClick = { onSelectTextbook(ChatTextbook(book.id)) }) {
+                            Text(words.t("Search the whole textbook", "Искать по всему учебнику", "Caută în tot manualul"))
+                        }
+                        if (supportsWholePdf && isPdf) LessonTextButton(onClick = { onSelectTextbook(ChatTextbook(book.id, sendFullPdf = true)) }) {
+                            Text(words.t("Send the full PDF via OpenRouter", "Отправлять весь PDF через OpenRouter", "Trimite PDF-ul întreg prin OpenRouter"))
+                        }
+                        if (textbook?.id == book.id) LessonTextButton(onClick = { onSelectTextbook(null) }) {
+                            Text(words.t("Detach textbook", "Отключить учебник", "Elimină manualul"))
                         }
                     }
                     selectedSources.filter { it.kind == AiSourceKind.TEXTBOOK }.forEach { source ->
@@ -220,12 +241,11 @@ internal fun readableBookCitations(answer: String, sources: List<AiSourceRef>, w
     }
 
 @Composable
-internal fun SmartTodayCloudConsent(
-    provider: String, allow: Boolean, includeHistory: Boolean, canShareHistory: Boolean,
-    onClose: () -> Unit, onSave: (Boolean, Boolean) -> Unit,
+internal fun ChatCloudConsent(
+    provider: String, allowed: Boolean, includeHistory: Boolean, canShareHistory: Boolean,
+    inSession: Boolean, fullPdf: Boolean, onClose: () -> Unit, onSave: (Boolean, Boolean) -> Unit,
 ) {
     val words = LocalWords.current
-    var share by rememberSaveable(provider) { mutableStateOf(allow) }
     var history by rememberSaveable(provider) { mutableStateOf(includeHistory) }
     AlertDialog(
         onDismissRequest = onClose,
@@ -233,21 +253,37 @@ internal fun SmartTodayCloudConsent(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(provider, style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(share, { share = it })
-                    Text(words.t("Send the assignment, question, selected PDF page images and attachments.",
-                        "Передавать задание, вопрос, изображения выбранных страниц PDF и вложения.",
-                        "Trimite tema, întrebarea, imaginile paginilor PDF selectate și atașamentele."))
-                }
-                if (canShareHistory) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(history, { history = it }, enabled = share)
+                if (inSession) Text(words.t(
+                    "For this study session, the provider can receive your assignment, messages, selected material and attachments.",
+                    "На время этой подготовки провайдер сможет получать задание, сообщения, выбранные материалы и вложения.",
+                    "În această sesiune, furnizorul poate primi tema, mesajele, materialele selectate și atașamentele.",
+                )) else Text(words.t(
+                    "For this chat, the provider can receive your messages, selected sources and attachments.",
+                    "В этом чате провайдер сможет получать сообщения, выбранные источники и вложения.",
+                    "În acest chat, furnizorul poate primi mesajele, sursele selectate și atașamentele.",
+                ))
+                if (fullPdf) Text(words.t(
+                    "Messages with this textbook selected include its full PDF.",
+                    "К сообщениям с этим учебником будет прилагаться полный PDF.",
+                    "Mesajele cu acest manual selectat vor include PDF-ul întreg.",
+                ))
+                if (allowed && canShareHistory) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(history, { history = it })
                     Text(words.t("Also send up to three recent exchanges and their attachments.",
                         "Также передавать до трёх последних обменов и их вложения.",
                         "Trimite și până la trei schimburi recente, cu atașamentele lor."))
                 }
             }
         },
-        confirmButton = { LessonTextButton(onClick = { onSave(share, canShareHistory && history) }) { Text(words.save) } },
-        dismissButton = { LessonTextButton(onClick = onClose) { Text(words.cancel) } },
+        confirmButton = {
+            LessonTextButton(onClick = { onSave(true, allowed && canShareHistory && history) }) {
+                Text(if (allowed) words.save else words.t("Allow", "Разрешить", "Permite"))
+            }
+        },
+        dismissButton = {
+            if (allowed) LessonTextButton(onClick = { onSave(false, false) }) {
+                Text(words.t("Turn off sharing", "Отключить отправку", "Oprește trimiterea"))
+            } else LessonTextButton(onClick = onClose) { Text(words.cancel) }
+        },
     )
 }

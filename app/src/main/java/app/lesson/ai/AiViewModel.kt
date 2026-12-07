@@ -501,14 +501,31 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             }
             try {
                 var selectedBookImages = emptyMap<Pair<Long, Int>, RemoteBookPageImage>()
+                var textbookPdf: RemoteTextbookPdf? = null
                 val localSnippets = kotlinx.coroutines.runBlocking {
                     preparationJob = coroutineContext[kotlinx.coroutines.Job]
                     try {
                         if (operationCancellation.get()) throw CancellationException()
-                        if (useRemote && includeVisualBookPages) {
-                            selectedBookImages = renderBookPageImages(app, database, textContext.sources, operationCancellation)
+                        val selection = textContext.textbook?.takeIf { smartToday != null }
+                        val searched = when {
+                            selection == null -> emptyList()
+                            selection.sendFullPdf -> {
+                                if (remoteConfig == null || !supportsFullTextbook(remoteConfig.endpoint)) error("TEXTBOOK_PDF_PROVIDER")
+                                val book = database.dao().book(selection.id)?.takeIf { it.isHomeworkPdf() }
+                                    ?: error("CONTEXT_SOURCE_UNAVAILABLE")
+                                val bytes = readChatAttachment(Uri.parse(book.uri), 24L * 1024 * 1024, operationCancellation)
+                                if (bytes.size < 5 || !bytes.copyOfRange(0, 5).contentEquals("%PDF-".encodeToByteArray()))
+                                    error("ATTACHMENT_UNSUPPORTED")
+                                textbookPdf = RemoteTextbookPdf(book.title.take(150).removeSuffix(".pdf") + ".pdf", bytes)
+                                emptyList()
+                            }
+                            else -> libraryContext.searchWholeBook(selection.id, prompt, smartToday?.session?.assignment.orEmpty())
                         }
-                        when {
+                        if (useRemote && includeVisualBookPages) {
+                            selectedBookImages = renderBookPageImages(app, database,
+                                textContext.sources + searched.mapNotNull(StudySnippet::ref), operationCancellation)
+                        }
+                        val explicit = when {
                             textContext.sources.isNotEmpty() -> libraryContext.resolve(
                                 prompt, textContext, selectedMaterials, packSourceLimit, indexedOnly = mode == AiMode.FIND_HOMEWORK_PAGE,
                                 illustratedPages = selectedBookImages.keys,
@@ -517,10 +534,11 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                                 libraryContext.suggest(prompt, studyContext, subjectId, useNotes, useTextbooks)
                             else -> emptyList()
                         }
+                        if (textContext.sources.isNotEmpty() && explicit.size != textContext.sources.distinctBy { it.id }.size)
+                            error("CONTEXT_SOURCE_UNAVAILABLE")
+                        (searched + explicit).distinctBy { it.sourceId }
                     } finally { preparationJob = null }
                 }
-                if (textContext.sources.isNotEmpty() && localSnippets.size != textContext.sources.distinctBy { it.id }.size)
-                    error("CONTEXT_SOURCE_UNAVAILABLE")
                 if (operationCancellation.get()) throw CancellationException()
                 val webSnippets = if (webSearchLanguage != null) {
                     val search = runCatching { LessonWebSearch.search(app, prompt, webSearchLanguage) }
@@ -535,7 +553,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     .take(packSourceLimit)
                 val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation,
                     readImagesOnDevice = smartToday != null)
-                val pageImages = if (useRemote && includeVisualBookPages && textContext.sources.isEmpty()) {
+                val pageImages = if (useRemote && includeVisualBookPages && selectedBookImages.isEmpty() && textContext.sources.isEmpty()) {
                     kotlinx.coroutines.runBlocking {
                         renderBookPageImages(app, database, localSnippets.mapNotNull(StudySnippet::ref), operationCancellation)
                     }.values.toList()
@@ -574,7 +592,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         else -> 3
                     }, smartToday = smartToday, compactSmartToday = smartToday != null && !useRemote)
                 val cacheKey = if (scheduling == null && spec.structured && !spec.needsImage && targets.isEmpty() && selectedAttachments.isEmpty() &&
-                    pageImages.isEmpty() && webSearchLanguage == null && historyInput.isEmpty()) {
+                    pageImages.isEmpty() && textbookPdf == null && webSearchLanguage == null && historyInput.isEmpty()) {
                     val identity = remoteConfig?.let { "${it.endpoint}|${it.model}|${chatRemoteProfile.orEmpty()}" }
                         ?: "local|${mutable.value.digest}|${model.length()}|${model.lastModified()}|$gpu"
                     AiContextEngine.cacheKey(spec, identity, contextualPrompt, snippets)
@@ -588,7 +606,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 fun request(input: String, instructions: String, repair: Boolean = false): String {
                     val engine: AiProvider = if (useRemote) RemoteAiProvider(
                         remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images,
-                        singleRequest = repair, allowBookTextFallback = !needsPageImages,
+                        singleRequest = repair, allowBookTextFallback = !needsPageImages, textbookPdf = textbookPdf,
                         systemPrompt = instructions, streamText = !spec.structured,
                         responseTokenLimit = when (mode) {
                             AiMode.STUDY_PACK -> 4096
@@ -724,7 +742,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         else -> error.message?.takeIf { it in REQUEST_ERRORS }
                     }
                     val problem = when (detail) {
-                        "PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT" -> AiProblem.PROMPT
+                        "PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT", "TEXTBOOK_NO_MATCH",
+                        "TEXTBOOK_NO_TEXT", "TEXTBOOK_INDEX_LIMIT", "TEXTBOOK_PDF_PROVIDER" -> AiProblem.PROMPT
                         "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD",
                         "TEXTBOOK_VISION_REQUIRED" -> AiProblem.ATTACHMENT
                         else -> AiProblem.INFERENCE
@@ -854,12 +873,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         return PreparedChatAttachments(text.toString().take(MAX_CHAT_TEXT_CHARS), images.take(MAX_CHAT_IMAGES))
     }
 
-    private fun readChatAttachment(uri: Uri, maxBytes: Long): ByteArray {
+    private fun readChatAttachment(uri: Uri, maxBytes: Long, cancellation: AtomicBoolean? = null): ByteArray {
         require(maxBytes > 0) { "ATTACHMENT_TOO_LARGE" }
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(32 * 1024)
         app.contentResolver.openInputStream(uri)?.use { input ->
             while (true) {
+                if (cancellation?.get() == true) throw CancellationException()
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (output.size().toLong() + count > maxBytes) error("ATTACHMENT_TOO_LARGE")
@@ -957,7 +977,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         private const val MAX_CHAT_IMAGE_BYTES = 1_400_000
         private const val MAX_CHAT_TEXT_CHARS = 18_000
         private val REQUEST_ERRORS = setOf("PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT",
-            "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD")
+            "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD",
+            "TEXTBOOK_NO_MATCH", "TEXTBOOK_NO_TEXT", "TEXTBOOK_INDEX_LIMIT", "TEXTBOOK_PDF_PROVIDER")
     }
 }
 

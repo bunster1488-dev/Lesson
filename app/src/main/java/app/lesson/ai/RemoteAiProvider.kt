@@ -18,6 +18,7 @@ internal class RemoteAiProvider(
     private val chatImages: List<RemoteChatImage> = emptyList(),
     private val singleRequest: Boolean = false,
     private val allowBookTextFallback: Boolean = true,
+    private val textbookPdf: RemoteTextbookPdf? = null,
     private val rawPrompt: Boolean = false,
     private val responseTokenLimit: Int = 1024,
     private val diaryVision: Boolean = false,
@@ -39,10 +40,16 @@ internal class RemoteAiProvider(
         val base = config.endpoint.trimEnd('/')
         val endpoint = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
         val streaming = streamText && URL(endpoint).host.lowercase(java.util.Locale.ROOT) in STREAMING_HOSTS
-        val content = if (pageImages.isEmpty() && chatImages.isEmpty()) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
+        val content = if (pageImages.isEmpty() && chatImages.isEmpty() && textbookPdf == null) fullPrompt else JSONArray().put(JSONObject().put("type", "text").put("text", fullPrompt)).apply {
             pageImages.take(MAX_BOOK_IMAGES).forEach { page ->
                 put(JSONObject().put("type", "text").put("text", "PDF file page ${page.pageNumber}: ${page.title}"))
                 put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${Base64.encodeToString(page.jpegBytes, Base64.NO_WRAP)}")))
+            }
+            textbookPdf?.let { pdf ->
+                check(supportsFullTextbook(endpoint))
+                put(JSONObject().put("type", "file").put("file", JSONObject()
+                    .put("filename", pdf.name)
+                    .put("file_data", "data:application/pdf;base64,${Base64.encodeToString(pdf.bytes, Base64.NO_WRAP)}")))
             }
             chatImages.take(MAX_CHAT_IMAGES).forEach { image ->
                 put(JSONObject().put("type", "text").put("text",
@@ -61,6 +68,8 @@ internal class RemoteAiProvider(
             .apply {
                 if (streaming) put("stream", true)
                 if (diaryVision) configureOpenRouterOcr(endpoint, this)
+                if (textbookPdf != null) put("plugins", JSONArray().put(
+                    JSONObject().put("id", "file-parser").put("pdf", JSONObject().put("engine", "cloudflare-ai"))))
             }
             .toString()
         var requestPayload = payload(content)
@@ -103,7 +112,7 @@ internal class RemoteAiProvider(
                     if (failure.bookImagesRequired) throw failure
                     if (singleRequest) throw failure
                     if (chatImages.isNotEmpty() && status in setOf(400, 404, 415, 422)) throw failure
-                    if (!failure.retryable && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404, 415, 422)) {
+                    if (!failure.retryable && textbookPdf == null && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404, 415, 422)) {
                         visionFallbackTried = true
                         requestPayload = payload(fullPrompt)
                         onRetry(0, 0)
@@ -181,6 +190,14 @@ internal class RemoteAiProvider(
 
     override fun close() { connection?.disconnect() }
 }
+
+internal data class RemoteTextbookPdf(val name: String, val bytes: ByteArray)
+
+internal fun supportsFullTextbook(endpoint: String): Boolean = runCatching {
+    val uri = java.net.URI(endpoint)
+    uri.scheme.equals("https", ignoreCase = true) && uri.userInfo == null && uri.port in listOf(-1, 443) &&
+        uri.host.equals("openrouter.ai", ignoreCase = true)
+}.getOrDefault(false)
 
 internal data class RemoteBookPageImage(val title: String, val pageNumber: Int, val jpegBytes: ByteArray)
 

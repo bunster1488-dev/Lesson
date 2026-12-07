@@ -199,7 +199,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
     companion object {
         const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
         const val MAX_INDEXED_PAGES = 1_000
-        const val MAX_BOOK_INDEX_CHARACTERS = 1_200_000
+        const val MAX_BOOK_INDEX_CHARACTERS = 4_000_000
         private const val MAX_INDEX_QUERY_CHARACTERS = 256
         private const val BACKUP_VERSION = 8
 

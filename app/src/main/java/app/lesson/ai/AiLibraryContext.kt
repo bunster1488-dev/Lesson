@@ -5,11 +5,13 @@ import android.net.Uri
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lesson.data.BookEntity
 import app.lesson.data.BookTextIndexStatus
+import app.lesson.data.BookTextPage
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonRepository
 import app.lesson.data.HomeworkEntity
 import app.lesson.data.hasDeadline
 import app.lesson.library.LocalDocumentText
+import app.lesson.library.DocumentTextExtraction
 import app.lesson.lesscards.LessCardsCardEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -105,6 +107,46 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                 candidates += StudyNote(it.bookId, it.title, it.text, it.bookId, it.pageNumber)
             }
             NotesRetriever.select(query, candidates).distinctBy { it.sourceId }
+        }
+
+    suspend fun searchWholeBook(bookId: Long, question: String, assignment: String): List<StudySnippet> =
+        withContext(Dispatchers.IO) {
+            val dao = database.dao()
+            val book = dao.book(bookId) ?: error("CONTEXT_SOURCE_UNAVAILABLE")
+            val index = dao.bookTextIndex(book.id)
+            if (index?.status != BookTextIndexStatus.READY || index.truncated ||
+                index.sourceUri != book.uri || index.sourceMimeType != book.mimeType) {
+                val scanned = LocalDocumentText.extract(app, Uri.parse(book.uri), book.mimeType, book.title, wholeBook = true)
+                when (scanned) {
+                    is DocumentTextExtraction.Success -> {
+                        if (scanned.truncated || scanned.pages.any { it.text.length > BookTextPage.MAX_PAGE_CHARACTERS })
+                            error("TEXTBOOK_INDEX_LIMIT")
+                        val pages = scanned.pages.map { BookTextPage(it.pageIndex + 1, it.text) }
+                        if (!repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, pages)) error("CONTEXT_SOURCE_UNAVAILABLE")
+                    }
+                    DocumentTextExtraction.TooLarge -> error("TEXTBOOK_INDEX_LIMIT")
+                    else -> error("TEXTBOOK_NO_TEXT")
+                }
+            }
+            val notes = dao.allIndexedPagesForBook(book.id).map {
+                StudyNote(book.id, book.title, it.text, book.id, it.pageNumber)
+            }
+            val printed = requestedPrintedPage(question) ?: requestedPrintedPage(assignment)
+            val section = NotesRetriever.requestedSection(question) ?: NotesRetriever.requestedSection(assignment)
+            val exactPages = printed?.let { number ->
+                val candidates = notes.filter { hasPrintedPage(it.text, number) }
+                    .ifEmpty { notes.filter { it.pageNumber == number.toIntOrNull() } }
+                candidates.map { note ->
+                    StudySnippet(book.id, book.title, note.text.take(AiContextEngine.MAX_EXCERPT), book.id, note.pageNumber,
+                        printedPage = number.takeIf { hasPrintedPage(note.text, it) })
+                }
+            }.orEmpty()
+            val exactSection = section?.let { number -> notes.mapNotNull { NotesRetriever.sectionExcerpt(number, it) } }.orEmpty()
+            val matches = exactPages.ifEmpty { exactSection }.ifEmpty {
+                NotesRetriever.select("$question\n$assignment", notes, wholeBook = true)
+            }
+            if (matches.isEmpty()) error("TEXTBOOK_NO_MATCH")
+            matches.distinctBy { it.pageNumber }.take(NotesRetriever.MAX_SOURCES)
         }
 
     suspend fun resolve(

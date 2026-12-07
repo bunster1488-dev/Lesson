@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
 import app.lesson.diary.DiaryOcr
+import app.lesson.data.LessonRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -114,12 +115,13 @@ object LocalDocumentText {
         context: Context,
         uri: Uri,
         mimeType: String,
-        title: String
+        title: String,
+        wholeBook: Boolean = false,
     ): DocumentTextExtraction = withContext(Dispatchers.IO) {
         try {
             when {
                 mimeType.equals("application/pdf", true) || title.endsWith(".pdf", true) -> {
-                    if (Build.VERSION.SDK_INT >= 35) extractPdf(context, uri) else DocumentTextExtraction.Unsupported
+                    if (Build.VERSION.SDK_INT >= 35) extractPdf(context, uri, wholeBook) else DocumentTextExtraction.Unsupported
                 }
                 mimeType.equals("text/plain", true) || title.endsWith(".txt", true) -> extractText(context, uri)
                 else -> DocumentTextExtraction.Unsupported
@@ -154,25 +156,31 @@ object LocalDocumentText {
     }
 
     @RequiresApi(35)
-    private suspend fun extractPdf(context: Context, uri: Uri): DocumentTextExtraction {
-        // A provider can return a pipe. PdfRenderer needs a seekable descriptor.
-        val temporaryCopy = File.createTempFile("lesson-index-", ".pdf", context.cacheDir)
+    private suspend fun extractPdf(context: Context, uri: Uri, wholeBook: Boolean): DocumentTextExtraction {
+        var temporaryCopy: File? = null
         try {
-            openInput(context, uri).use { input ->
-                temporaryCopy.outputStream().use { output -> input.copyBounded(output, MAX_PDF_BYTES) }
-            }
-            val descriptor = ParcelFileDescriptor.open(temporaryCopy, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = try {
-                PdfRenderer(descriptor)
-            } catch (failure: Exception) {
-                runCatching { descriptor.close() }
-                throw failure
+            val direct = if (wholeBook) runCatching { openPdfRenderer(context, uri) }.getOrNull() else null
+            val renderer = direct ?: run {
+                // A provider can supply a pipe. PdfRenderer needs a seekable descriptor.
+                val file = File.createTempFile("lesson-index-", ".pdf", context.cacheDir)
+                temporaryCopy = file
+                openInput(context, uri).use { input ->
+                    file.outputStream().use { output -> input.copyBounded(output, MAX_PDF_BYTES) }
+                }
+                val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                try {
+                    PdfRenderer(descriptor)
+                } catch (failure: Exception) {
+                    runCatching { descriptor.close() }
+                    throw failure
+                }
             }
             renderer.use { document ->
                 val pages = mutableListOf<DocumentTextPage>()
-                var remaining = MAX_TEXT_CHARACTERS
-                var truncated = document.pageCount > MAX_PDF_PAGES
-                val pageCount = minOf(document.pageCount, MAX_PDF_PAGES)
+                var remaining = if (wholeBook) LessonRepository.MAX_BOOK_INDEX_CHARACTERS else MAX_TEXT_CHARACTERS
+                val maxPages = if (wholeBook) LessonRepository.MAX_INDEXED_PAGES else MAX_PDF_PAGES
+                var truncated = document.pageCount > maxPages
+                val pageCount = minOf(document.pageCount, maxPages)
                 for (index in 0 until pageCount) {
                     currentCoroutineContext().ensureActive()
                     if (remaining == 0) {
@@ -198,7 +206,7 @@ object LocalDocumentText {
                 return result(pages, truncated)
             }
         } finally {
-            temporaryCopy.delete()
+            temporaryCopy?.delete()
         }
     }
 

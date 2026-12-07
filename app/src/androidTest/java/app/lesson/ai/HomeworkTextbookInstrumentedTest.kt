@@ -19,6 +19,7 @@ import app.lesson.data.HomeworkEntity
 import app.lesson.data.LessonDatabase
 import app.lesson.data.SubjectEntity
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,6 +128,30 @@ class HomeworkTextbookInstrumentedTest {
             } finally {
                 file.delete()
             }
+        }
+    }
+
+    @Test fun wholeTextbookSearchReachesLaterPagesAndRestoresTheSelection() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            val id = dao.upsertBook(BookEntity(title = "Mathematics", uri = "content://lesson/test/whole-book"))
+            val book = requireNotNull(dao.book(id))
+            dao.insertBookTextIndex(BookTextIndexEntity(id, book.uri, book.mimeType, BookTextIndexStatus.READY, 310))
+            dao.insertBookTextPages((1..310).map { page ->
+                val text = if (page == 292) "Orthogonal projection of a vector" else "Preface and definitions"
+                BookTextPageEntity(id, page, text, text.lowercase())
+            })
+            val result = AiLibraryContext(context, db).searchWholeBook(id, "Explain orthogonal projection", "")
+            assertEquals(listOf(292), result.map { it.pageNumber })
+            val settings = AiStudyContext(textbook = ChatTextbook(id, sendFullPdf = true))
+            val encoded = AiContextCodec.encode(settings).toString()
+            assertEquals(settings, AiContextCodec.decode(JSONObject(encoded)))
+            assertTrue(supportsFullTextbook("https://openrouter.ai/api/v1"))
+            assertFalse(supportsFullTextbook("https://example.invalid/openrouter.ai"))
+        } finally {
+            db.close()
         }
     }
 

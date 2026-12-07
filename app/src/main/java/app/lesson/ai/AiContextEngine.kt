@@ -34,6 +34,10 @@ internal data class AiSourceRef(
 
 internal enum class AiDifficulty { FOUNDATION, STANDARD, ADVANCED }
 
+internal data class ChatTextbook(val id: Long, val sendFullPdf: Boolean = false) {
+    init { require(id > 0) }
+}
+
 internal data class AiStudyContext(
     val subject: String = "",
     val schoolClass: String = "",
@@ -43,6 +47,7 @@ internal data class AiStudyContext(
     val difficulty: AiDifficulty? = null,
     val minutes: Int? = null,
     val sources: List<AiSourceRef> = emptyList(),
+    val textbook: ChatTextbook? = null,
 )
 
 /** Material provided by a caller or loaded from existing storage after the user selects its reference. */
@@ -132,7 +137,9 @@ internal object AiContextCodec {
         value.minutes?.takeIf { it in 1..180 }?.let { put("minutes", it) }
     }
 
-    fun encode(value: AiStudyContext) = details(value).put("sources", JSONArray().apply {
+    fun encode(value: AiStudyContext) = details(value).apply {
+        value.textbook?.let { put("textbook", JSONObject().put("id", it.id).put("sendFullPdf", it.sendFullPdf)) }
+    }.put("sources", JSONArray().apply {
         value.sources.distinctBy { it.id }.take(AiContextEngine.MAX_PACK_SOURCES).forEach { ref ->
             put(JSONObject().put("kind", ref.kind.name).put("objectId", ref.objectId).put("title", ref.title).apply {
                 ref.page?.let { put("pdfIndex", it.pdfIndex).put("printedLabel", it.printedLabel) }
@@ -159,6 +166,9 @@ internal object AiContextCodec {
                         ref.opt("section") as? String)
                 }.getOrNull()
             }.distinctBy { it.id },
+            json.optJSONObject("textbook")?.let { book ->
+                book.optLong("id").takeIf { it > 0 }?.let { ChatTextbook(it, book.optBoolean("sendFullPdf")) }
+            },
         )
     }
 }
