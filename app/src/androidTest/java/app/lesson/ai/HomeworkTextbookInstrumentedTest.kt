@@ -90,7 +90,8 @@ class HomeworkTextbookInstrumentedTest {
     }
     @Test fun selectedScannedPageReachesVisionWithoutAnOcrExcerpt() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build().use { db ->
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        try {
             val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
             val file = File.createTempFile("test-book-", ".pdf", folder)
             try {
@@ -128,6 +129,8 @@ class HomeworkTextbookInstrumentedTest {
             } finally {
                 file.delete()
             }
+        } finally {
+            db.close()
         }
     }
 
