@@ -48,6 +48,7 @@ internal data class AiStudyContext(
     val minutes: Int? = null,
     val sources: List<AiSourceRef> = emptyList(),
     val textbook: ChatTextbook? = null,
+    val searchLibrary: Boolean = true,
 )
 
 /** Material provided by a caller or loaded from existing storage after the user selects its reference. */
@@ -138,6 +139,7 @@ internal object AiContextCodec {
     }
 
     fun encode(value: AiStudyContext) = details(value).apply {
+        if (!value.searchLibrary) put("searchLibrary", false)
         value.textbook?.let { put("textbook", JSONObject().put("id", it.id).put("sendFullPdf", it.sendFullPdf)) }
     }.put("sources", JSONArray().apply {
         value.sources.distinctBy { it.id }.take(AiContextEngine.MAX_PACK_SOURCES).forEach { ref ->
@@ -169,6 +171,7 @@ internal object AiContextCodec {
             json.optJSONObject("textbook")?.let { book ->
                 book.optLong("id").takeIf { it > 0 }?.let { ChatTextbook(it, book.optBoolean("sendFullPdf")) }
             },
+            searchLibrary = json.optBoolean("searchLibrary", true),
         )
     }
 }

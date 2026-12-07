@@ -134,6 +134,54 @@ class HomeworkTextbookInstrumentedTest {
         }
     }
 
+    @Test fun scannedBookFallsBackToOcrOnTheRequestedPage() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val file = File.createTempFile("test-scan-", ".pdf", folder)
+        val bitmap = android.graphics.Bitmap.createBitmap(800, 500, android.graphics.Bitmap.Config.ARGB_8888)
+        val scannedPage = android.graphics.Canvas(bitmap)
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 72f }
+        try {
+            val pdf = PdfDocument()
+            try {
+                listOf("Example", "Triangles").forEachIndexed { index, line ->
+                    scannedPage.drawColor(Color.WHITE)
+                    scannedPage.drawText(line, 70f, 150f, ink)
+                    scannedPage.drawText("Area 12", 70f, 280f, ink)
+                    val page = pdf.startPage(PdfDocument.PageInfo.Builder(800, 500, index + 1).create())
+                    page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                    pdf.finishPage(page)
+                }
+                file.outputStream().use(pdf::writeTo)
+            } finally {
+                pdf.close()
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val bookId = db.dao().upsertBook(BookEntity(title = "Geometry", uri = uri.toString()))
+            val results = AiLibraryContext(context, db).searchWholeBook(bookId, "Read page 2", "", selectedPage = 0)
+            assertEquals(listOf(2), results.map { it.pageNumber })
+            assertTrue(results.single().ocr)
+            assertTrue(results.single().text.contains("Triangles", ignoreCase = true))
+
+            val photo = File.createTempFile("test-gallery-", ".jpg", folder)
+            try {
+                photo.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+                val pickerUri = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+                val copied = copyStudyPhoto(context, pickerUri)
+                try {
+                    context.contentResolver.openInputStream(copied).use {
+                        assertArrayEquals(photo.readBytes(), requireNotNull(it).readBytes())
+                    }
+                } finally { context.contentResolver.delete(copied, null, null) }
+            } finally { photo.delete() }
+        } finally {
+            bitmap.recycle()
+            file.delete()
+            db.close()
+        }
+    }
+
     @Test fun wholeTextbookSearchReachesLaterPagesAndRestoresTheSelection() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
@@ -146,13 +194,48 @@ class HomeworkTextbookInstrumentedTest {
                 val text = if (page == 292) "Orthogonal projection of a vector" else "Preface and definitions"
                 BookTextPageEntity(id, page, text, text.lowercase())
             })
-            val result = AiLibraryContext(context, db).searchWholeBook(id, "Explain orthogonal projection", "")
+            val firstPage = AiSourceRef(AiSourceKind.TEXTBOOK, id.toString(), book.title, AiPage(0))
+            val selection = AiStudyContext(sources = listOf(firstPage)).withAutomaticStudyTextbook(listOf(book), null)
+            assertEquals(listOf(firstPage), selection.sources)
+            assertEquals(ChatTextbook(id), selection.textbook)
+            val noSearch = AiStudyContext(sources = listOf(firstPage), searchLibrary = false)
+            assertEquals(noSearch, noSearch.withAutomaticStudyTextbook(listOf(book), null))
+            assertEquals(noSearch, AiContextCodec.decode(AiContextCodec.encode(noSearch)))
+            val result = AiLibraryContext(context, db).searchWholeBook(
+                requireNotNull(selection.textbook).id, "Explain orthogonal projection", "",
+            )
             assertEquals(listOf(292), result.map { it.pageNumber })
             val settings = AiStudyContext(textbook = ChatTextbook(id, sendFullPdf = true))
             val encoded = AiContextCodec.encode(settings).toString()
             assertEquals(settings, AiContextCodec.decode(JSONObject(encoded)))
             assertTrue(supportsFullTextbook("https://openrouter.ai/api/v1"))
             assertFalse(supportsFullTextbook("https://example.invalid/openrouter.ai"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun automaticStudySearchFindsARelevantPageInAnotherBook() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            val subject = dao.upsertSubject(SubjectEntity(name = "Physics"))
+            val math = dao.upsertSubject(SubjectEntity(name = "Mathematics"))
+            suspend fun add(subjectId: Long, title: String, page: Int, text: String): Long {
+                val id = dao.upsertBook(BookEntity(title = title, uri = "content://test/$subjectId", subjectId = subjectId))
+                val book = requireNotNull(dao.book(id))
+                dao.insertBookTextIndex(BookTextIndexEntity(id, book.uri, book.mimeType, BookTextIndexStatus.READY, 1))
+                dao.insertBookTextPages(listOf(BookTextPageEntity(id, page, text, text.lowercase())))
+                return id
+            }
+            add(subject, "Physics", 5, "Pressure and density")
+            val relevant = add(math, "Mathematics", 177, "Orthogonal projection of a vector")
+            val matches = AiLibraryContext(context, db).searchStudyLibrary("Orthogonal projection", "", subject)
+            assertEquals(listOf(relevant), matches.map { it.bookId })
+            assertEquals(listOf(177), matches.map { it.pageNumber })
+            assertTrue(LessonWebSearch.explicitlyRequested("Найди это в интернете"))
+            assertFalse(LessonWebSearch.explicitlyRequested("Открой страницу учебника"))
         } finally {
             db.close()
         }

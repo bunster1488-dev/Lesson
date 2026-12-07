@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.OffsetMapping
@@ -254,6 +255,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         Modifier.fillMaxWidth(),
                         label = { Text(w.teacherOptional) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         isError = teacher.length > 200,
                         supportingText = {
                             if (teacher.length > 200) {

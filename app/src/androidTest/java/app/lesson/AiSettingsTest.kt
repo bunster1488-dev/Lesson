@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -34,7 +35,7 @@ class AiSettingsTest {
         compose.onNodeWithText("Set up or manage another provider").performClick()
         compose.onNodeWithText("OpenRouter").assertIsDisplayed()
         compose.onNodeWithText("Groq").assertIsDisplayed()
-        compose.onNodeWithText("HTTPS endpoint").assertIsDisplayed()
-        compose.onNodeWithText("Model ID").assertIsDisplayed()
+        compose.onNodeWithText("HTTPS endpoint").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Model ID").performScrollTo().assertIsDisplayed()
     }
 }

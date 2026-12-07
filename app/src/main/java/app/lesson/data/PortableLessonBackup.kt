@@ -36,7 +36,7 @@ internal object PortableLessonBackup {
         val lessUpdate: List<StudyReminder>? = null,
     )
 
-    fun isEncrypted(text: String) = JSONObject(text).optString("format") == FORMAT
+    fun isEncrypted(text: String) = parseArchiveJson(text).optString("format") == FORMAT
 
     suspend fun export(context: Context, repository: LessonRepository, password: String): String {
         val school = repository.exportJson()
@@ -84,8 +84,7 @@ internal object PortableLessonBackup {
     }
 
     internal fun unseal(text: String, password: String): String {
-        require(text.length <= MAX_FILE_BYTES)
-        val envelope = JSONObject(text)
+        val envelope = parseArchiveJson(text)
         require(envelope.getString("format") == FORMAT && envelope.getInt("version") == 1)
         val salt = Base64.decode(envelope.getString("salt"), Base64.NO_WRAP)
         val iv = Base64.decode(envelope.getString("iv"), Base64.NO_WRAP)
@@ -95,9 +94,10 @@ internal object PortableLessonBackup {
     }
 
     fun open(text: String, password: String): Snapshot {
-        val payload = JSONObject(unseal(text, password))
+        val payload = parseArchiveJson(unseal(text, password))
         val school = payload.getString("school")
         val settings = payload.getJSONObject("settings")
+        PreferencesStore.validateBackupSettings(settings)
         val chats = payload.getJSONArray("chats")
         LessonChatStore.decode(chats)
         val sessions = payload.getJSONArray("studySessions")
@@ -129,6 +129,12 @@ internal object PortableLessonBackup {
         }
         return Snapshot(school, settings, chats, studySessions, providers, cloudVision, payload.getBoolean("remoteEnabled"),
             alarmLess = alarms, lessUpdate = reminders)
+    }
+
+    private fun parseArchiveJson(text: String): JSONObject {
+        require(text.length <= MAX_FILE_BYTES)
+        LessonRepository.checkJsonDepth(text)
+        return JSONObject(text)
     }
 
     suspend fun restore(context: Context, snapshot: Snapshot) {

@@ -86,14 +86,14 @@ class DocumentAndDockTest {
                 }
             }
             waitForRenderedPage(1)
-            compose.onNodeWithText("1 / 2").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Page 1 / 2").assertIsDisplayed()
             val first = compose.onNodeWithContentDescription("Page 1").captureToImage().toPixelMap()
             val firstCenter = first[first.width / 2, first.height / 2]
             assertTrue("First rendered PDF page must be blue", firstCenter.blue > firstCenter.red + .15f)
             compose.onNodeWithContentDescription("Previous page").assertIsNotEnabled()
             compose.onNodeWithContentDescription("Next page").assertIsEnabled().performClick()
             waitForRenderedPage(2)
-            compose.onNodeWithText("2 / 2").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Page 2 / 2").assertIsDisplayed()
             // This waits for actual page rendering, not merely the page-number state update.
             compose.waitUntil(15000) {
                 val image = compose.onNodeWithContentDescription("Page 2").captureToImage().toPixelMap()

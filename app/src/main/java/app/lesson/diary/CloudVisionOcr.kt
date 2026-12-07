@@ -2,7 +2,6 @@ package app.lesson.diary
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -11,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.YearMonth
@@ -24,6 +24,7 @@ import javax.crypto.spec.GCMParameterSpec
 object CloudVisionOcr {
     private const val PREFS = "cloud_vision_ocr"
     private const val KEY_ALIAS = "lesson.cloud_vision_ocr.aes"
+    private const val MAX_RESPONSE_CHARS = 8 * 1024 * 1024
     const val MONTHLY_LOCAL_LIMIT = 900
 
     fun hasKey(context: Context): Boolean = prefs(context).contains("key")
@@ -57,19 +58,21 @@ object CloudVisionOcr {
                 .put("features", JSONArray().put(JSONObject().put("type", "DOCUMENT_TEXT_DETECTION")))
                 .put("imageContext", JSONObject().put("languageHints", JSONArray().put("ru").apply { if (diaryTable) put("ro") }))
         )).toString()
-        val address = "https://vision.googleapis.com/v1/images:annotate?key=${Uri.encode(apiKey)}"
+        val address = "https://vision.googleapis.com/v1/images:annotate"
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 35_000
             doOutput = true
+            setRequestProperty("x-goog-api-key", apiKey)
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
         try {
             connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val responseText = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readVisionResponse() }.orEmpty()
             val root = runCatching { JSONObject(responseText) }.getOrElse { JSONObject() }
             if (status !in 200..299) {
                 val message = root.optJSONObject("error")?.optString("message").orEmpty()
@@ -104,6 +107,16 @@ object CloudVisionOcr {
             )
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun Reader.readVisionResponse(): String = buildString {
+        val buffer = CharArray(8192)
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            if (length + count > MAX_RESPONSE_CHARS) throw IOException("Ответ Cloud Vision слишком большой.")
+            append(buffer, 0, count)
         }
     }
 

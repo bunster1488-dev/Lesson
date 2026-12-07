@@ -24,7 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -34,9 +34,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.lerp
@@ -54,9 +57,23 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val expandedDockHeight = 62.dp
+private val minimumExpandedDockHeight = 62.dp
+private val compactDockHeight = 49.dp
 private val expandedDockPadding = 10.dp
-internal val LessonDockClearance = expandedDockHeight + expandedDockPadding * 2
+private val expandedTabPadding = 4.dp
+private val dockIconSize = 23.dp
+private val dockIconLabelGap = 3.dp
+private val dockLabelLineHeight = 12.sp
+private const val dockLabelMaxLines = 2
+
+@Composable
+internal fun lessonDockClearance(): Dp {
+    val labelHeight = with(LocalDensity.current) { dockLabelLineHeight.toDp() * dockLabelMaxLines }
+    return expandedDockHeight(labelHeight) + expandedDockPadding * 2
+}
+
+private fun expandedDockHeight(labelHeight: Dp): Dp =
+    (dockIconSize + dockIconLabelGap + expandedTabPadding * 2 + labelHeight).coerceAtLeast(minimumExpandedDockHeight)
 
 /**
  * Lesson's two physically separate controls: a circular menu LEFT and a three-tab pill RIGHT.
@@ -149,12 +166,14 @@ internal fun LessonDock(
     val edge = scheme.outlineVariant
     val neutralLens = if (scheme.background == Color.Black) Color(0xFF35363A) else Color(0xFFE2E4E0)
     // A restrained tint follows Android's wallpaper palette while the dock stays charcoal.
-    val lensFill = androidx.compose.ui.graphics.lerp(neutralLens, scheme.primary, 0.22f)
-    val lensInk = if (lensFill.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
+    val lensFill = lerp(neutralLens, scheme.primary, 0.22f)
+    val lensInk = contrastingAccentText(lerp(lensFill, ink, 0.12f))
     val pillShape = RoundedCornerShape(38.dp)
     val collapse = collapseProgress.value.coerceIn(0f, 1f)
-    val dockHeight = lerp(expandedDockHeight, 49.dp, collapse)
-    val menuCorner = lessonPressedCornerRadius(menuSource, dockHeight / 2f, reducedMotion)
+    val labelHeight = with(LocalDensity.current) { dockLabelLineHeight.toDp() * dockLabelMaxLines }
+    val dockHeight = lerp(expandedDockHeight(labelHeight), compactDockHeight, collapse)
+    val menuSize = lerp(minimumExpandedDockHeight, compactDockHeight, collapse)
+    val menuCorner = lessonPressedCornerRadius(menuSource, menuSize / 2f, reducedMotion)
     val menuShape = RoundedCornerShape(menuCorner)
     val horizontalInset = lerp(20.dp, 18.dp, collapse)
     val gap = 12.dp
@@ -167,7 +186,7 @@ internal fun LessonDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(dockHeight)
+                Modifier.size(menuSize)
                     .lessonPressFeedback(menuSource, reducedMotion)
                     .clip(menuShape)
                     .dockGlass(backdrop, panel)
@@ -282,7 +301,7 @@ internal fun LessonDock(
                     lensPath.quadraticTo(left, bottom, left, middle)
                     lensPath.quadraticTo(left, top, left + leftCurve, top)
                     lensPath.close()
-                    val fill = androidx.compose.ui.graphics.lerp(lensFill, ink, 0.12f + 0.08f * press)
+                    val fill = lerp(lensFill, ink, 0.12f + 0.08f * press)
                     drawPath(lensPath, fill, alpha = alpha)
                     // Brief accent pulse on release: a crisp local rim, with no blur/backdrop.
                     val pulse = releasePulse.value.coerceIn(0f, 1f) * alpha
@@ -309,19 +328,30 @@ internal fun LessonDock(
                                         onClick = { latestSelect(index) },
                                     )
                                     .semantics(mergeDescendants = true) { contentDescription = label }
-                                    .padding(horizontal = 3.dp, vertical = lerp(4.dp, 1.dp, collapse)),
+                                    .padding(horizontal = 3.dp, vertical = lerp(expandedTabPadding, 1.dp, collapse)),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) lensInk else secondaryInk) {
-                                    LessonNavIcon(index, animatedSelection, reducedMotion, Modifier.size(23.dp))
+                                CompositionLocalProvider(LocalContentColor provides if (animatedSelection) lensInk else secondaryInk) {
+                                    LessonNavIcon(index, animatedSelection, reducedMotion, Modifier.size(dockIconSize))
                                 }
-                                Spacer(Modifier.height(lerp(3.dp, 0.dp, collapse)))
-                                Box(Modifier.height(lerp(12.dp, 0.dp, collapse)).graphicsLayer { alpha = 1f - collapse }) {
-                Text(label, color = if (active) lensInk else secondaryInk, fontSize = 10.sp,
-                                    lineHeight = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clearAndSetSemantics { })
+                                Spacer(Modifier.height(lerp(dockIconLabelGap, 0.dp, collapse)))
+                                Box(
+                                    Modifier.heightIn(max = lerp(labelHeight, 0.dp, collapse))
+                                        .clipToBounds()
+                                        .graphicsLayer { alpha = 1f - collapse },
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (active) lensInk else secondaryInk,
+                                        fontSize = 10.sp,
+                                        lineHeight = dockLabelLineHeight,
+                                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = dockLabelMaxLines,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.clearAndSetSemantics { },
+                                    )
                                 }
                             }
                         }

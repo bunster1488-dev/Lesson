@@ -177,7 +177,8 @@ private data class AppPageInputs(
 private fun <T : Any> StateFlow<T?>.collectDestinationState(): State<T?> {
     // A destination still on screen keeps its last value when the activity resumes.
     val loaded = remember(this) { filterNotNull() }
-    return loaded.collectAsStateWithLifecycle(initialValue = value)
+    val initialValue = remember(this) { value }
+    return loaded.collectAsStateWithLifecycle(initialValue = initialValue)
 }
 
 @Composable
@@ -388,9 +389,18 @@ private fun DestinationLoading() {
     var drawerDragging by remember { mutableStateOf(false) }
     var drawerVelocity by remember { mutableFloatStateOf(0f) }
     var drawerAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val drawerProgress = remember { { (drawerDrag ?: drawerAnimation.value).coerceIn(0f, 1f) } }
+    val reduceDrawerMotion by rememberUpdatedState(prefs.reducedMotion)
+    val drawerProgress = remember {
+        {
+            if (reduceDrawerMotion) {
+                if (mainMenu) 1f else 0f
+            } else {
+                (drawerDrag ?: drawerAnimation.value).coerceIn(0f, 1f)
+            }
+        }
+    }
     val drawerVisible by remember { derivedStateOf { mainMenu || drawerAnimation.isRunning || drawerProgress() > 0f } }
-    val drawerBackdrop = rememberDrawerBackdrop(drawerVisible)
+    val drawerBackdrop = rememberDrawerBackdrop(drawerVisible && !reduceDrawerMotion)
     fun closeDrawer() {
         mainMenu = false
         drawerDragging = false
@@ -1288,7 +1298,8 @@ private fun DestinationLoading() {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         val backTranslation = if (trackingBack) fingerBackOffset else backOffset.value
-        translationX = backTranslation + drawerPageShift(size.width, drawerProgress(), rtlNavigation)
+        val drawerShift = if (reduceDrawerMotion) 0f else drawerPageShift(size.width, drawerProgress(), rtlNavigation)
+        translationX = backTranslation + drawerShift
         clip = true
     }.lessonDrawerBackdrop(drawerBackdrop)) {
     GraphiteNavigation(
@@ -1304,7 +1315,7 @@ private fun DestinationLoading() {
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = {
-            LessonSnackbarHost(snackbar, Modifier.padding(bottom = if (showDock) LessonDockClearance else 0.dp))
+            LessonSnackbarHost(snackbar, Modifier.padding(bottom = if (showDock) lessonDockClearance() else 0.dp))
         },
     ) { padding ->
         val layoutDirection = LocalLayoutDirection.current
@@ -1658,12 +1669,12 @@ private fun DestinationLoading() {
             drawerDragging = true
         },
         onDrag = { delta ->
-            if (drawerDragging) drawerDrag = (drawerProgress() + delta).coerceIn(0f, 1f)
+            drawerDrag?.let { if (drawerDragging) drawerDrag = (it + delta).coerceIn(0f, 1f) }
         },
         onDragEnd = { velocity ->
             if (drawerDragging) {
                 drawerVelocity = velocity.coerceIn(-3f, 3f)
-                if (drawerProgress() < .72f || velocity < -.8f) closeDrawer()
+                if ((drawerDrag ?: drawerProgress()) < .72f || velocity < -.8f) closeDrawer()
                 else drawerDragging = false
             }
         },

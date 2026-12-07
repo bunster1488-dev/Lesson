@@ -1,5 +1,7 @@
 package app.lesson.ai
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal fun AiStudyContext.withAutomaticStudyTextbook(books: List<BookEntity>, subjectId: Long?): AiStudyContext {
+    if (textbook != null || !searchLibrary) return this
+    val selectedIds = sources.filter { it.kind == AiSourceKind.TEXTBOOK }.mapNotNull { it.objectId.toLongOrNull() }
+    val pdfs = books.filter(BookEntity::isHomeworkPdf)
+    val selected = selectedIds.firstNotNullOfOrNull { id -> pdfs.firstOrNull { it.id == id } }
+    val book = selected ?: pdfs.singleOrNull { subjectId != null && it.subjectId == subjectId } ?: return this
+    return copy(textbook = ChatTextbook(book.id))
+}
 
 internal data class SmartTodayTutorContext(
     val sessionStartedAt: Long,
@@ -93,6 +104,8 @@ internal data class SmartTodayTutorActions(
     val onCloudAccess: (ChatCloudAccess?) -> Unit = {},
     val chatModelId: String? = null,
     val onChatModel: (String) -> Unit = {},
+    val webResearch: Boolean = false,
+    val onWebResearch: (Boolean) -> Unit = {},
     val onMessage: suspend (SmartTodayTutorMessage) -> Boolean = { false },
     val onQuizCompleted: suspend (quizId: String, topic: String, correct: Int, total: Int) -> Unit = { _, _, _, _ -> },
     val onFlashcards: (suspend (SmartTodayTutorMessage) -> Unit)? = null,
@@ -104,6 +117,8 @@ internal fun SmartTodayTextbookDialog(
     selectedSources: List<AiSourceRef>,
     textbook: ChatTextbook?,
     supportsWholePdf: Boolean,
+    searchLibrary: Boolean = true,
+    onSearchLibrary: (Boolean) -> Unit = {},
     onSelectTextbook: (ChatTextbook?) -> Unit,
     onClose: () -> Unit,
     onOpen: ((Long, Int) -> Unit)?,
@@ -127,6 +142,15 @@ internal fun SmartTodayTextbookDialog(
         title = { Text(words.t("Textbook", "Учебник", "Manual")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (books.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().toggleable(searchLibrary, role = Role.Checkbox, onValueChange = onSearchLibrary)
+                        .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(searchLibrary, onCheckedChange = null)
+                        Text(words.t("Search all textbooks automatically", "Искать по всем учебникам автоматически",
+                            "Caută automat în toate manualele"))
+                    }
+                }
                 if (books.isEmpty()) {
                     Text(words.t("Add a textbook for this subject in the Library.", "Добавь учебник для этого предмета в библиотеку.",
                         "Adaugă în bibliotecă un manual pentru această disciplină."))
@@ -150,14 +174,39 @@ internal fun SmartTodayTextbookDialog(
                     }
                     if (book != null) {
                         val canSearch = isPdf || book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)
-                        if (canSearch) LessonOutlinedButton(onClick = { onSelectTextbook(ChatTextbook(book.id)) }) {
-                            Text(words.t("Search the whole textbook", "Искать по всему учебнику", "Caută în tot manualul"))
+                        if (canSearch) {
+                            val searchesBook = textbook?.id == book.id
+                            Row(
+                                Modifier.fillMaxWidth().toggleable(searchesBook, role = Role.Checkbox) {
+                                    onSelectTextbook(if (it) ChatTextbook(book.id) else null)
+                                }.padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(searchesBook, onCheckedChange = null)
+                                Column {
+                                    Text(words.t("Search the whole textbook", "Искать по всему учебнику", "Caută în tot manualul"))
+                                    Text(if (searchesBook) words.t("On", "Включено", "Activat") else words.t("Off", "Выключено", "Dezactivat"),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(words.t("A chosen page stays attached. Automatic search also checks indexed books.",
+                                "Выбранная страница остаётся в чате. Автопоиск проверяет и другие книги с текстовым индексом.",
+                                "Pagina aleasă rămâne atașată. Căutarea automată verifică și manualele indexate."),
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        if (supportsWholePdf && isPdf) LessonTextButton(onClick = { onSelectTextbook(ChatTextbook(book.id, sendFullPdf = true)) }) {
-                            Text(words.t("Send the full PDF via OpenRouter", "Отправлять весь PDF через OpenRouter", "Trimite PDF-ul întreg prin OpenRouter"))
-                        }
-                        if (textbook?.id == book.id) LessonTextButton(onClick = { onSelectTextbook(null) }) {
-                            Text(words.t("Detach textbook", "Отключить учебник", "Elimină manualul"))
+                        if (supportsWholePdf && isPdf) {
+                            val sendsPdf = textbook?.id == book.id && textbook.sendFullPdf
+                            Row(
+                                Modifier.fillMaxWidth().toggleable(sendsPdf, role = Role.Checkbox) {
+                                    onSelectTextbook(ChatTextbook(book.id, sendFullPdf = it))
+                                }.padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(sendsPdf, onCheckedChange = null)
+                                Text(words.t("Send the full PDF via OpenRouter", "Отправлять весь PDF через OpenRouter", "Trimite PDF-ul întreg prin OpenRouter"))
+                            }
                         }
                     }
                     selectedSources.filter { it.kind == AiSourceKind.TEXTBOOK }.forEach { source ->
@@ -165,6 +214,10 @@ internal fun SmartTodayTextbookDialog(
                             val folio = requireNotNull(source.page).filePage
                             Text(words.t("Remove PDF page $folio", "Убрать страницу PDF $folio", "Elimină pagina PDF $folio"))
                         }
+                    }
+                    if (book != null && onOpen != null) LessonTextButton(enabled = !isPdf || page != null,
+                        onClick = { onOpen(book.id, page ?: 1) }) {
+                        Text(words.t("Open textbook", "Открыть учебник", "Deschide manualul"))
                     }
                     if (isPdf) {
                         LessonTextField(pageText, { pageText = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(),
@@ -184,10 +237,7 @@ internal fun SmartTodayTextbookDialog(
             }) { Text(words.t("Use this page", "Использовать страницу", "Folosește pagina")) }
         },
         dismissButton = {
-            if (book != null && onOpen != null) LessonTextButton(enabled = !isPdf || page != null,
-                onClick = { onOpen(book.id, page ?: 1) }) {
-                Text(words.t("Open textbook", "Открыть учебник", "Deschide manualul"))
-            } else LessonTextButton(onClick = onClose) { Text(words.t("Close", "Закрыть", "Închide")) }
+            LessonTextButton(onClick = onClose) { Text(words.t("Done", "Готово", "Gata")) }
         },
     )
 }
@@ -254,9 +304,9 @@ internal fun ChatCloudConsent(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(provider, style = MaterialTheme.typography.titleSmall)
                 if (inSession) Text(words.t(
-                    "For this study session, the provider can receive your assignment, messages, selected material and attachments.",
-                    "На время этой подготовки провайдер сможет получать задание, сообщения, выбранные материалы и вложения.",
-                    "În această sesiune, furnizorul poate primi tema, mesajele, materialele selectate și atașamentele.",
+                    "For this study session, the provider can receive your assignment, messages, relevant library excerpts and attachments.",
+                    "На время этой подготовки провайдер сможет получать задание, сообщения, подходящие фрагменты библиотеки и вложения.",
+                    "În această sesiune, furnizorul poate primi tema, mesajele, fragmente relevante din bibliotecă și atașamentele.",
                 )) else Text(words.t(
                     "For this chat, the provider can receive your messages, selected sources and attachments.",
                     "В этом чате провайдер сможет получать сообщения, выбранные источники и вложения.",

@@ -2,6 +2,7 @@ package app.lesson.ui
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +35,20 @@ class PreferencesStoreTest {
         store.saveAssignmentView("ALL:DUE:subjects")
         store.restoreSettings(backup)
         assertEquals("IMPORTANT:TITLE:dates", store.flow.first().assignmentView)
+    }
+
+    @Test fun corruptKnownSettingIsRejectedWithoutReplacingStoredPreferences() = runBlocking {
+        val store = PreferencesStore(RuntimeEnvironment.getApplication())
+        store.save(Preferences(theme = "light", gradeScale = 5))
+        val incompatible = JSONObject().put("theme", "amoled").put("grade-scale", "10")
+
+        assertTrue(runCatching { store.restoreSettings(incompatible) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals("light", store.flow.first().theme)
+        assertEquals(5, store.flow.first().gradeScale)
+
+        store.restoreSettings(JSONObject().put("grade-scale", 5).put("future-setting", JSONObject()))
+        assertEquals(5, store.flow.first().gradeScale)
+        assertFalse(store.backupSettings().has("future-setting"))
     }
 
     @Test fun homeSectionVisibilityDefaultsOnAndPersistsChanges() = runBlocking {

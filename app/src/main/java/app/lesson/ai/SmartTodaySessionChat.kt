@@ -52,6 +52,8 @@ internal fun SmartTodaySessionChat(
     onCloudAccess: (ChatCloudAccess?) -> Unit,
     chatModelId: String?,
     onChatModel: (String) -> Unit,
+    webResearch: Boolean,
+    onWebResearch: (Boolean) -> Unit,
     onShowTasks: () -> Unit,
 ) {
     val step = run.step ?: return
@@ -106,6 +108,8 @@ internal fun SmartTodaySessionChat(
         onCloudAccess = onCloudAccess,
         chatModelId = chatModelId,
         onChatModel = onChatModel,
+        webResearch = webResearch,
+        onWebResearch = onWebResearch,
         onMessage = { message ->
             if (!isSmartHomeworkCommand(message.question)) false
             else {

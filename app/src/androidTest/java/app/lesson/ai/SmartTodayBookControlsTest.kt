@@ -1,6 +1,9 @@
 package app.lesson.ai
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -22,16 +25,19 @@ class SmartTodayBookControlsTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun selectsTheWholeBookWithoutEnteringAPage() {
-        val chosen = AtomicReference<ChatTextbook?>()
+        val chosen = mutableStateOf<ChatTextbook?>(null)
+        val library = mutableStateOf(true)
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     SmartTodayTextbookDialog(
                         books = listOf(BookEntity(6, "Mathematics", "content://lesson-test/book.pdf")),
                         selectedSources = emptyList(),
-                        textbook = null,
+                        textbook = chosen.value,
                         supportsWholePdf = true,
-                        onSelectTextbook = chosen::set,
+                        searchLibrary = library.value,
+                        onSearchLibrary = { library.value = it },
+                        onSelectTextbook = { chosen.value = it },
                         onClose = {},
                         onOpen = null,
                         onSelect = {},
@@ -40,10 +46,13 @@ class SmartTodayBookControlsTest {
                 }
             }
         }
-        compose.onNodeWithText("Search the whole textbook").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(ChatTextbook(6), chosen.get()) }
-        compose.onNodeWithText("Send the full PDF via OpenRouter").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(ChatTextbook(6, sendFullPdf = true), chosen.get()) }
+        val all = compose.onNodeWithText("Search all textbooks automatically")
+        all.assertIsOn().performClick().assertIsOff()
+        val whole = compose.onNodeWithText("Search the whole textbook")
+        whole.performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.runOnIdle { assertEquals(ChatTextbook(6), chosen.value) }
+        compose.onNodeWithText("Send the full PDF via OpenRouter").performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.runOnIdle { assertEquals(ChatTextbook(6, sendFullPdf = true), chosen.value) }
     }
 
     @Test fun grantsCloudAccessWithOneAction() {

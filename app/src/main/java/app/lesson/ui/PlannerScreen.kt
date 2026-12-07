@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -991,15 +992,16 @@ private fun ActiveLessonFocusScreen(
 ) {
     val words = LocalWords.current
     var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
-    var nowSecond by remember(state.lesson.id) { mutableIntStateOf(now.second) }
-    LaunchedEffect(state.lesson.id) {
+    val elapsedSeconds by produceState(0, now, state.lesson.id) {
+        val anchor = SystemClock.elapsedRealtime()
         while (true) {
-            nowSecond = LocalDateTime.now().second
-            delay(250)
+            val millis = SystemClock.elapsedRealtime() - anchor
+            value = (millis / 1000L).toInt()
+            delay(1000L - millis % 1000L)
         }
     }
     val endSecond = state.lesson.startMinute * 60 + state.lesson.durationMinutes * 60
-    val currentSecond = now.hour * 3600 + now.minute * 60 + nowSecond
+    val currentSecond = now.toLocalTime().toSecondOfDay() + elapsedSeconds
     val remainingSeconds = (endSecond - currentSecond).coerceAtLeast(0)
     val minutes = remainingSeconds / 60
     val seconds = remainingSeconds % 60

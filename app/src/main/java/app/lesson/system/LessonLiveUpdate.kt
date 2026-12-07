@@ -29,6 +29,15 @@ import kotlin.math.roundToInt
 
 internal fun liveUpdateProgressUnits(progress: Float): Int = (progress.coerceIn(0f, 1f) * 1_000).roundToInt()
 
+internal fun Notification.Builder.buildLiveUpdate(requested: Boolean): Notification {
+    val standard = build()
+    if (!requested || Build.VERSION.SDK_INT < 36 || standard.hasPromotableCharacteristics()) return standard
+
+    // Early Android 16 builds required colorization. Keep the standard style on platforms that accept it.
+    val legacy = setColorized(true).build()
+    return if (legacy.hasPromotableCharacteristics()) legacy else setColorized(false).build()
+}
+
 /** Android Live Update for the user's active, time-sensitive school lesson. */
 object LessonLiveUpdate {
     private const val CHANNEL = "lesson-live-class"
@@ -102,8 +111,7 @@ object LessonLiveUpdate {
                     setProgress(100, (progress.coerceIn(0f, 1f) * 100).toInt(), false)
                 }
             }
-        // Colorized notifications are explicitly ineligible for Android 16 Live Update promotion.
-        return builder.build()
+        return builder.buildLiveUpdate(requested = true)
     }
 
     fun end(context: Context) {
@@ -214,7 +222,7 @@ object LessonLiveUpdate {
                     setProgress(1_000, liveUpdateProgressUnits(progress), false)
                 }
             }
-            .build()
+            .buildLiveUpdate(requested = countdown)
     }
 
     @RequiresApi(36)

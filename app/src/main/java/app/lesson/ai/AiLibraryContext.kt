@@ -109,30 +109,49 @@ internal class AiLibraryContext(private val app: Context, private val database: 
             NotesRetriever.select(query, candidates).distinctBy { it.sourceId }
         }
 
-    suspend fun searchWholeBook(bookId: Long, question: String, assignment: String): List<StudySnippet> =
+    suspend fun searchStudyLibrary(question: String, assignment: String, subjectId: Long?): List<StudySnippet> =
         withContext(Dispatchers.IO) {
-            val dao = database.dao()
-            val book = dao.book(bookId) ?: error("CONTEXT_SOURCE_UNAVAILABLE")
-            val index = dao.bookTextIndex(book.id)
-            if (index?.status != BookTextIndexStatus.READY || index.truncated ||
-                index.sourceUri != book.uri || index.sourceMimeType != book.mimeType) {
-                val scanned = LocalDocumentText.extract(app, Uri.parse(book.uri), book.mimeType, book.title, wholeBook = true)
-                when (scanned) {
-                    is DocumentTextExtraction.Success -> {
-                        if (scanned.truncated || scanned.pages.any { it.text.length > BookTextPage.MAX_PAGE_CHARACTERS })
-                            error("TEXTBOOK_INDEX_LIMIT")
-                        val pages = scanned.pages.map { BookTextPage(it.pageIndex + 1, it.text) }
-                        if (!repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, pages)) error("CONTEXT_SOURCE_UNAVAILABLE")
-                    }
-                    DocumentTextExtraction.TooLarge -> error("TEXTBOOK_INDEX_LIMIT")
-                    else -> error("TEXTBOOK_NO_TEXT")
-                }
+            val terms = (homeworkPageTerms(question) + homeworkPageTerms(assignment))
+                .filterNot { it in setOf("учебнику", "найди", "поищи", "посмотри", "textbooks", "search", "look", "manualul") }
+                .distinct().take(8)
+            val query = "$question\n$assignment"
+            suspend fun candidates(scope: Long?) =
+                terms.flatMap { repository.searchBookText(it, subjectId = scope, limit = 40) }
+
+            val focused = if (subjectId == null) emptyList() else candidates(subjectId)
+            val pages = (focused + candidates(null)).distinctBy { it.bookId to it.pageNumber }
+            val notes = pages.mapIndexed { index, page ->
+                StudyNote(index.toLong(), page.title, page.text, page.bookId, page.pageNumber)
             }
-            val notes = dao.allIndexedPagesForBook(book.id).map {
-                StudyNote(book.id, book.title, it.text, book.id, it.pageNumber)
-            }
-            val printed = requestedPrintedPage(question) ?: requestedPrintedPage(assignment)
             val section = NotesRetriever.requestedSection(question) ?: NotesRetriever.requestedSection(assignment)
+            val headings = section?.let { value -> notes.mapNotNull { NotesRetriever.sectionExcerpt(value, it) } }.orEmpty()
+            headings.ifEmpty { NotesRetriever.select(query, notes, wholeBook = true) }.take(NotesRetriever.MAX_SOURCES)
+        }
+
+    suspend fun searchWholeBook(
+        bookId: Long, question: String, assignment: String, selectedPage: Int? = null,
+    ): List<StudySnippet> = withContext(Dispatchers.IO) {
+        val dao = database.dao()
+        val book = dao.book(bookId) ?: return@withContext emptyList()
+        val uri = Uri.parse(book.uri)
+        val index = dao.bookTextIndex(book.id)
+        if (index?.status != BookTextIndexStatus.READY || index.truncated ||
+            index.sourceUri != book.uri || index.sourceMimeType != book.mimeType) {
+            val extraction = LocalDocumentText.extract(app, uri, book.mimeType, book.title, wholeBook = true)
+            if (extraction is DocumentTextExtraction.Success) {
+                val pages = extraction.pages.map {
+                    BookTextPage(it.pageIndex + 1, it.text.take(BookTextPage.MAX_PAGE_CHARACTERS))
+                }
+                val truncated = extraction.truncated || extraction.pages.any { it.text.length > BookTextPage.MAX_PAGE_CHARACTERS }
+                if (pages.isNotEmpty()) repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, pages, truncated)
+            }
+        }
+        val printed = requestedPrintedPage(question) ?: requestedPrintedPage(assignment)
+        val section = NotesRetriever.requestedSection(question) ?: NotesRetriever.requestedSection(assignment)
+        val indexed = dao.allIndexedPagesForBook(book.id).map {
+            StudyNote(book.id, book.title, it.text, book.id, it.pageNumber)
+        }
+        fun matches(notes: List<StudyNote>): List<StudySnippet> {
             val exactPages = printed?.let { number ->
                 val candidates = notes.filter { hasPrintedPage(it.text, number) }
                     .ifEmpty { notes.filter { it.pageNumber == number.toIntOrNull() } }
@@ -142,12 +161,19 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                 }
             }.orEmpty()
             val exactSection = section?.let { number -> notes.mapNotNull { NotesRetriever.sectionExcerpt(number, it) } }.orEmpty()
-            val matches = exactPages.ifEmpty { exactSection }.ifEmpty {
+            return exactPages.ifEmpty { exactSection }.ifEmpty {
                 NotesRetriever.select("$question\n$assignment", notes, wholeBook = true)
-            }
-            if (matches.isEmpty()) error("TEXTBOOK_NO_MATCH")
-            matches.distinctBy { it.pageNumber }.take(NotesRetriever.MAX_SOURCES)
+            }.distinctBy { it.pageNumber }.take(NotesRetriever.MAX_SOURCES)
         }
+        val available = matches(indexed)
+        if (available.isNotEmpty() || !book.isHomeworkPdf()) return@withContext available
+        val anchors = listOfNotNull(printed?.toIntOrNull()?.minus(1), selectedPage)
+        val preferred = anchors + anchors.flatMap { page -> listOf(page - 1, page + 1) }
+        val scanned = LocalDocumentText.ocrPdfPages(app, uri, preferred).map {
+            StudyNote(book.id, book.title, it.text, book.id, it.pageIndex + 1)
+        }
+        matches(scanned).map { it.copy(ocr = true) }
+    }
 
     suspend fun resolve(
         question: String, context: AiStudyContext, supplied: List<AiSourceMaterial>, limit: Int = AiContextEngine.MAX_SELECTED,

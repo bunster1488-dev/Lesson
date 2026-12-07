@@ -25,6 +25,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -233,8 +236,19 @@ fun HomeWidgetsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Outlined.DragHandle, contentDescription = null, tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(labels[id].orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        TextButton(onClick = { onSizeChange(id, (size + 1) % 3) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                            Text(listOf("S", "M", "L")[size], modifier = Modifier.testTag("home-widget-size-$id"))
+                        TextButton(
+                            onClick = { onSizeChange(id, (size + 1) % 3) },
+                            modifier = Modifier.testTag("home-widget-size-$id").semantics {
+                                contentDescription = w.t("Widget size", "Размер виджета", "Dimensiune widget")
+                                stateDescription = when (size) {
+                                    HomeWidgetSize.COMPACT -> w.t("Compact", "Компактный", "Compact")
+                                    HomeWidgetSize.EXPANDED -> w.t("Expanded", "Большой", "Extins")
+                                    else -> w.t("Standard", "Обычный", "Standard")
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                        ) {
+                            Text(listOf("S", "M", "L")[size])
                         }
                         IconButton(onClick = {
                             if (order.size > 1) {

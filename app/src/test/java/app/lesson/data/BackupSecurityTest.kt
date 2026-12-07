@@ -66,6 +66,37 @@ class BackupSecurityTest {
         val raw = empty().toString().dropLast(1) + ",\"nested\":" + "[".repeat(10000) + "0" + "]".repeat(10000) + "}"
         rejects(raw)
     }
+    @Test fun archiveDetectionAndDecryptionEnforceTheSameNestingLimit() {
+        val nested = (1..16).fold("0") { value, _ -> "[$value]" }
+        val envelope = """{"format":"lesson-encrypted-backup","extra":$nested}"""
+        assertThrows(IllegalArgumentException::class.java) { PortableLessonBackup.isEncrypted(envelope) }
+        assertThrows(IllegalArgumentException::class.java) { PortableLessonBackup.open(envelope, "test passphrase") }
+
+        val payload = """{"extra":$nested}"""
+        val encrypted = PortableLessonBackup.seal(payload, "test passphrase")
+        assertTrue(PortableLessonBackup.isEncrypted(encrypted))
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            PortableLessonBackup.open(encrypted, "test passphrase")
+        }
+        assertEquals("Backup nesting too deep", failure.message)
+    }
+
+    @Test fun backupStructureDoesNotAcceptJsonComments() {
+        val raw = "{/* exported backups contain standard JSON */" + empty().toString().drop(1)
+        assertThrows(IllegalArgumentException::class.java) { LessonRepository.parseBackup(raw) }
+        assertThrows(IllegalArgumentException::class.java) { PortableLessonBackup.isEncrypted(raw) }
+    }
+
+    @Test fun protectedArchiveRejectsCorruptSettingsDuringPreview() {
+        val payload = JSONObject().put("school", empty().toString())
+            .put("settings", JSONObject().put("grade-scale", "10"))
+        val archive = PortableLessonBackup.seal(payload.toString(), "test passphrase")
+
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            PortableLessonBackup.open(archive, "test passphrase")
+        }
+        assertEquals("Invalid backup setting type: grade-scale", failure.message)
+    }
     @Test fun v3RejectsMissingDuplicateAndInvalidClosureDates() {
         fun closure(date: Any) = JSONObject().put("date", date)
         val v3 = empty().put("version", 3)

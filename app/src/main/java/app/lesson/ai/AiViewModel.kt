@@ -502,28 +502,41 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             try {
                 var selectedBookImages = emptyMap<Pair<Long, Int>, RemoteBookPageImage>()
                 var textbookPdf: RemoteTextbookPdf? = null
+                var foundLibraryEvidence = false
                 val localSnippets = kotlinx.coroutines.runBlocking {
                     preparationJob = coroutineContext[kotlinx.coroutines.Job]
                     try {
                         if (operationCancellation.get()) throw CancellationException()
                         val selection = textContext.textbook?.takeIf { smartToday != null }
-                        val searched = when {
-                            selection == null -> emptyList()
-                            selection.sendFullPdf -> {
-                                if (remoteConfig == null || !supportsFullTextbook(remoteConfig.endpoint)) error("TEXTBOOK_PDF_PROVIDER")
-                                val book = database.dao().book(selection.id)?.takeIf { it.isHomeworkPdf() }
-                                    ?: error("CONTEXT_SOURCE_UNAVAILABLE")
+                        val selectedPage = textContext.sources.firstOrNull {
+                            it.kind == AiSourceKind.TEXTBOOK && it.objectId == selection?.id?.toString()
+                        }?.page?.pdfIndex
+                        val searched = selection?.let {
+                            libraryContext.searchWholeBook(it.id, prompt, smartToday?.session?.assignment.orEmpty(), selectedPage)
+                        }.orEmpty()
+                        if (selection?.sendFullPdf == true && remoteConfig != null && supportsFullTextbook(remoteConfig.endpoint)) {
+                            val book = database.dao().book(selection.id)?.takeIf { it.isHomeworkPdf() }
+                            if (book != null) try {
                                 val bytes = readChatAttachment(Uri.parse(book.uri), 24L * 1024 * 1024, operationCancellation)
-                                if (bytes.size < 5 || !bytes.copyOfRange(0, 5).contentEquals("%PDF-".encodeToByteArray()))
-                                    error("ATTACHMENT_UNSUPPORTED")
-                                textbookPdf = RemoteTextbookPdf(book.title.take(150).removeSuffix(".pdf") + ".pdf", bytes)
-                                emptyList()
+                                if (bytes.size >= 5 && bytes.copyOfRange(0, 5).contentEquals("%PDF-".encodeToByteArray())) {
+                                    textbookPdf = RemoteTextbookPdf(book.title.take(150).removeSuffix(".pdf") + ".pdf", bytes)
+                                }
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) {
+                                // A provider may have revoked access to the file since it was selected.
                             }
-                            else -> libraryContext.searchWholeBook(selection.id, prompt, smartToday?.session?.assignment.orEmpty())
                         }
-                        if (useRemote && includeVisualBookPages) {
+                        val otherBooks = if (smartToday != null && !smartToday.opening && textContext.searchLibrary)
+                            libraryContext.searchStudyLibrary(prompt, smartToday.session.assignment, subjectId)
+                        else emptyList()
+                        foundLibraryEvidence = searched.isNotEmpty() || otherBooks.isNotEmpty() || textbookPdf != null
+                        val relevant = (searched + otherBooks).distinctBy { it.sourceId }
+                        if (useRemote && includeVisualBookPages && textbookPdf == null) {
+                            val explicitPages = textContext.sources.filter { it.kind == AiSourceKind.TEXTBOOK }
                             selectedBookImages = renderBookPageImages(app, database,
-                                textContext.sources + searched.mapNotNull(StudySnippet::ref), operationCancellation)
+                                explicitPages.take(1) + relevant.mapNotNull(StudySnippet::ref) + explicitPages.drop(1),
+                                operationCancellation)
                         }
                         val explicit = when {
                             textContext.sources.isNotEmpty() -> libraryContext.resolve(
@@ -534,13 +547,16 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                                 libraryContext.suggest(prompt, studyContext, subjectId, useNotes, useTextbooks)
                             else -> emptyList()
                         }
-                        if (textContext.sources.isNotEmpty() && explicit.size != textContext.sources.distinctBy { it.id }.size)
+                        if (smartToday == null && textContext.sources.isNotEmpty() && explicit.size != textContext.sources.distinctBy { it.id }.size)
                             error("CONTEXT_SOURCE_UNAVAILABLE")
-                        (searched + explicit).distinctBy { it.sourceId }
+                        if (smartToday == null || relevant.isEmpty()) explicit
+                        else (explicit.take(packSourceLimit - 1) + relevant + explicit).distinctBy { it.sourceId }
                     } finally { preparationJob = null }
                 }
                 if (operationCancellation.get()) throw CancellationException()
-                val webSnippets = if (webSearchLanguage != null) {
+                val explicitWeb = smartToday != null && LessonWebSearch.explicitlyRequested(prompt)
+                val webSnippets = if (webSearchLanguage != null &&
+                    (smartToday == null || explicitWeb || !foundLibraryEvidence)) {
                     val search = runCatching { LessonWebSearch.search(app, prompt, webSearchLanguage) }
                     if (operationCancellation.get()) throw CancellationException()
                     val results = search.getOrDefault(emptyList())
@@ -549,8 +565,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     mutable.update { it.copy(webSearchStatus = status) }
                     results
                 } else emptyList()
-                val snippets = (localSnippets + webSnippets.mapIndexed { index, source -> source.copy(explicitSourceId = "web:${index + 1}") })
-                    .take(packSourceLimit)
+                val webSources = webSnippets.mapIndexed { index, source -> source.copy(explicitSourceId = "web:${index + 1}") }
+                val rankedSources = when {
+                    explicitWeb -> webSources + localSnippets
+                    webSources.isNotEmpty() -> localSnippets.take(packSourceLimit - 1) + webSources + localSnippets
+                    else -> localSnippets
+                }
+                val snippets = rankedSources.distinctBy { it.sourceId }.take(packSourceLimit)
                 val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation,
                     readImagesOnDevice = smartToday != null)
                 val pageImages = if (useRemote && includeVisualBookPages && selectedBookImages.isEmpty() && textContext.sources.isEmpty()) {
@@ -603,10 +624,16 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 val visualMode = mode == AiMode.VISUAL_GENERATION
                 var rawPartial = ""
                 var lastPublished = 0L
-                fun request(input: String, instructions: String, repair: Boolean = false): String {
+                fun request(
+                    input: String, instructions: String, repair: Boolean = false,
+                    inputSources: List<StudySnippet> = snippets, textOnly: Boolean = false,
+                ): String {
                     val engine: AiProvider = if (useRemote) RemoteAiProvider(
-                        remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images,
-                        singleRequest = repair, allowBookTextFallback = !needsPageImages, textbookPdf = textbookPdf,
+                        remoteConfig!!, operationCancellation,
+                        pageImages = if (textOnly) emptyList() else pageImages,
+                        chatImages = if (textOnly) emptyList() else preparedAttachments.images,
+                        singleRequest = repair || textOnly, allowBookTextFallback = !needsPageImages,
+                        textbookPdf = textbookPdf.takeUnless { textOnly },
                         systemPrompt = instructions, streamText = !spec.structured,
                         responseTokenLimit = when (mode) {
                             AiMode.STUDY_PACK -> 4096
@@ -627,7 +654,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     )
                     return engine.use {
                         provider = engine
-                        engine.generate(input, snippets, { used ->
+                        engine.generate(input, inputSources, { used ->
                             usedSources = used
                             mutable.update { it.copy(sources = used) }
                         }) onPartial@{ partial ->
@@ -648,6 +675,26 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 val rawAnswer = cached ?: try {
                     request(contextualPrompt, system)
+                } catch (error: RemoteAiHttpException) {
+                    if (smartToday == null || mode != AiMode.SMART_TODAY_SESSION_TUTOR ||
+                        error.status !in setOf(400, 415, 422) ||
+                        (pageImages.isEmpty() && preparedAttachments.images.isEmpty() && textbookPdf == null)) throw error
+                    val photoText = if (preparedAttachments.images.isEmpty()) preparedAttachments.text else {
+                        val images = selectedAttachments.filter { it.mimeType.startsWith("image/", true) }
+                        if (images.size != preparedAttachments.images.size) error("PHOTOS_NEED_VISION")
+                        prepareChatAttachments(images, false, operationCancellation, readImagesOnDevice = true)
+                            .text.let { (preparedAttachments.text + "\n" + it).trim() }
+                    }
+                    val reread = kotlinx.coroutines.runBlocking {
+                        val refs = snippets.filter { it.text.isBlank() }.mapNotNull(StudySnippet::ref)
+                        libraryContext.resolve(prompt, textContext.copy(sources = refs), emptyList())
+                    }.associateBy { it.sourceId }
+                    val readable = snippets.mapNotNull { source -> source.takeIf { it.text.isNotBlank() } ?: reread[source.sourceId] }
+                    if (readable.isEmpty() && photoText.isBlank()) throw error
+                    val fallback = JSONObject(contextualPrompt).apply {
+                        if (photoText.isNotBlank()) put("attachmentData", photoText.take(6_000))
+                    }
+                    request(fallback.toString(), system, inputSources = readable, textOnly = true)
                 } catch (error: RemoteAiResponseException) {
                     if (!visualMode || error.failure !in setOf(RemoteAiFailure.LENGTH, RemoteAiFailure.INCOMPLETE_STREAM,
                             RemoteAiFailure.INVALID_RESPONSE, RemoteAiFailure.TOO_LARGE)) throw error
@@ -745,7 +792,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         "PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT", "TEXTBOOK_NO_MATCH",
                         "TEXTBOOK_NO_TEXT", "TEXTBOOK_INDEX_LIMIT", "TEXTBOOK_PDF_PROVIDER" -> AiProblem.PROMPT
                         "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD",
-                        "TEXTBOOK_VISION_REQUIRED" -> AiProblem.ATTACHMENT
+                        "TEXTBOOK_VISION_REQUIRED", "PHOTOS_NEED_VISION" -> AiProblem.ATTACHMENT
                         else -> AiProblem.INFERENCE
                     }
                     mutable.update { it.copy(retrying = false, errorDetail = detail, problem = problem, phase = AiSessionPhase.FAILED) }
@@ -972,13 +1019,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         const val MAX_MODEL_BYTES = 4L * 1024 * 1024 * 1024
         private const val MAX_CHAT_ATTACHMENTS = 5
         private const val MAX_CHAT_IMAGES = 4
-        private const val MAX_CHAT_FILE_BYTES = 8L * 1024 * 1024
+        internal const val MAX_CHAT_FILE_BYTES = 8L * 1024 * 1024
         private const val MAX_CHAT_TOTAL_BYTES = 20L * 1024 * 1024
         private const val MAX_CHAT_IMAGE_BYTES = 1_400_000
         private const val MAX_CHAT_TEXT_CHARS = 18_000
         private val REQUEST_ERRORS = setOf("PROMPT_TOO_LONG", "CONTEXT_SOURCE_UNAVAILABLE", "INVALID_STRUCTURED_RESULT",
             "ATTACHMENT_TOO_LARGE", "ATTACHMENT_UNSUPPORTED", "ATTACHMENT_READ_FAILED", "ATTACH_IMAGE_REQUIRES_CLOUD",
-            "TEXTBOOK_NO_MATCH", "TEXTBOOK_NO_TEXT", "TEXTBOOK_INDEX_LIMIT", "TEXTBOOK_PDF_PROVIDER")
+            "TEXTBOOK_NO_MATCH", "TEXTBOOK_NO_TEXT", "TEXTBOOK_INDEX_LIMIT", "TEXTBOOK_PDF_PROVIDER", "PHOTOS_NEED_VISION")
     }
 }
 

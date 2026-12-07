@@ -12,6 +12,12 @@ internal object LessonWebSearch {
     private const val LIMIT = 2
     private const val MAX_RESPONSE = 128_000
 
+    private val explicitSearch = Regex(
+        """(?iu)\b(?:в интернете|в сети|онлайн|in the web|on the web|on the internet|online|pe internet)\b""",
+    )
+
+    fun explicitlyRequested(question: String): Boolean = explicitSearch.containsMatchIn(question)
+
     fun search(context: Context, question: String, language: String): List<StudySnippet> {
         val query = question.trim().take(400)
         val locale = language.takeIf { it in setOf("ru", "ro", "en") } ?: "en"

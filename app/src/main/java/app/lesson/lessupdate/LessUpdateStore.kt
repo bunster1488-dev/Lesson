@@ -16,6 +16,7 @@ import app.lesson.MainActivity
 import app.lesson.R
 import app.lesson.data.LessonDatabase
 import app.lesson.lesscards.LessCardsCardEntity
+import app.lesson.system.buildLiveUpdate
 import app.lesson.ui.PreferencesStore
 import app.lesson.ui.Words
 import kotlinx.coroutines.CoroutineScope
@@ -485,7 +486,7 @@ internal class LessUpdateStore private constructor(private val app: Context) {
                 else action(PAUSE, words.t("Pause", "Пауза", "Pauză"))
                 action(NEXT, words.t("Next", "Дальше", "Următoarea"))
                 action(STOP, words.t("End", "Завершить", "Încheie"))
-            }.build()
+            }.buildLiveUpdate(requested = !paused)
     }
 
     companion object {

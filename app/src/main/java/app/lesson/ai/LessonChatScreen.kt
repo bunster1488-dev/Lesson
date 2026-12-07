@@ -1,8 +1,11 @@
 package app.lesson.ai
 
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.rememberScrollState
@@ -55,6 +58,9 @@ import app.lesson.ui.LocalWords
 import app.lesson.ui.accentAgainst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.util.UUID
@@ -205,7 +211,7 @@ private fun LessonChatConversation(
     }
     var dismissedPage by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
     val automaticPage = homeworkPage?.takeIf { source ->
-        source.id != dismissedPage && savedContext.textbook == null && savedContext.sources.none { it.kind == AiSourceKind.TEXTBOOK } &&
+        source.id != dismissedPage && savedContext.sources.none { it.kind == AiSourceKind.TEXTBOOK } &&
             savedContext.sources.size < AiContextEngine.MAX_SELECTED
     }
     val studyContext = automaticPage?.let { savedContext.copy(sources = savedContext.sources + it) } ?: savedContext
@@ -214,33 +220,46 @@ private fun LessonChatConversation(
     var attachedScene by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
     var attachmentUris by rememberSaveable(chatId) { mutableStateOf(emptyList<String>()) }
     var bookPickerOpen by rememberSaveable(chatId) { mutableStateOf(false) }
-    var attachmentError by remember(chatId) { mutableStateOf(false) }
+    var attachmentError by remember(chatId) { mutableStateOf<String?>(null) }
+    var attachmentMenuOpen by remember(chatId) { mutableStateOf(false) }
+    val photoError = w.t("Could not add the photo. You can choose one from your gallery.",
+        "Не удалось добавить фото. Можно выбрать его из галереи.", "Fotografia nu a putut fi adăugată. Poți alege una din galerie.")
+    val fileError = w.t("Could not read the selected file.", "Не удалось прочитать выбранный файл.", "Fișierul selectat nu a putut fi citit.")
     var pendingPhoto by rememberSaveable(chatId) { mutableStateOf<String?>(null) }
-    val capturePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+    val camera = remember {
+        object : ActivityResultContracts.TakePicture() {
+            override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
+                clipData = ClipData.newRawUri("Lesson photo", input)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+        }
+    }
+    val capturePhoto = rememberLauncherForActivityResult(camera) { captured ->
         pendingPhoto?.let { name ->
             val photo = File(context.filesDir, "chat-images/$name")
             if (captured && photo.length() > 0 && attachmentUris.size < 5) {
                 attachmentUris = attachmentUris + FileProvider.getUriForFile(context, "${context.packageName}.files", photo).toString()
             } else {
                 photo.delete()
-                if (captured) attachmentError = true
+                if (captured) attachmentError = photoError
             }
         }
         pendingPhoto = null
     }
     fun takePhoto() {
-        attachmentError = false
+        attachmentError = null
         val name = "photo-${UUID.randomUUID()}.jpg"
         val folder = File(context.filesDir, "chat-images")
         val photo = File(folder, name)
         runCatching {
             folder.mkdirs()
+            check(photo.createNewFile())
             pendingPhoto = name
             capturePhoto.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", photo))
         }.onFailure {
             pendingPhoto = null
             photo.delete()
-            attachmentError = true
+            attachmentError = photoError
         }
     }
     val draftAttachments = remember(attachmentUris, w.language) {
@@ -257,9 +276,21 @@ private fun LessonChatConversation(
             .take((5 - attachmentUris.size).coerceAtLeast(0)).filter { uri ->
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }.isSuccess.also { if (!it) attachmentError = true }
+                }.isSuccess.also { if (!it) attachmentError = fileError }
             }
         attachmentUris = attachmentUris + added.map(Uri::toString)
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && attachmentUris.size < 5) scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) { copyStudyPhoto(context, uri) }
+                if (attachmentUris.size < 5 && saved.toString() !in attachmentUris) attachmentUris = attachmentUris + saved.toString()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                attachmentError = photoError
+            }
+        }
     }
     val list = rememberLazyListState()
     var chatCloudAccess by rememberSaveable(chatId) { mutableStateOf<ChatCloudAccess?>(null) }
@@ -298,15 +329,10 @@ private fun LessonChatConversation(
         }
     }
     fun send(turn: ChatTurn, isNew: Boolean) {
-        val requestedBook = if (smartToday != null && studyContext.textbook == null &&
-            wholeTextbookRequest.containsMatchIn(turn.question)) {
-            val openBook = studyContext.sources.firstOrNull { it.kind == AiSourceKind.TEXTBOOK }?.objectId?.toLongOrNull()
-            openBook ?: allBooks.filter { it.subjectId == smartToday.subjectId && it.isHomeworkPdf() }.singleOrNull()?.id
-        } else null
-        val requestContext = if (requestedBook == null) studyContext else studyContext.copy(
-            textbook = ChatTextbook(requestedBook),
-            sources = studyContext.sources.filterNot { it.kind == AiSourceKind.TEXTBOOK },
-        )
+        val requestContext = if (smartToday != null && !turn.tutorOpening && !turn.visualRequest &&
+            !turn.quizRequest && !turn.flashcardRequest) {
+            studyContext.withAutomaticStudyTextbook(allBooks, smartToday.subjectId)
+        } else studyContext
         val appAction = LessonChatAppActions.intent(turn.question).takeIf { smartToday == null }
         val scheduling = if (appAction == null) {
             LessonChatScheduling.intent(turn.question) ?: LessonChatScheduling.studyFollowUp(turn.question).takeIf {
@@ -445,6 +471,10 @@ private fun LessonChatConversation(
                 vm.generate(
                     question, gpu = false, allowRemote = allowRemote,
                     includeVisualBookPages = smartToday != null && allowRemote && scheduling == null,
+                    webSearchLanguage = w.language.takeIf {
+                        smartTodayActions?.webResearch == true && smartToday != null && !turn.tutorOpening &&
+                            mode == AiMode.SMART_TODAY_SESSION_TUTOR
+                    },
                     subjectId = smartToday?.subjectId,
                     attachments = if (scheduling != null) emptyList() else
                         (turn.attachments + recentAttachments).distinctBy { it.uri }.take(5),
@@ -486,9 +516,13 @@ private fun LessonChatConversation(
                         else -> null
                     },
                 ) { answer ->
-                    val retrievedPages = if (requestContext.textbook?.sendFullPdf == false)
-                        vm.state.value.sources.mapNotNull(StudySnippet::ref) else null
-                    store.answer(chatId, turn.id, answer, usedSources = retrievedPages)
+                    val sources = vm.state.value.sources
+                    val retrievedPages = if (smartToday != null) sources.mapNotNull(StudySnippet::ref) else null
+                    val links = if (smartToday != null) sources.mapNotNull(StudySnippet::url).distinct() else emptyList()
+                    val webReferences = links.mapIndexed { index, url -> "[${index + 1}](<$url>)" }.joinToString(" · ")
+                    val answerWithReferences = if (links.isEmpty()) answer else answer + "\n\n" +
+                        w.t("Web sources", "Источники из интернета", "Surse web") + " · " + webReferences
+                    store.answer(chatId, turn.id, answerWithReferences, usedSources = retrievedPages)
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -570,23 +604,22 @@ private fun LessonChatConversation(
     var sourceDialogOpen by rememberSaveable(chatId) { mutableStateOf(false) }
     val sourceQuery = draft.ifBlank { turns.lastOrNull()?.takeUnless { it.tutorOpening }?.question ?: studyContext.topic }
     if (smartToday != null && bookPickerOpen) {
-        val subjectBooks = allBooks.filter { it.subjectId == smartToday.subjectId || it.subjectId == null }
         SmartTodayTextbookDialog(
-            books = if (smartToday.subjectId == null) allBooks else subjectBooks.ifEmpty { allBooks },
+            books = allBooks.sortedBy { it.subjectId != smartToday.subjectId },
             selectedSources = studyContext.sources,
             textbook = studyContext.textbook,
             supportsWholePdf = choice?.remote == true && supportsFullTextbook(choice.endpoint),
+            searchLibrary = studyContext.searchLibrary,
+            onSearchLibrary = { saveContext(savedContext.copy(searchLibrary = it)) },
             onSelectTextbook = { selected ->
-                val remaining = savedContext.sources.filterNot { it.kind == AiSourceKind.TEXTBOOK }
-                saveContext(savedContext.copy(sources = remaining, textbook = selected))
-                bookPickerOpen = false
+                saveContext(savedContext.copy(textbook = selected))
             },
             onClose = { bookPickerOpen = false },
             onOpen = onOpenTextbook?.let { open -> { id, page -> bookPickerOpen = false; open(id, page) } },
             onSelect = { source ->
                 val remaining = savedContext.sources.filterNot { it.kind == AiSourceKind.TEXTBOOK && it.objectId == source.objectId }
                 val sources = listOf(source) + remaining.take(AiContextEngine.MAX_SELECTED - 1)
-                saveContext(savedContext.copy(sources = sources, textbook = null))
+                saveContext(savedContext.copy(sources = sources))
                 bookPickerOpen = false
             },
             onRemove = { source ->
@@ -615,10 +648,10 @@ private fun LessonChatConversation(
     )
 
     fun pickFiles() {
-        attachmentError = false
+        attachmentError = null
         runCatching {
             pickDocuments.launch(arrayOf("image/*", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"))
-        }.onFailure { attachmentError = true }
+        }.onFailure { attachmentError = fileError }
     }
 
     fun startQuiz() {
@@ -670,6 +703,16 @@ private fun LessonChatConversation(
                         onClick = { chatMenuOpen = false; consentDialogOpen = true },
                     )
                     if (smartToday != null) {
+                        val webOn = smartTodayActions?.webResearch == true
+                        DropdownMenuItem(
+                            text = { Text(if (webOn) w.t("Turn off web search", "Выключить веб-поиск", "Oprește căutarea web")
+                                else w.t("Allow sending questions to web search", "Разрешить поиск вопроса в интернете", "Permite căutarea întrebării pe web")) },
+                            enabled = !model.busy,
+                            onClick = {
+                                chatMenuOpen = false
+                                smartTodayActions?.onWebResearch?.invoke(!webOn)
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text(w.t("Take a photo", "Сфотографировать", "Fă o fotografie")) },
                             enabled = canUseLocalAction && attachmentUris.size < 5 && pendingPhoto == null,
@@ -980,6 +1023,8 @@ private fun LessonChatConversation(
                         FilterChip(requestVisual, { requestVisual = !requestVisual }, enabled = !model.busy,
                             label = { Text(w.t("Visualize", "Визуализация", "Vizualizează"), maxLines = 1) })
                     }
+                }
+                if (!keyboardVisible || smartToday != null) {
                     if (draftAttachments.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(draftAttachments, key = { it.uri }) { file ->
@@ -989,10 +1034,7 @@ private fun LessonChatConversation(
                             }
                         }
                     }
-                    if (attachmentError) Text(
-                        w.t("Could not read the selected file.", "Не удалось прочитать выбранный файл.", "Fișierul selectat nu a putut fi citit."),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (quizReportError) LessonTextButton(onClick = { quizReportRetry++ }) {
                         Text(w.t("Retry saving quiz results", "Сохранить результат теста повторно", "Reîncearcă salvarea rezultatului"))
                     }
@@ -1028,6 +1070,11 @@ private fun LessonChatConversation(
                             "TEXTBOOK_PDF_PROVIDER" -> w.t("Choose OpenRouter to send a full PDF, or use on-device search.",
                                 "Для передачи всего PDF выбери OpenRouter или включи поиск на устройстве.",
                                 "Alege OpenRouter pentru PDF-ul întreg sau caută pe dispozitiv.")
+                            "PHOTOS_NEED_VISION" -> w.t("This model could not read the image. Choose a vision model or attach a clearer photo of the text.",
+                                "Модель не прочитала изображение. Выбери модель с поддержкой фото или прикрепи более чёткий снимок текста.",
+                                "Modelul nu a putut citi imaginea. Alege un model cu suport pentru imagini sau atașează o fotografie mai clară.")
+                            "REMOTE_QUOTA" -> w.t("The provider's request limit was reached.", "У провайдера закончился лимит запросов.", "Limita de solicitări a furnizorului a fost atinsă.")
+                            "REMOTE_TIMEOUT" -> w.t("The provider didn't reply in time.", "Провайдер не успел ответить.", "Furnizorul nu a răspuns la timp.")
                             "TEXTBOOK_VISION_REQUIRED" -> w.t("Choose a model that can read PDF page images.",
                                 "Выбери модель, которая принимает изображения страниц PDF.",
                                 "Alege un model care poate citi imaginile paginilor PDF.")
@@ -1041,7 +1088,12 @@ private fun LessonChatConversation(
                                 w.t("The attachment could not be read. Try a clearer photo or a smaller file.",
                                     "Не удалось прочитать вложение. Попробуй более чёткое фото или файл поменьше.",
                                     "Atașamentul nu a putut fi citit. Încearcă o fotografie mai clară sau un fișier mai mic.")
-                            else -> null
+                            else -> model.errorDetail?.takeIf { it.startsWith("AI API HTTP ") }?.let { detail ->
+                                val status = detail.substringAfterLast(' ')
+                                w.t("The selected AI provider rejected the request (HTTP $status).",
+                                    "Выбранный AI-провайдер отклонил запрос (HTTP $status).",
+                                    "Furnizorul AI selectat a respins solicitarea (HTTP $status).")
+                            }
                         }
                         else -> null
                     } ?: w.t("Couldn't save or get a reply. Retry the message.",
@@ -1057,6 +1109,25 @@ private fun LessonChatConversation(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (smartToday != null) Box {
+                        IconButton(onClick = { attachmentMenuOpen = true }, modifier = Modifier.size(42.dp),
+                            enabled = attachmentUris.size < 5 && pendingPhoto == null) {
+                            Icon(Icons.Outlined.AttachFile, w.t("Add an attachment", "Добавить вложение", "Adaugă un fișier"))
+                        }
+                        DropdownMenu(attachmentMenuOpen, onDismissRequest = { attachmentMenuOpen = false }) {
+                            DropdownMenuItem(text = { Text(w.t("Take a photo", "Сфотографировать", "Fotografiază")) },
+                                onClick = { attachmentMenuOpen = false; takePhoto() })
+                            DropdownMenuItem(text = { Text(w.t("Choose a photo", "Выбрать фото", "Alege o fotografie")) },
+                                onClick = {
+                                    attachmentMenuOpen = false
+                                    attachmentError = null
+                                    runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                                        .onFailure { attachmentError = photoError }
+                                })
+                            DropdownMenuItem(text = { Text(w.t("Attach a file", "Прикрепить файл", "Atașează un fișier")) },
+                                onClick = { attachmentMenuOpen = false; pickFiles() })
+                        }
+                    }
                     TextField(
                         value = draft, onValueChange = { draft = it.take(4000) },
                         modifier = Modifier.weight(1f).testTag("lesson-chat-input"), maxLines = if (keyboardVisible) 3 else 4,
@@ -1098,9 +1169,35 @@ private fun LessonChatConversation(
     }
 }
 
-private val wholeTextbookRequest = Regex(
-    """(?iu)(?:весь|целый|всей|всему|целиком|whole|entire|full|tot)\s+(?:учебник\p{L}*|книг\p{L}*|textbook|book|manual\p{L}*)|(?:учебник\p{L}*|textbook|manual\p{L}*)\s+целиком""",
-)
+internal suspend fun copyStudyPhoto(context: Context, uri: Uri): Uri {
+    val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+    val mime = context.contentResolver.getType(uri).orEmpty()
+    val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+        ?.takeIf { mime.startsWith("image/") && it.matches(Regex("[a-z0-9]{1,8}")) } ?: "jpg"
+    val photo = File(folder, "photo-${UUID.randomUUID()}.$extension")
+    try {
+        val source = context.contentResolver.openInputStream(uri) ?: error("Photo unavailable")
+        source.use { input ->
+            photo.outputStream().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                var size = 0L
+                while (true) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    size += count
+                    require(size <= AiViewModel.MAX_CHAT_FILE_BYTES)
+                    output.write(buffer, 0, count)
+                }
+                require(size > 0)
+            }
+        }
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+    } catch (failure: Exception) {
+        photo.delete()
+        throw failure
+    }
+}
 
 internal val quizRequestWords = Regex(
     """(?iu)^(?:(?:please|пожалуйста|te rog)\s*,?\s*)?(?:quiz me|test me|(?:make|create|generate|build) (?:me )?(?:an? )?(?:interactive |practice )?quiz|проверь меня|протестируй меня|(?:сделай|создай|дай|сгенерируй)(?: мне)? (?:интерактивный |проверочный )?тест|testează-mă|fă-mi un test|creează (?:un )?test)\b"""

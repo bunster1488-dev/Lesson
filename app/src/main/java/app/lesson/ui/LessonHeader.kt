@@ -52,7 +52,7 @@ internal fun LessonMainHeader(title: String, detail: String?, actions: @Composab
                 }
             }
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }

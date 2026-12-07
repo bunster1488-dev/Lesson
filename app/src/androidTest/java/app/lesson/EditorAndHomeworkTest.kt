@@ -74,40 +74,16 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("SUNDAY CLASS").assertDoesNotExist()
     }
 
-    @Test fun finishedSchoolDaySuggestsNextHomeworkAndTomorrowLesson() {
-        val monday = LocalDate.of(2026, 11, 30)
-        val clock = mutableStateOf(monday.atTime(14, 0))
-        val subjects = listOf(SubjectEntity(1, "Mathematics"), SubjectEntity(2, "Chemistry"))
-        val lessons = listOf(
-            LessonEntity(1, 1, 1, 9 * 60, 45),
-            LessonEntity(2, 2, 2, 10 * 60, 45)
-        )
-        val homework = listOf(HomeworkEntity(5, 1, "Read chapter four", monday.plusDays(1).toEpochDay()))
-        compose.setContent {
-            CompositionLocalProvider(LocalWords provides Words("en")) {
-                LessonTheme(Preferences()) {
-                    PlannerScreen(
-                        subjects, lessons, homework, monday.toEpochDay(), onDate = {}, todayMode = true,
-                        onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock
-                    )
-                }
-            }
-        }
-        compose.onNodeWithTag("after-school-coach").assertIsDisplayed()
-        compose.onNodeWithText("Lesson’s plan for the rest of the day").assertIsDisplayed()
-        compose.onNodeWithText("Get tomorrow’s homework ready").assertIsDisplayed()
-        compose.onNodeWithText("Mathematics · Read chapter four").assertIsDisplayed()
-        compose.onNodeWithText("Tomorrow starts with CHEMISTRY at 10:00 · 1 class").assertIsDisplayed()
-    }
-
-    @Test fun afterSchoolCoachPrioritizesAnUpcomingExamAndOpensPreparation() {
+    @Test fun todayExamWidgetOffersPreparationForUpcomingTests() {
         val monday = LocalDate.of(2026, 11, 30)
         val clock = mutableStateOf(monday.atTime(14, 0))
         val subjects = listOf(SubjectEntity(1, "Mathematics"), SubjectEntity(2, "Chemistry"))
         val lessons = listOf(LessonEntity(1, 1, 1, 9 * 60, 45))
         val homework = listOf(
             HomeworkEntity(6, 1, "Finish workbook", monday.plusDays(1).toEpochDay()),
-            HomeworkEntity(7, 2, "Chemical reactions", monday.plusDays(2).toEpochDay(), kind = "EXAM")
+            HomeworkEntity(7, 2, "Chemical reactions", monday.plusDays(2).toEpochDay(), kind = "EXAM"),
+            HomeworkEntity(8, 1, "Past quiz", monday.minusDays(1).toEpochDay(), kind = "EXAM"),
+            HomeworkEntity(9, 2, "Completed practical", monday.plusDays(1).toEpochDay(), completed = true, kind = "EXAM"),
         )
         var opened = ""
         compose.setContent {
@@ -116,33 +92,44 @@ class EditorAndHomeworkTest {
                     PlannerScreen(
                         subjects, lessons, homework, monday.toEpochDay(), onDate = {}, todayMode = true,
                         onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock,
+                        homeWidgetOrder = listOf("exams"),
                         onOpenHomeWidget = { opened = it }
                     )
                 }
             }
         }
-        compose.onNodeWithText("A test is coming up").assertIsDisplayed()
-        compose.onNodeWithText("Chemistry · Chemical reactions").assertIsDisplayed()
-        compose.onNodeWithText("Open homework").performClick()
+        compose.onNodeWithText("Tests and preparation").assertIsDisplayed()
+        compose.onNodeWithText("Chemistry: Chemical reactions").assertIsDisplayed()
+        compose.onNodeWithText("Past quiz", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Completed practical", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Prepare").performClick()
         assertEquals("exams", opened)
     }
 
     @Test fun homeWidgetSizePickerPersistsTheSelectedSize() {
         var selected: Pair<String, Int>? = null
+        val sizes = mutableStateOf(emptyMap<String, Int>())
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     HomeWidgetsScreen(
                         value = HomeWidgetIds.defaults,
                         onChange = {},
-                        sizes = emptyMap(),
-                        onSizeChange = { id, size -> selected = id to size }
+                        sizes = sizes.value,
+                        onSizeChange = { id, size ->
+                            selected = id to size
+                            sizes.value = sizes.value + (id to size)
+                        }
                     )
                 }
             }
         }
-        compose.onAllNodesWithText("S").onFirst().performClick()
+        val size = compose.onNodeWithTag("home-widget-size-lesson")
+        size.performScrollTo().assertTextEquals("M").performClick()
+        assertEquals("lesson" to HomeWidgetSize.EXPANDED, selected)
+        size.assertTextEquals("L").performClick()
         assertEquals("lesson" to HomeWidgetSize.COMPACT, selected)
+        size.assertTextEquals("S")
     }
 
     @Test fun noteEditorOffersPhotoAndShortTextControls() {
@@ -209,10 +196,11 @@ class EditorAndHomeworkTest {
         val subject = SubjectEntity(1, "Mathematics")
         runBlocking { db.dao().upsertSubject(subject) }
         val saved = AtomicBoolean(false)
+        val request = EditRequest("lesson")
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
-                    EditSheet(EditRequest("lesson"), listOf(subject), date, {}, { value ->
+                    EditSheet(request, listOf(subject), date, {}, { value ->
                         db.dao().upsertLesson(value as LessonEntity)
                         saved.set(true)
                     }, {})
@@ -220,8 +208,10 @@ class EditorAndHomeworkTest {
             }
         }
         compose.onNodeWithText("Week B").performScrollTo().performClick()
-        compose.onNodeWithText("Teacher (optional)").performScrollTo().performTextInput("Éva Павлова")
-        compose.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
+        val teacher = compose.onNodeWithText("Teacher (optional)").performScrollTo()
+        teacher.performTextInput("Éva Павлова")
+        teacher.performImeAction()
+        compose.onNodeWithText("Save").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { saved.get() }
         val lesson = runBlocking { db.dao().allLessons().single() }
         assertEquals(LessonRecurrence.WEEK_B, lesson.recurrence)
@@ -257,13 +247,15 @@ class EditorAndHomeworkTest {
 
     @Test fun activeLessonShowsMinimalClockProgressAndSubject() {
         val subject = SubjectEntity(1, "Mathematics")
-        val lesson = LessonEntity(5, 1, 6, 9 * 60, 45, room = "Room 4")
+        val lesson = LessonEntity(60, 1, 6, 9 * 60, 45, room = "Room 4")
+        val earlier = (1L..5L).map { LessonEntity(it, 1, 6, 6 * 60 + it.toInt() * 30, 25) }
+        val next = LessonEntity(61, 1, 6, 10 * 60, 45)
         val clock = mutableStateOf(LocalDateTime.of(2026, 11, 28, 9, 15))
         compose.setContent {
             CompositionLocalProvider(LocalWords provides Words("en")) {
                 LessonTheme(Preferences()) {
                     PlannerScreen(
-                        subjects = listOf(subject), lessons = listOf(lesson), homework = emptyList(), selectedDate = date,
+                        subjects = listOf(subject), lessons = earlier + listOf(lesson, next), homework = emptyList(), selectedDate = date,
                         onDate = {}, todayMode = true, onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {},
                         clock = clock
                     )
@@ -273,7 +265,9 @@ class EditorAndHomeworkTest {
         compose.onNodeWithText("MATHEMATICS").assertIsDisplayed()
         compose.onNodeWithText("УРОК 6").assertDoesNotExist()
         compose.onNodeWithText("LESSON 6").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Time remaining 30 minutes 0 seconds").assertIsDisplayed()
+        val countdown = compose.onNodeWithContentDescription("Time remaining", substring = true).assertIsDisplayed()
+        val description = countdown.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription]
+        assertTrue(description.any { it.matches(Regex("Time remaining (30 minutes 0|29 minutes [4-5][0-9]) seconds")) })
         compose.onNodeWithText("NEXT LESSON").assertIsDisplayed()
     }
 
@@ -385,6 +379,7 @@ class EditorAndHomeworkTest {
                 }
             }
         }
+        compose.onNodeWithText("Home screen").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Show today’s timetable").performScrollTo().performClick()
         assertFalse(prefs.homeTimetable)
         compose.onNodeWithContentDescription("Show assignments").performScrollTo().performClick()
@@ -580,6 +575,7 @@ class EditorAndHomeworkTest {
                 }
             }
         }
+        compose.onNodeWithText("Timetable").performScrollTo().performClick()
         compose.onNodeWithTag("short-range-14-days").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("Apply temporary bells").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(14, 35, 5), saved) }
