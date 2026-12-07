@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -101,26 +102,13 @@ internal fun SmartTodayCard(vm: SmartTodayViewModel, onOpen: () -> Unit) {
         ) else words.smartStepPosition(run.position + 1, plan.steps.size)
         SmartDetail(listOfNotNull(details, (step?.kind ?: candidate?.kind)?.let(words::smartActivity),
             step?.title ?: candidate?.title).joinToString(" · "), maxLines = 2)
+        if (run == null && plan.reason.isNotBlank()) SmartDetail(plan.reason, maxLines = 2)
         if (run == null) {
-            val reason = plan.reason.ifBlank {
-                if (state.freeMinutes != null) words.t(
-                    "These steps fit before your next class.",
-                    "Эти шаги помещаются в перерыв до следующего урока.",
-                    "Acești pași încap înainte de următoarea lecție.",
-                ) else words.t(
-                    "These steps fit your study time.",
-                    "Эти шаги помещаются в выбранное время.",
-                    "Acești pași se încadrează în timpul ales.",
-                )
+            LessonButton(onClick = { vm.start(); onOpen() }, modifier = Modifier.fillMaxWidth().testTag("smart-today-open")) {
+                Text(words.t("Start plan", "Начать план", "Începe planul"))
             }
-            SmartDetail(reason, maxLines = 2)
-        }
-        if (run == null) {
-            LessonButton(onOpen, modifier = Modifier.fillMaxWidth().testTag("smart-today-configure")) {
-                Text(words.t("Plan my study", "Составить план подготовки", "Planifică studiul"))
-            }
-            LessonTextButton(onClick = { vm.start(); onOpen() }, modifier = Modifier.fillMaxWidth().testTag("smart-today-open")) {
-                Text(words.t("Start suggested plan", "Начать по предложенному плану", "Începe planul propus"))
+            LessonTextButton(onOpen, modifier = Modifier.fillMaxWidth().testTag("smart-today-configure")) {
+                Text(words.t("Customize plan", "Настроить план", "Configurează planul"))
             }
         } else {
             LessonButton(onOpen, modifier = Modifier.fillMaxWidth().testTag("smart-today-open")) {
@@ -136,6 +124,7 @@ internal fun SmartTodayScreen(
     onBack: () -> Unit,
     onManageProvider: () -> Unit,
     onOpenTextbook: ((Long, Int) -> Unit)? = null,
+    parentHandlesBack: Boolean = false,
 ) {
     val words = LocalWords.current
     val state by vm.state.collectAsStateWithLifecycle()
@@ -147,6 +136,7 @@ internal fun SmartTodayScreen(
     var customTime by rememberSaveable { mutableStateOf<String?>(null) }
     var planDraft by rememberSaveable { mutableStateOf(SmartPlanDraft()) }
     var planOptions by rememberSaveable { mutableStateOf(false) }
+    var addingSubject by rememberSaveable { mutableStateOf(false) }
     val remote = useRemote && aiState.remoteEnabled
     val active = state.run?.takeUnless { it.finished }
     val finished = state.run?.takeIf { it.finished }
@@ -188,7 +178,15 @@ internal fun SmartTodayScreen(
             else -> onBack()
         }
     }
-    BackHandler(enabled = LocalLessonPageActive.current, onBack = ::back)
+    val innerBack = history || (showTasks && active?.timingStatus == SmartTimingStatus.ACTIVE)
+    BackHandler(enabled = LocalLessonPageActive.current && (innerBack || !parentHandlesBack), onBack = ::back)
+    if (addingSubject) SmartAddSubjectDialog(state.subjects, onDismiss = { addingSubject = false }) { selected, text ->
+        val subject = selected ?: state.subjects.firstOrNull { it.name.equals(text, ignoreCase = true) }
+        val name = subject?.name ?: text
+        if (active != null) vm.addStudySubject(subject?.id, name)
+        else planDraft = planDraft.addStudySubject(subject, name)
+        addingSubject = false
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -199,6 +197,12 @@ internal fun SmartTodayScreen(
                 active?.timingStatus == SmartTimingStatus.PAUSED -> words.t("Break", "Перерыв", "Pauză")
                 active != null -> words.t("Study session", "Подготовка", "Sesiune de studiu")
                 else -> words.smartTitle()
+            }, actions = {
+                if (active != null && !history) LessonIconButton(
+                    onClick = { addingSubject = true },
+                    enabled = !state.working,
+                    modifier = Modifier.testTag("smart-today-add-session-subject"),
+                ) { Icon(Icons.Outlined.Add, words.smartAddSubject()) }
             }) {
                 LessonIconButton(onClick = ::back) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"))
@@ -307,7 +311,17 @@ internal fun SmartTodayScreen(
                             }
                         }
                     } else {
-                        item(key = "smart-plan") {
+                        item(key = "smart-add-subject") {
+                            LessonButton(
+                                onClick = { addingSubject = true },
+                                enabled = state.ready,
+                                modifier = Modifier.fillMaxWidth().testTag("smart-today-add-subject"),
+                            ) {
+                                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                                Text(words.smartAddSubject(), Modifier.padding(start = 8.dp))
+                            }
+                        }
+                        if (!state.ready || state.plan != null || state.candidates.isNotEmpty() || aiState.busy) item(key = "smart-plan") {
                             SmartPlanIntroduction(state) {
                                 if (state.candidates.isNotEmpty() || aiState.busy) SmartProviderControls(
                                     aiState, useRemote, { useRemote = it }, onManageProvider,

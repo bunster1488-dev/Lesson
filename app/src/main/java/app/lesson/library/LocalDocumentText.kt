@@ -43,6 +43,16 @@ object LocalDocumentText {
     const val MAX_QUERY_CHARACTERS = 200
     const val MAX_MATCHES = 50
 
+    internal fun openPdfRenderer(context: Context, uri: Uri): PdfRenderer {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: throw IOException("Unavailable PDF")
+        try {
+            return PdfRenderer(descriptor)
+        } catch (failure: Throwable) {
+            descriptor.close()
+            throw failure
+        }
+    }
+
     internal suspend fun ocrStudyImage(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         try {
             val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }

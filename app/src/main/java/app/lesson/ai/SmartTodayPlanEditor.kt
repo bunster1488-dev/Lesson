@@ -88,6 +88,20 @@ internal data class SmartPlanDraft(
 
 internal data class SmartDraftSubject(val key: String, val name: String, val subjectId: Long?) : Serializable
 
+internal fun SmartPlanDraft.addStudySubject(subject: SubjectEntity?, name: String): SmartPlanDraft {
+    val existing = addedSubjects.firstOrNull {
+        if (subject != null) it.subjectId == subject.id else it.subjectId == null && it.name.equals(name, true)
+    }
+    val key = existing?.key ?: subject?.let { smartSubjectKey(it.id) } ?: "subject:manual:${UUID.randomUUID()}"
+    if (existing == null && addedSubjects.size >= SmartTodayRules.MAX_STEPS) return this
+    return copy(
+        order = listOf(key) + order.filterNot { it == key },
+        addedSubjects = if (existing == null) addedSubjects + SmartDraftSubject(key, subject?.name ?: name, subject?.id) else addedSubjects,
+        subjectSelection = subjectSelection + (key to true),
+        taskSelection = taskSelection + ("manual:study:$key" to true),
+    )
+}
+
 internal data class SmartDraftHomework(val id: String, val subjectKey: String, val text: String) : Serializable
 
 internal data class SmartPlanTask(
@@ -163,10 +177,12 @@ internal fun buildSmartPlanEditor(state: SmartTodayState, draft: SmartPlanDraft,
                 draft.taskSelection[homework.id] ?: true,
             )
         }
-        val orderedTasks = if (tasks.isEmpty()) {
-            listOf(SmartPlanTask(SmartStep("manual:study:$key", 15, "", subjectId = subjectId, title = name,
-                kind = SmartKind.MANUAL, subjectName = name), selected = true, subjectOnly = true))
-        } else tasks.inSavedOrder(draft.taskOrder[key].orEmpty()) { it.step.targetId }
+        val studyId = "manual:study:$key"
+        val selfStudy = if (added != null || tasks.isEmpty()) {
+            listOf(SmartPlanTask(SmartStep(studyId, 15, "", subjectId = subjectId, title = name,
+                kind = SmartKind.MANUAL, subjectName = name), selected = draft.taskSelection[studyId] ?: true, subjectOnly = tasks.isEmpty()))
+        } else emptyList()
+        val orderedTasks = (selfStudy + tasks).inSavedOrder(draft.taskOrder[key].orEmpty()) { it.step.targetId }
         val selectedTasks = orderedTasks.filter { it.selected }
         val duration = if (selectedTasks.isEmpty()) 0 else {
             draft.minutes[key]?.coerceAtLeast(selectedTasks.size)
@@ -232,16 +248,7 @@ internal fun LazyListScope.smartTodayPlanRows(
     val entryOrder = editor.entries.map(SmartPlanEntry::key)
     item(key = "smart-plan-actions") {
         val words = LocalWords.current
-        var addingSubject by rememberSaveable { mutableStateOf(false) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LessonOutlinedButton(
-                onClick = { addingSubject = true },
-                modifier = Modifier.testTag("smart-today-add-subject"),
-                enabled = state.ready && draft.addedSubjects.size < SmartTodayRules.MAX_STEPS,
-            ) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                Text(words.smartAddSubject(), Modifier.padding(start = 6.dp))
-            }
             LessonOutlinedButton(
                 onClick = {
                     val id = "break:${UUID.randomUUID()}"
@@ -261,20 +268,6 @@ internal fun LazyListScope.smartTodayPlanRows(
             ) {
                 Icon(Icons.Outlined.Timer, null, Modifier.size(18.dp))
                 Text(words.t("Add break", "Добавить перерыв", "Adaugă o pauză"), Modifier.padding(start = 6.dp))
-            }
-        }
-        if (addingSubject) {
-            val available = state.subjects.filterNot { subject -> editor.subjects.any { it.subjectId == subject.id } }
-            SmartAddSubjectDialog(available, onDismiss = { addingSubject = false }) { selected, text ->
-                val record = selected ?: state.subjects.firstOrNull { it.name.equals(text, ignoreCase = true) }
-                val existing = editor.subjects.firstOrNull { group ->
-                    if (record != null) group.subjectId == record.id else group.name.equals(text, ignoreCase = true)
-                }
-                val key = existing?.key ?: record?.let { smartSubjectKey(it.id) } ?: "subject:manual:${UUID.randomUUID()}"
-                val added = if (existing != null) draft.addedSubjects
-                else draft.addedSubjects + SmartDraftSubject(key, record?.name ?: text, record?.id)
-                onDraft(draft.copy(addedSubjects = added, subjectSelection = draft.subjectSelection + (key to true)))
-                addingSubject = false
             }
         }
     }
@@ -492,7 +485,7 @@ private fun SmartPlanMoveMenu(name: String, canMoveUp: Boolean, canMoveDown: Boo
 }
 
 @Composable
-private fun SmartAddSubjectDialog(available: List<SubjectEntity>, onDismiss: () -> Unit,
+internal fun SmartAddSubjectDialog(available: List<SubjectEntity>, onDismiss: () -> Unit,
     onAdd: (SubjectEntity?, String) -> Unit,
 ) {
     val words = LocalWords.current
@@ -614,7 +607,7 @@ internal fun SmartPlanSummary(editor: SmartPlanEditor, ready: Boolean, freeMinut
     }
 }
 
-private fun Words.smartAddSubject() = t("Add subject", "Добавить предмет", "Adaugă o disciplină")
+internal fun Words.smartAddSubject() = t("Add subject", "Добавить предмет", "Adaugă o disciplină")
 
 private fun Words.smartAddHomework() = t("Add homework", "Добавить домашнее задание", "Adaugă o temă")
 

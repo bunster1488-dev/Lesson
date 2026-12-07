@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import app.lesson.data.SubjectEntity
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,6 +13,21 @@ class SmartTodayTest {
     private val work = SmartCandidate("homework:3", SmartKind.HOMEWORK, "Algebra", "Due tomorrow", minMinutes = 4)
     private val cards = SmartCandidate("card:5", SmartKind.CARDS, "Prime numbers")
     private val facts = listOf(work, cards)
+
+    @Test fun addedSubjectHasAStandaloneStudyStepWithOrWithoutHomework() {
+        val math = SubjectEntity(7, "Математика")
+        val draft = SmartPlanDraft().addStudySubject(math, math.name)
+        val empty = SmartTodayState(subjects = listOf(math), ready = true)
+        val independent = buildSmartPlanEditor(empty, draft, "General study").plan!!
+        assertEquals(listOf(SmartKind.MANUAL), independent.steps.map { it.kind })
+        assertEquals(7L, independent.steps.single().subjectId)
+        assertEquals(15, independent.steps.single().minutes)
+        val homework = work.copy(subjectId = math.id)
+        val state = empty.copy(candidates = listOf(homework), catalog = listOf(homework))
+        val edited = buildSmartPlanEditor(state, draft.addStudySubject(math, math.name), "General study").plan!!
+        assertEquals(listOf(SmartKind.MANUAL, SmartKind.HOMEWORK), edited.steps.map { it.kind })
+        assertTrue(SmartTodayRules.startable(edited, state.catalog, state.subjects))
+    }
 
     @Test fun accountsForLessonsAndHandlesUnknownTimetable() {
         val busy = listOf(600 to 645, 660 to 705)

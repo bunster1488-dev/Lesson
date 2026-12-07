@@ -163,9 +163,10 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                 else DiaryLayout.delimitedRows(candidates.joinToString("\n") { it.text })
             }
             diaryRows = rows.map {
-                val subject = DiaryHandwriting.apply(it.subject, corrections)
+                val subject = DiaryHandwriting.applySubject(it.subject, corrections)
                 it.copy(
-                    subject = if (mode == ScanMode.LOCAL) matchDiarySubject(subject, knownSubjects) else subject,
+                    subject = matchDiarySubject(subject, knownSubjects),
+                    sourceSubject = it.subject.takeIf(String::isNotBlank),
                     homework = DiaryHandwriting.apply(it.homework, corrections),
                 )
             }

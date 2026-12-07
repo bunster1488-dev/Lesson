@@ -68,8 +68,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
         var opened:PdfSession?=null
         try {
             withContext(Dispatchers.IO) {
-                val fd=context.contentResolver.openFileDescriptor(Uri.parse(book.uri),"r")?:error("Unavailable file")
-                try{opened=PdfSession(PdfRenderer(fd))}catch(e:Exception){fd.close();throw e}
+                opened = PdfSession(LocalDocumentText.openPdfRenderer(context, Uri.parse(book.uri)))
             }
             session=opened;page=page.coerceIn(0,(opened!!.pageCount-1).coerceAtLeast(0))
             awaitCancellation()
@@ -109,7 +108,7 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
         val pages=session?.pageCount?:0
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
             LessonIconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
-            Text(if(pages==0)"—"else "${page+1} / $pages",modifier=Modifier.semantics{contentDescription=w.t("Page","Страница","Pagina")+" ${page+1} / $pages"})
+            Text(if(pages==0)"—"else "PDF · ${page+1} / $pages",modifier=Modifier.semantics{contentDescription=w.t("Page","Страница","Pagina")+" ${page+1} / $pages"})
             LessonTextButton(enabled=zoom!=1f,onClick={zoom=1f;panX=0f;panY=0f}){Text("100%")}
             LessonIconButton(enabled=page+1<pages&&!loading,onClick={page++}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,w.t("Next page","Следующая страница","Pagina următoare"))}
         }

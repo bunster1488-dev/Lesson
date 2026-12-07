@@ -39,6 +39,16 @@ internal object DiaryHandwriting {
         replacements[it.value] ?: it.value
     }
 
+    private fun subjectAliasKey(text: String) = "subject:" + diarySubjectKey(text).trimEnd('.')
+
+    fun applySubject(text: String, replacements: Map<String, String>): String =
+        replacements[subjectAliasKey(text)] ?: apply(text, replacements)
+
+    fun subjectSubstitution(before: String, after: String): Map<String, String> =
+        if (DiaryLayout.filled(before) && DiaryLayout.filled(after) && diarySubjectKey(before) != diarySubjectKey(after)) {
+            mapOf(subjectAliasKey(before) to after.trim())
+        } else emptyMap()
+
     @Synchronized
     fun remember(context: Context, confirmed: Map<String, String>) {
         if (confirmed.isEmpty()) return

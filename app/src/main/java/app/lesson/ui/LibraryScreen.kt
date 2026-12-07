@@ -87,7 +87,6 @@ import java.io.File
         item {
             LessonTextField(query,onQuery,Modifier.fillMaxWidth(),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
             Spacer(Modifier.height(16.dp))
-            ListItem(headlineContent={Text(w.t("Study assistant","Учебный помощник","Asistent de studiu"),fontWeight=FontWeight.Medium)},supportingContent={Text(w.t("Notes, textbooks and AI","Заметки, учебники и ИИ","Notițe, manuale și IA"))},leadingContent={Icon(Icons.Outlined.AutoAwesome,null,tint=MaterialTheme.colorScheme.primary)},trailingContent={Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,null)},modifier=Modifier.background(MaterialTheme.colorScheme.surface,RoundedCornerShape(24.dp)).clickable(onClick=onAi),colors=ListItemDefaults.colors(containerColor=androidx.compose.ui.graphics.Color.Transparent))
             SectionTitle(w.t("My textbooks", "Мои учебники", "Manualele mele"), w.t("Import","Импорт","Importă")) {
                 if (subjects.isEmpty() || selected != null) onImport(selected) else choice = "import"
             }
@@ -148,11 +147,19 @@ import java.io.File
                 modifier = Modifier.graphiteScrollReveal().clickable(enabled = book != null) { book?.let { onOpen(it, hit.pageNumber - 1) } }
             )
         }
-        if (onGradeForecast != null) item {
-            LessonOutlinedButton(onClick = onGradeForecast, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Calculate, null)
-                Spacer(Modifier.width(8.dp))
-                Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
+        item(key = "library-tools") {
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+                LessonTextButton(onClick = onAi, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.AutoAwesome, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(w.t("Study assistant", "Учебный помощник", "Asistent de studiu"))
+                }
+                if (onGradeForecast != null) LessonTextButton(onClick = onGradeForecast, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Calculate, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
+                }
             }
         }
         item{SectionTitle(w.t("Study notes","Конспекты","Notițe de studiu"),w.add,onAdd)
@@ -165,7 +172,6 @@ import java.io.File
                 modifier = Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical = 6.dp),
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

@@ -1,11 +1,13 @@
 package app.lesson.ai
 
 import android.content.Context
+import android.net.Uri
 import app.lesson.data.BookEntity
 import app.lesson.data.BookTextIndexStatus
 import app.lesson.data.HomeworkEntity
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonRepository
+import app.lesson.library.LocalDocumentText
 import app.lesson.system.WearLessonContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -15,7 +17,12 @@ import java.util.Locale
 internal fun BookEntity.isHomeworkPdf(): Boolean =
     mimeType.equals("application/pdf", ignoreCase = true) || title.endsWith(".pdf", ignoreCase = true)
 
-internal data class HomeworkPage(val book: BookEntity, val source: AiSourceRef, val quote: String? = null)
+internal data class HomeworkPage(
+    val book: BookEntity,
+    val source: AiSourceRef,
+    val quote: String? = null,
+    val pdfOrdinalFallback: Boolean = false,
+)
 
 internal data class HomeworkPageMatches(
     val hasIndexedPdf: Boolean,
@@ -24,7 +31,7 @@ internal data class HomeworkPageMatches(
 )
 
 private val pageMention = Regex(
-    """(?iu)(?<![\p{L}\d])(?:стр(?:аниц[аыуе](?:х)?)?\.?|с\.|pages?|p\.|pag\.|pagin(?:a|ă|ile))\s*(\d{1,5})(?!\d)"""
+    """(?iu)(?<![\p{L}\d])(?:стр(?:аниц(?:[аыуе]|ах)?)?\.?|с\.|pages?|p\.|pag\.?|pagin(?:a|ă|ile))\s*[:№]?\s*(\d{1,5})(?!\d)"""
 )
 
 internal fun requestedPrintedPage(text: String): String? =
@@ -57,21 +64,39 @@ internal fun homeworkPageTerms(text: String): List<String> =
         .distinct().take(7).toList()
 
 internal class HomeworkPageLookup(context: Context, private val database: LessonDatabase) {
+    private val app = context.applicationContext
     private val dao = database.dao()
-    private val library = AiLibraryContext(context.applicationContext, database)
+    private val library = AiLibraryContext(app, database)
     private val repository = LessonRepository(database)
 
     suspend fun find(task: HomeworkEntity): HomeworkPageMatches = withContext(Dispatchers.IO) {
         val ready = dao.observeBookTextIndexes().first().filter { it.status == BookTextIndexStatus.READY }
             .mapTo(hashSetOf()) { it.bookId }
-        val books = dao.allBooks().filter { it.subjectId == task.subjectId && it.isHomeworkPdf() && it.id in ready }
-        if (books.isEmpty()) return@withContext HomeworkPageMatches(false)
+        val pdfs = dao.allBooks().filter { it.subjectId == task.subjectId && it.isHomeworkPdf() }
+        val books = pdfs.filter { it.id in ready }
         val printed = requestedPrintedPage(task.text)
+        if (printed != null) {
+            val confirmed = books.flatMap { book ->
+                dao.printedPageCandidates(book.id, printed).filter { hasPrintedPage(it.text, printed) }
+                    .mapNotNull { page -> book.atPage(page.pageNumber, printed) }
+            }
+            val pages = confirmed.ifEmpty {
+                val ordinal = printed.toInt()
+                pdfs.mapNotNull { book ->
+                    val pdfPageCount = try {
+                        LocalDocumentText.openPdfRenderer(app, Uri.parse(book.uri)).use { it.pageCount }
+                    } catch (_: java.io.IOException) { null }
+                    catch (_: SecurityException) { null }
+                    catch (_: IllegalArgumentException) { null }
+                    if (pdfPageCount == null || ordinal > pdfPageCount) null
+                    else book.atPage(ordinal)?.copy(pdfOrdinalFallback = true)
+                }
+            }
+            return@withContext HomeworkPageMatches(books.isNotEmpty(), exact = pages)
+        }
+        if (books.isEmpty()) return@withContext HomeworkPageMatches(false)
         val sections = WearLessonContext.sections(task.text)
-        val exact = if (printed != null) books.mapNotNull { book ->
-            repository.searchBookText(printed, book.id, limit = 50).filter { hasPrintedPage(it.text, printed) }
-                .singleOrNull()?.let { page -> book.atPage(page.pageNumber, printed) }
-        } else books.mapNotNull { book -> library.homeworkPosition(book, task, sections)?.let { HomeworkPage(book, it.first) } }
+        val exact = books.mapNotNull { book -> library.homeworkPosition(book, task, sections)?.let { HomeworkPage(book, it.first) } }
         if (exact.isNotEmpty()) return@withContext HomeworkPageMatches(true, exact)
 
         val byId = books.associateBy { it.id }
@@ -101,10 +126,11 @@ internal class HomeworkPageLookup(context: Context, private val database: Lesson
         val current = dao.homeworkForContext(task.id) ?: return@withContext false
         val book = dao.book(page.book.id) ?: return@withContext false
         if (current.text != task.text || current.subjectId != task.subjectId || current.kind != "HOMEWORK" ||
-            book.subjectId != current.subjectId || book.uri != page.book.uri || book.mimeType != page.book.mimeType ||
-            dao.bookTextIndex(book.id)?.status != BookTextIndexStatus.READY
+            book.subjectId != current.subjectId || book.uri != page.book.uri || book.mimeType != page.book.mimeType || !book.isHomeworkPdf()
         ) return@withContext false
         val position = page.source.page ?: return@withContext false
+        if (page.pdfOrdinalFallback) return@withContext requestedPrintedPage(current.text)?.toIntOrNull() == position.filePage
+        if (dao.bookTextIndex(book.id)?.status != BookTextIndexStatus.READY) return@withContext false
         val text = dao.bookTextPage(book.id, position.filePage)?.text ?: return@withContext false
         val printed = position.printedLabel
         val section = page.source.section

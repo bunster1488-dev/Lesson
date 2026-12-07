@@ -54,6 +54,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private val expandedDockHeight = 62.dp
+private val expandedDockPadding = 10.dp
+internal val LessonDockClearance = expandedDockHeight + expandedDockPadding * 2
+
 /**
  * Lesson's two physically separate controls: a circular menu LEFT and a three-tab pill RIGHT.
  * Tabs retain native select semantics. A horizontal drag claims the pointer only after slop,
@@ -149,7 +153,7 @@ internal fun LessonDock(
     val lensInk = if (lensFill.luminance() > 0.46f) Color(0xFF171719) else Color(0xFFF4F4F6)
     val pillShape = RoundedCornerShape(38.dp)
     val collapse = collapseProgress.value.coerceIn(0f, 1f)
-    val dockHeight = lerp(62.dp, 49.dp, collapse)
+    val dockHeight = lerp(expandedDockHeight, 49.dp, collapse)
     val menuCorner = lessonPressedCornerRadius(menuSource, dockHeight / 2f, reducedMotion)
     val menuShape = RoundedCornerShape(menuCorner)
     val horizontalInset = lerp(20.dp, 18.dp, collapse)
@@ -158,7 +162,7 @@ internal fun LessonDock(
     // Menu position is intentionally physical LEFT; tab order still follows the system RTL order.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = horizontalInset, vertical = lerp(10.dp, 8.dp, collapse)),
+            modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = horizontalInset, vertical = lerp(expandedDockPadding, 8.dp, collapse)),
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -330,13 +334,13 @@ internal fun LessonDock(
 
 /** A crisp, neutral outline; intentionally no gradient highlight or glass reflection. */
 private fun Modifier.dockEdge(edge: Color, radiusDp: Float) = drawWithCache {
-    val stroke = Stroke(1.dp.toPx())
-    val inset = 0.5.dp.toPx()
+    val stroke = Stroke(0.75.dp.toPx())
+    val inset = 0.375.dp.toPx()
     val radius = CornerRadius((radiusDp.dp.toPx() - inset).coerceAtLeast(0f))
     onDrawWithContent {
         drawContent()
         drawRoundRect(
-            color = edge.copy(alpha = 0.8f),
+            color = edge.copy(alpha = 0.38f),
             topLeft = Offset(inset, inset),
             size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
             cornerRadius = radius,

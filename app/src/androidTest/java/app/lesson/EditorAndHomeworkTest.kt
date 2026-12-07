@@ -192,11 +192,13 @@ class EditorAndHomeworkTest {
             }
         }
         compose.onNodeWithText("Room 17").assertIsDisplayed()
+        compose.onNodeWithText("Day options").performClick()
         compose.onNodeWithText("Mark as no classes").performClick()
         compose.waitUntil(5_000) { runBlocking { db.dao().isLessonDayClosed(monday) } }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Restore classes").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Room 17").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Room 17").assertDoesNotExist()
         compose.onNodeWithContentDescription("Read chapter three").assertIsDisplayed()
+        compose.onNodeWithText("Day options").performClick()
         compose.onNodeWithText("Restore classes").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Room 17").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Room 17").assertIsDisplayed()

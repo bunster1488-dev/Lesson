@@ -88,6 +88,7 @@ import app.lesson.diary.DiaryImportPlan
 import app.lesson.diary.DiaryDraft
 import app.lesson.diary.DiaryDraftDialog
 import app.lesson.diary.DiaryHandwriting
+import app.lesson.diary.reconcileDiarySubject
 import app.lesson.diary.DiaryReceiptDialog
 import app.lesson.data.*
 import app.lesson.system.LessonLiveUpdate
@@ -630,15 +631,17 @@ private fun DestinationLoading() {
     fun remove(entity:Any){vm.remove(entity)}
     var swapLessonId by rememberSaveable { mutableStateOf<Long?>(null) }
     fun toggle(item: HomeworkEntity) {
-        snackbar.currentSnackbarData?.dismiss()
         scope.launch {
             try {
                 vm.dao.setHomeworkCompleted(item.id, !item.completed)
                 if (prefs.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                snackbar.currentSnackbarData?.dismiss()
                 if (snackbar.showSnackbar(
                         if (item.completed) w.t("Assignment reopened", "Задание возвращено", "Tema a fost redeschisă")
                         else w.t("Assignment done", "Задание выполнено", "Tema a fost finalizată"),
                         actionLabel = w.t("Undo", "Отменить", "Anulează"),
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Long,
                     ) == SnackbarResult.ActionPerformed) {
                     vm.dao.setHomeworkCompleted(item.id, item.completed)
                 }
@@ -749,11 +752,15 @@ private fun DestinationLoading() {
         }
         else -> AppPage.Home
     }
+    fun closeSmartToday() {
+        smartTodayFromNotification = false
+        smartTodayOpen = false
+    }
     GraphiteNavigation(
         page = route,
         backPage = returnPage,
-        backEnabled = false,
-        onBack = {},
+        backEnabled = route == AppPage.SmartToday,
+        onBack = ::closeSmartToday,
         useGlass = false,
     ) pageContent@{ page ->
     val pageActive = LocalLessonPageActive.current
@@ -792,10 +799,8 @@ private fun DestinationLoading() {
         destinationStates.SaveableStateProvider("smart-today") {
             SmartTodayScreen(
                 smartTodayVm,
-                onBack = {
-                    smartTodayFromNotification = false
-                    smartTodayOpen = false
-                },
+                onBack = ::closeSmartToday,
+                parentHandlesBack = true,
                 onManageProvider = {
                     smartTodayFromNotification = false
                     smartTodayOpen = true
@@ -887,7 +892,26 @@ private fun DestinationLoading() {
             LessonIconButton(onClick = { diaryScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             DiaryScanScreen(onBack = { diaryScanOpen = false }, knownSubjects = subjects.map { it.name },
-                onDraft = { rows -> pendingDiaryPlan = DiaryDraft.fromRows(rows, lessons.isNotEmpty(), prefs.gradeScale) })
+                onDraft = { rows ->
+                    fun subjectAt(date: LocalDate, number: Int): String? {
+                        val day = date.toEpochDay()
+                        val scheduled = LessonTimetable.lessonsOn(
+                            lessons, date, day in closedLessonDays || day in prefs.awayDays,
+                            temporaryBellOverrides.firstOrNull { it.epochDay == day },
+                        )
+                        val effective = ScheduleChangeResolver.effective(scheduled, subjects, date, prefs.schoolClass, scheduleChanges)
+                        val lesson = scheduled.getOrNull(number - 1) ?: return null
+                        if (effective.lessons.none { it.id == lesson.id }) return null
+                        val replacement = effective.replacementSubjectsByLessonId[lesson.id]?.name
+                        return subjects.firstOrNull { it.name.equals(replacement, true) }?.name
+                            ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name
+                    }
+                    val reference = LocalDate.now()
+                    val draftRows = rows.map { reconcileDiarySubject(it, reference, ::subjectAt) }
+                    pendingDiaryPlan = DiaryDraft.fromRows(
+                        draftRows, lessons.isNotEmpty(), prefs.gradeScale, subjects.mapTo(hashSetOf()) { it.name },
+                    )
+                })
         } }
         pendingDiaryPlan?.let { draft ->
             DiaryDraftDialog(draft, busy, onClose = { pendingDiaryPlan = null }, onSave = ::saveDiaryDraft)
@@ -1279,7 +1303,9 @@ private fun DestinationLoading() {
             .background(MaterialTheme.colorScheme.background),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
-        snackbarHost = { LessonSnackbarHost(snackbar) },
+        snackbarHost = {
+            LessonSnackbarHost(snackbar, Modifier.padding(bottom = if (showDock) LessonDockClearance else 0.dp))
+        },
     ) { padding ->
         val layoutDirection = LocalLayoutDirection.current
         Column(
@@ -1297,48 +1323,42 @@ private fun DestinationLoading() {
                 .fillMaxHeight()
         ) {
             if (!activeLessonFocus) {
-            BoxWithConstraints(
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 24.dp, vertical = 10.dp)
-            ) {
-                val title = if (showSettings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
-                val heading: @Composable () -> Unit = {
-                    Column {
-                        Text(if (showSettings) "Lesson" else today.format(DateTimeFormatter.ofPattern("EEE, d MMM", w.locale))
-                            .replaceFirstChar { it.titlecase(w.locale) }, fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        Text(title, style = MaterialTheme.typography.headlineMedium, fontSize = 28.sp,
-                            letterSpacing = (-1).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
+            val title = if (showSettings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
+            val detail = if (!showSettings && tab == 0) {
+                remember(today, w.locale) {
+                    today.format(DateTimeFormatter.ofPattern("EEE, d MMM", w.locale))
+                        .replaceFirstChar { it.titlecase(w.locale) }
                 }
-                val actions: @Composable () -> Unit = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!showSettings && tab == 0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
-                            Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
-                        }
-                        if (!showSettings) LessonIconButton(onClick = { diaryScanOpen = true }) {
-                            Icon(Icons.Outlined.DocumentScanner, w.t("Scan diary", "Сканировать дневник", "Scanează agenda"))
-                        }
-                        if (!showSettings && (subjects.isNotEmpty() || tab >= 2)) LessonIconButton(onClick = { addMenu = true }) {
-                            Icon(Icons.Outlined.Add, w.add)
-                        }
-                        LessonIconButton(onClick = { settings = !showSettings }) {
-                            Icon(if (showSettings) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Tune, if (showSettings) w.cancel else w.settings)
-                        }
-                    }
-                }
-                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                val inlineWidth = if (tab == 0) 353.dp else 310.dp
-                if (showSettings || (maxWidth >= inlineWidth && fontScale <= 1.2f)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { heading() }
-                        actions()
+            } else null
+            LessonMainHeader(title, detail) {
+                if (showSettings) {
+                    LessonIconButton(onClick = { settings = false }) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.cancel)
                     }
                 } else {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        heading()
-                        Box(Modifier.align(Alignment.End)) { actions() }
+                    if (tab == 0) LessonIconButton(onClick = { homeWidgetsOpen = true }) {
+                        Icon(Icons.Outlined.Widgets, w.t("Customize home screen", "Настроить главный экран", "Configurează ecranul principal"))
+                    }
+                    if (subjects.isNotEmpty() || tab >= 2) LessonIconButton(onClick = { addMenu = true }) {
+                        Icon(Icons.Outlined.Add, w.add, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    var more by remember { mutableStateOf(false) }
+                    Box {
+                        LessonIconButton(onClick = { more = true }) {
+                            Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Другие действия", "Alte acțiuni"))
+                        }
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            DropdownMenuItem(
+                                text = { Text(w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) },
+                                leadingIcon = { Icon(Icons.Outlined.DocumentScanner, null) },
+                                onClick = { more = false; diaryScanOpen = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(w.settings) },
+                                leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                                onClick = { more = false; settings = true },
+                            )
+                        }
                     }
                 }
             }
@@ -1906,8 +1926,9 @@ private fun DestinationLoading() {
 }
 
 @Composable fun SectionTitle(title:String,action:String?=null,onAction:()->Unit={}) {
-    Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontSize=18.sp, modifier=Modifier.weight(1f));if(action!=null)LessonTextButton(onClick=onAction){Text(action)}
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+        if (action != null) LessonTextButton(onClick = onAction) { Text(action) }
     }
 }
 @Composable fun EmptyPanel(title:String,description:String,button:String,onClick:()->Unit) {
@@ -1931,8 +1952,8 @@ private fun DestinationLoading() {
 }
 
 @Composable
-private fun LessonSnackbarHost(hostState: SnackbarHostState) {
-    SnackbarHost(hostState) { data ->
+private fun LessonSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(hostState, modifier) { data ->
         Snackbar(
             snackbarData = data,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

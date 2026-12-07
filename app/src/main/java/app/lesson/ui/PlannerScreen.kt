@@ -30,6 +30,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -170,6 +172,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val todayListState = rememberSaveable(saver=LazyListState.Saver) { LazyListState() }
     val plannerListState = rememberSaveable(saver=LazyListState.Saver) { LazyListState() }
     var plannerQuery by rememberSaveable { mutableStateOf("") }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var focusSearch by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    var dayOptions by rememberSaveable { mutableStateOf(false) }
     var todayFilter by rememberSaveable { mutableIntStateOf(0) }
     val query = if (todayMode) "" else plannerQuery
     val filter = todayFilter
@@ -202,6 +208,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         ScheduleChangeResolver.effective(baseDayLessons, subjects, date, schoolClass, scheduleChanges)
     }
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
+    val originalRooms = remember(lessons, effectiveSchedule.changedLessonIds) {
+        lessons.asSequence().filter { it.id in effectiveSchedule.changedLessonIds }.associate { it.id to it.room.orEmpty() }
+    }
     val filteredSubject = taskSubject.takeIf { it in subjectMap } ?: 0L
     fun subjectFor(lesson: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[lesson.id] ?: subjectMap[lesson.subjectId]
     val isAway = epochDay in awayDays
@@ -486,7 +495,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 bucket in setOf(AssignmentBucket.UNDATED, AssignmentBucket.TODAY, AssignmentBucket.TOMORROW) -> bucket.label(w)
                 else -> "${bucket.label(w)} · ${assignmentDeadlineLabel(day, w)}"
             }
-            stickyHeader(key = "assignment-date-$day") {
+            stickyHeader(key = "assignment-date-$day", contentType = "assignment-date") {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(12.dp)) {
                     Text(
                         dateLabel,
@@ -497,7 +506,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 }
             }
             groups.forEach { (subjectId, rows) ->
-                if (subjectId != 0L) item(key = "assignment-subject-$day-$subjectId") {
+                if (subjectId != 0L) item(key = "assignment-subject-$day-$subjectId", contentType = "assignment-subject") {
                     Text(subjectMap[subjectId]?.name.orEmpty(), modifier = Modifier.padding(start = 12.dp, top = 8.dp),
                         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -505,20 +514,21 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         }
     }
+    val dayExtraClasses = remember(extraClasses, epochDay) {
+        extraClasses.mapNotNull { entry -> entry.timeOn(epochDay)?.let { entry to it } }
+            .sortedBy { it.second.startMinute }
+    }
     val extraClassContent: LazyListScope.() -> Unit = {
-        if (!todayMode || extraClasses.any { it.occursOn(epochDay) }) item(key = "extra-classes-title") {
+        if (dayExtraClasses.isNotEmpty()) item(key = "extra-classes-title") {
             SectionTitle(w.t("Extra classes", "Дополнительные занятия", "Lecții suplimentare"), w.add, onAddExtraClass)
         }
-        items(extraClasses.mapNotNull { entry -> entry.timeOn(epochDay)?.let { entry to it } }
-            .sortedBy { it.second.startMinute }, key = { "extra-class-${it.first.id}" }) { (extra, slot) ->
+        items(dayExtraClasses, key = { "extra-class-${it.first.id}" }, contentType = { "extra-class" }) { (extra, slot) ->
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    .lessonTopRim(MaterialTheme.colorScheme.onSurface, 18f)
             ) {
-                Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.width(maxOf(timeWidth, 67.dp * fontScale))) {
                         Text((if (slot.approximateStart) "≈" else "") + time(slot.startMinute), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                         Text((if (slot.approximateEnd) "≈" else "") + time(slot.endMinute), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -548,11 +558,11 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 if(subjects.isNotEmpty()) SectionTitle(w.t("Your timetable","Расписание","Orarul tău"),w.add,{onAdd("lesson")})
                 if(!dayClosed&&dayLessons.isEmpty()&&subjects.isNotEmpty())Text(w.t("No lessons scheduled for this day.","На этот день уроков нет. Добавьте урок или отдохните.","Nicio lecție în această zi. Adaugă o lecție sau ia o pauză."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
             }
-            items(dayLessons.take(scheduleLimit),key={"lesson-${it.id}"}) { lesson ->
+            items(dayLessons.take(scheduleLimit), key = { "lesson-${it.id}" }, contentType = { "schedule-lesson" }) { lesson ->
                 val subject=subjectFor(lesson)
                 val changed = lesson.id in effectiveSchedule.changedLessonIds
                 val alreadyPacked = subject?.id in lastSchoolDaySubjectIds
-                Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.width(timeWidth)){Text(time(lesson.startMinute),fontSize=14.sp,fontWeight=FontWeight.Medium);Text(time(lesson.startMinute+lesson.durationMinutes),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
                     Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!changed){onEdit(EditRequest("lesson",lesson))}.padding(start=16.dp,top=6.dp,bottom=6.dp)) {
@@ -568,7 +578,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (changed) {
-                            val oldRoom = lessons.firstOrNull { it.id == lesson.id }?.room.orEmpty()
+                            val oldRoom = originalRooms[lesson.id].orEmpty()
                             val status = if (lesson.room.isNotBlank() && oldRoom != lesson.room) {
                                 if (oldRoom.isBlank()) w.t("New room: ", "Новый кабинет: ", "Sală nouă: ") + lesson.room
                                 else w.t("Room: ", "Кабинет: ", "Sală: ") + oldRoom + " → " + lesson.room
@@ -590,6 +600,59 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         }
     }
+    if (!todayMode && dayOptions) AlertDialog(
+        onDismissRequest = { dayOptions = false },
+        title = { Text(w.t("Day options", "Параметры дня", "Opțiunile zilei")) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (onSetLessonDayClosed != null) LessonTextButton(onClick = {
+                    dayOptions = false
+                    onSetLessonDayClosed(epochDay, !dayClosed)
+                }) { Text(if (dayClosed) w.reopenLessonDay else w.closeLessonDay) }
+                LessonTextButton(onClick = {
+                    dayOptions = false
+                    onAddExtraClass()
+                }) { Text(w.t("Add an extra class", "Добавить допзанятие", "Adaugă o lecție suplimentară")) }
+                if (onOpenHolidays != null) LessonTextButton(onClick = {
+                    dayOptions = false
+                    onOpenHolidays()
+                }) { Text(w.t("School holidays", "Каникулы", "Vacanțe")) }
+                if (holidayRange != null) {
+                    val format = remember(w.locale) { DateTimeFormatter.ofPattern("d MMM", w.locale) }
+                    val untilStart = (holidayRange.first - todayEpoch).coerceAtLeast(0)
+                    val untilEnd = (holidayRange.last - todayEpoch).coerceAtLeast(0)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text("${LocalDate.ofEpochDay(holidayRange.first).format(format)} – ${LocalDate.ofEpochDay(holidayRange.last).format(format)}",
+                            style = MaterialTheme.typography.titleSmall)
+                        Text(if (untilStart == 0L) w.t("Holidays are underway", "Каникулы уже идут", "Vacanța a început")
+                        else w.t("Days until holidays: $untilStart", "Дней до начала каникул: $untilStart", "Zile până la vacanță: $untilStart"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (untilEnd == 0L) w.t("Last day today", "Сегодня последний день", "Astăzi este ultima zi")
+                        else w.t("Days until the last day: $untilEnd", "Дней до последнего дня: $untilEnd", "Zile până în ultima zi: $untilEnd"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    LessonTextButton(onClick = {
+                        dayOptions = false
+                        onHolidayHomework(epochDay.takeIf { it in holidayRange } ?: maxOf(todayEpoch, holidayRange.first))
+                    }) { Text(w.t("Add holiday homework", "Добавить задание на каникулы", "Adaugă o temă de vacanță")) }
+                }
+                if (holidayPeriods.isNotEmpty()) {
+                    val format = remember(w.locale) { DateTimeFormatter.ofPattern("d MMM yyyy", w.locale) }
+                    Text(w.t("Saved holiday periods", "Сохранённые периоды каникул", "Perioade salvate"),
+                        Modifier.padding(start = 16.dp, top = 10.dp), style = MaterialTheme.typography.labelLarge)
+                    holidayPeriods.forEach { period ->
+                        LessonTextButton(onClick = {
+                            dayOptions = false
+                            onEditHoliday(period)
+                        }) {
+                            Text("${LocalDate.ofEpochDay(period.first).format(format)} – ${LocalDate.ofEpochDay(period.last).format(format)}")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { LessonTextButton(onClick = { dayOptions = false }) { Text(w.cancel) } },
+    )
     val scrollDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val swipeDistance = remember { mutableFloatStateOf(0f) }
     val swipeThreshold = with(LocalDensity.current) { 46.dp.toPx() }
@@ -607,7 +670,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         },
     )
-    LazyColumn(Modifier.fillMaxSize().then(swipeDays).testTag(if (todayMode) "today-list" else "planner-list"),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+    LazyColumn(Modifier.fillMaxSize().then(swipeDays).testTag(if (todayMode) "today-list" else "planner-list"),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=96.dp)) {
         if (todayMode) item {
             if (today.toEpochDay() in awayDays) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -622,34 +685,84 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         }
         item {
-            if(subjects.isNotEmpty()||!todayMode) {
-            PlannerDateControls(date, today, date.toEpochDay(), onDate, onChooseMonth={picker=true})
-            Text(
-                w.lessonRecurrence(LessonTimetable.alternatingWeek(date)),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            val monday=date.minusDays((date.dayOfWeek.value-1).toLong())
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // Equal-width cells fill wide screens and scroll when text/width needs more room.
-                val chipWidth = maxOf(48.dp, 40.dp * fontScale, (maxWidth-36.dp)/7)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    (0..6).forEach { offset->val day=monday.plusDays(offset.toLong());val isSelected=day==date
-                        Column(Modifier.width(chipWidth).heightIn(min=48.dp).clip(RoundedCornerShape(20.dp)).background(if(isSelected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface).selectable(isSelected,onClick={onDate(day.toEpochDay())},role=Role.RadioButton).semantics(mergeDescendants=true) {
-                            contentDescription=day.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(w.locale))
-                            if(day==today)stateDescription=w.today
-                        }.padding(horizontal=8.dp,vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(day.dayOfWeek.getDisplayName(TextStyle.SHORT,w.locale).take(3),fontSize=11.sp,color=if(isSelected)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.clearAndSetSemantics{})
-                            Spacer(Modifier.height(5.dp));Text(day.dayOfMonth.toString(),fontSize=20.sp,fontWeight=FontWeight.Medium,color=if(isSelected)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,modifier=Modifier.clearAndSetSemantics{})
-                            Spacer(Modifier.height(3.dp));Box(Modifier.size(4.dp).background(if(day==today)if(isSelected)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary else Color.Transparent,CircleShape))
+            if (subjects.isNotEmpty() || !todayMode) {
+                PlannerDateControls(date, onDate, onChooseMonth = { picker = true })
+                val monday = date.minusDays((date.dayOfWeek.value - 1).toLong())
+                val dayDescription = remember(w.locale) {
+                    DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(w.locale)
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val gap = 3.dp
+                    val chipWidth = maxOf(44.dp, 40.dp * fontScale, (maxWidth - gap * 6) / 7)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        repeat(7) { offset ->
+                            val day = monday.plusDays(offset.toLong())
+                            val selected = day == date
+                            val scheme = MaterialTheme.colorScheme
+                            Column(
+                                Modifier.width(chipWidth).heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) scheme.primaryContainer else Color.Transparent)
+                                    .selectable(selected, onClick = { onDate(day.toEpochDay()) }, role = Role.RadioButton)
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = day.format(dayDescription)
+                                        if (day == today) stateDescription = w.today
+                                    }.padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(day.dayOfWeek.getDisplayName(TextStyle.SHORT, w.locale).take(3),
+                                    style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.clearAndSetSemantics {})
+                                Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium,
+                                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                    modifier = Modifier.clearAndSetSemantics {})
+                                Box(Modifier.size(4.dp).background(if (day == today) scheme.primary else Color.Transparent, CircleShape))
+                            }
                         }
                     }
                 }
             }
+            if (!todayMode) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenHolidays != null || onSetLessonDayClosed != null || holidayRange != null || holidayPeriods.isNotEmpty()) {
+                        LessonTextButton(
+                            onClick = { dayOptions = true },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        ) {
+                            Text(w.t("Day options", "Параметры дня", "Opțiunile zilei"), maxLines = 2)
+                        }
+                    } else Spacer(Modifier.weight(1f))
+                    if (date != today) {
+                        LessonTextButton(onClick = { onDate(today.toEpochDay()) },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { Text(w.today, maxLines = 1) }
+                    }
+                    LessonIconButton(onClick = {
+                        showSearch = !showSearch
+                        focusSearch = showSearch
+                        if (!showSearch) plannerQuery = ""
+                    }) {
+                        Icon(if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
+                            if (showSearch) w.t("Close search", "Закрыть поиск", "Închide căutarea") else w.search)
+                    }
+                }
+                if (showSearch) {
+                    LessonTextField(
+                        plannerQuery, { plannerQuery = it },
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp).focusRequester(searchFocus),
+                        singleLine = true, placeholder = { Text(w.search) },
+                    )
+                    LaunchedEffect(focusSearch) {
+                        if (focusSearch) {
+                            searchFocus.requestFocus()
+                            focusSearch = false
+                        }
+                    }
+                }
             }
-            if(!todayMode) LessonTextField(plannerQuery,{plannerQuery=it},Modifier.fillMaxWidth().padding(top=16.dp),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
-            Spacer(Modifier.height(12.dp))
             if (todayMode && !showLessonFocus && lessonState is LessonContextState.Active) {
                 LessonButton(onClick = onResumeLessonFocus, modifier = Modifier.fillMaxWidth()) {
                     Text(w.t("Return to lesson mode", "Вернуться в режим урока", "Revino la modul lecție"))
@@ -657,49 +770,6 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
             if (dayClosed) {
                 Text(w.noClasses, style = MaterialTheme.typography.titleMedium)
-            }
-            if (!todayMode && onOpenHolidays != null) {
-                LessonOutlinedButton(onClick = onOpenHolidays) {
-                    Text(w.t("School holidays", "Каникулы", "Vacanțe"))
-                }
-            }
-            if (!todayMode && holidayPeriods.isNotEmpty()) {
-                var showPeriods by rememberSaveable { mutableStateOf(false) }
-                val format = DateTimeFormatter.ofPattern("d MMM yyyy", w.locale)
-                LessonTextButton(onClick = { showPeriods = !showPeriods }) {
-                    Text(if (showPeriods) w.t("Hide holiday periods", "Скрыть периоды каникул", "Ascunde perioadele")
-                        else w.t("Saved holiday periods", "Сохранённые периоды каникул", "Perioade salvate"))
-                }
-                if (showPeriods) holidayPeriods.forEach { period ->
-                    LessonTextButton(onClick = { onEditHoliday(period) }) {
-                        Text("${LocalDate.ofEpochDay(period.first).format(format)} – ${LocalDate.ofEpochDay(period.last).format(format)}")
-                    }
-                }
-            }
-            if (!todayMode && holidayRange != null) {
-                val now = today.toEpochDay()
-                val untilStart = (holidayRange.first - now).coerceAtLeast(0L)
-                val untilEnd = (holidayRange.last - now).coerceAtLeast(0L)
-                val dateFormat = DateTimeFormatter.ofPattern("d MMM", w.locale)
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text("${LocalDate.ofEpochDay(holidayRange.first).format(dateFormat)} – ${LocalDate.ofEpochDay(holidayRange.last).format(dateFormat)}",
-                            style = MaterialTheme.typography.titleMedium)
-                        Text(if (untilStart == 0L)
-                            w.t("Holidays are underway", "Каникулы уже идут", "Vacanța a început")
-                        else w.t("Days until holidays: $untilStart", "Дней до начала каникул: $untilStart", "Zile până la vacanță: $untilStart"))
-                        Text(if (untilEnd == 0L) w.t("Last day today", "Сегодня последний день", "Astăzi este ultima zi")
-                            else w.t("Days until the last day: $untilEnd", "Дней до последнего дня: $untilEnd", "Zile până în ultima zi: $untilEnd"))
-                        LessonTextButton(onClick = { onHolidayHomework(epochDay.takeIf { it in holidayRange } ?: maxOf(now, holidayRange.first)) }) {
-                            Text(w.t("Add holiday homework", "Добавить задание на каникулы", "Adaugă o temă de vacanță"))
-                        }
-                    }
-                }
-            }
-            if (!todayMode && onSetLessonDayClosed != null) {
-                LessonTextButton(onClick = { onSetLessonDayClosed(epochDay, !dayClosed) }) {
-                    Text(if (dayClosed) w.reopenLessonDay else w.closeLessonDay)
-                }
             }
             if (!todayMode && lessonState is LessonContextState.Active) {
                 ActiveLessonCard(
@@ -844,13 +914,10 @@ private fun HomeWidgetTile(
     val expanded = size == HomeWidgetSize.EXPANDED
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-            .lessonTopRim(scheme.onSurface, 22f),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
         shape = RoundedCornerShape(22.dp),
         color = if (contrastSurface) scheme.surfaceContainerHigh.copy(alpha = .98f)
-            else (if (scheme.background == Color.Black) Color(0xFF27282B) else scheme.surfaceContainer).copy(alpha = .90f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .82f)),
-        shadowElevation = 2.dp
+            else scheme.surfaceContainer,
     ) {
         Column(Modifier.fillMaxWidth().padding(if (compact) 12.dp else if (expanded) 22.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
@@ -867,12 +934,9 @@ private fun HomeClockTile(now: LocalDateTime, size: Int) {
     val clockText = now.format(DateTimeFormatter.ofPattern("HH:mm", w.locale))
     val dateText = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", w.locale)).replaceFirstChar { it.titlecase(w.locale) }
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-            .lessonTopRim(scheme.onSurface, 18f),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
         shape = RoundedCornerShape(18.dp),
-        color = (if (scheme.background == Color.Black) Color(0xFF202326) else scheme.surfaceContainer).copy(alpha = .94f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .82f)),
-        shadowElevation = 2.dp
+        color = scheme.surfaceContainer,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = if (size == HomeWidgetSize.COMPACT) 12.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1126,32 +1190,30 @@ private fun AnimatedTimeDigits(
     }
 }
 
-@Composable private fun PlannerDateControls(date:LocalDate,today:LocalDate,selectedDate:Long,onDate:(Long)->Unit,onChooseMonth:()->Unit) {
-    val w=LocalWords.current
-    val fontScale=LocalDensity.current.fontScale
-    val month=date.format(DateTimeFormatter.ofPattern("LLLL yyyy",w.locale))
-    val previous=w.t("Previous week","Предыдущая неделя","Săptămâna precedentă")
-    val next=w.t("Next week","Следующая неделя","Săptămâna următoare")
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if(maxWidth<360.dp || fontScale>1.2f) {
-            Column(Modifier.fillMaxWidth().padding(bottom=8.dp)) {
-                LessonTextButton(onClick=onChooseMonth,modifier=Modifier.fillMaxWidth()) {
-                    Text(month,modifier=Modifier.weight(1f),maxLines=2)
-                    Icon(Icons.Outlined.ExpandMore,null)
-                }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    LessonTextButton(onClick={onDate(today.toEpochDay())},modifier=Modifier.weight(1f)){Text(w.today)}
-                    LessonIconButton(onClick={onDate(selectedDate-7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,previous)}
-                    LessonIconButton(onClick={onDate(selectedDate+7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,next)}
-                }
+@Composable
+private fun PlannerDateControls(date: LocalDate, onDate: (Long) -> Unit, onChooseMonth: () -> Unit) {
+    val w = LocalWords.current
+    val month = remember(date, w.locale) {
+        date.format(DateTimeFormatter.ofPattern("LLLL yyyy", w.locale)).replaceFirstChar { it.titlecase(w.locale) }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = onChooseMonth,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(month, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(w.lessonRecurrence(LessonTimetable.alternatingWeek(date)),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                LessonTextButton(onClick=onChooseMonth,modifier=Modifier.weight(1f)) {Text(month,maxLines=2);Icon(Icons.Outlined.ExpandMore,null)}
-                LessonTextButton(onClick={onDate(today.toEpochDay())}){Text(w.today)}
-                LessonIconButton(onClick={onDate(selectedDate-7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,previous)}
-                LessonIconButton(onClick={onDate(selectedDate+7)}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,next)}
-            }
+            Icon(Icons.Outlined.ExpandMore, null)
+        }
+        LessonIconButton(onClick = { onDate(date.minusWeeks(1).toEpochDay()) }) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, w.t("Previous week", "Предыдущая неделя", "Săptămâna precedentă"))
+        }
+        LessonIconButton(onClick = { onDate(date.plusWeeks(1).toEpochDay()) }) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, w.t("Next week", "Следующая неделя", "Săptămâna următoare"))
         }
     }
 }

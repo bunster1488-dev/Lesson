@@ -77,7 +77,7 @@ private fun lessonFieldColors() = MaterialTheme.colorScheme.run {
         disabledContainerColor = surfaceContainer.copy(alpha = .65f),
         errorContainerColor = surfaceContainer,
         focusedBorderColor = primary.copy(alpha = .76f),
-        unfocusedBorderColor = outlineVariant.copy(alpha = .62f),
+        unfocusedBorderColor = outlineVariant.copy(alpha = .24f),
         disabledBorderColor = outlineVariant.copy(alpha = .28f),
         focusedTextColor = onSurface,
         unfocusedTextColor = onSurface,

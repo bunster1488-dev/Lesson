@@ -1,5 +1,8 @@
 package app.lesson.diary
 
+import app.lesson.data.parseLessonDate
+import app.lesson.data.lessonDate
+import app.lesson.data.lessonMonth
 import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
@@ -28,9 +31,18 @@ internal data class DiaryRow(
     val kind: String = "HOMEWORK",
     val importance: Int = 1,
     val gradeLabel: String = "",
+    val dateSuggested: Boolean = false,
+    val scheduleSubject: String? = null,
+    val sourceSubject: String? = null,
 )
 
 internal data class LocatedDiaryRow(val entry: DiaryRow, val assignmentBoxes: List<DiaryBox>)
+
+internal fun diaryWeekDate(weekday: Int?, month: Int?, year: Int, reference: LocalDate): LocalDate? {
+    if (weekday == null || month == null) return null
+    val day = reference.plusDays((weekday - reference.dayOfWeek.value).toLong())
+    return day.takeIf { it.monthValue == month && it.year == year }
+}
 
 internal object DiaryLayout {
     private val words = Regex("""[\p{L}\p{M}]+""")
@@ -63,9 +75,13 @@ internal object DiaryLayout {
 
     private val isoDate = Regex("""(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)""")
     private val numericDate = Regex("""(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)""")
+    private val dateLabel = Regex("""(?iu)^(?:дата|date|data)\s*[:=]\s*""")
+    private val weekdayDatePrefix = Regex("""[\p{L}\p{M}\s/:,–—-]+""")
+    private val monthCaption = Regex("""(?iu)^(?:месяц|month|luna)\b\s*[:=–—-]?\s*""")
+    private val calendarDay = Regex("""(\d{1,2})\.?""")
     private val number = Regex("""(?:№\s*)?(\d{1,2})[.)]?""")
     private val separators = Regex("""[\s\p{Punct}§№—–…]+""")
-    private val grade = Regex("""\d{1,2}(?:[.,]\d{1,2})?(?:\s*/\s*\d{1,2}(?:[.,]\d{1,2})?)?""")
+    private val grade = Regex("""\d{1,3}(?:[.,]\d{1,3})?(?:\s*/\s*\d{1,3}(?:[.,]\d{1,3})?)?""")
     private val labelSeparator = Regex("""\s*(?::|：|\n)\s*""")
     private val diaryFooterCaptions = setOf("absente", "отсутствия", "dincarepemotivdeboala", "изнихпоболезни")
     private val homeworkReference = Regex(
@@ -114,10 +130,13 @@ internal object DiaryLayout {
         if (!filled(value)) return ""
         return when (field) {
             DiaryColumn.SUBJECT -> value.takeIf { it.any(Char::isLetter) }.orEmpty()
-            DiaryColumn.GRADE -> value.takeIf(grade::matches).orEmpty()
+            DiaryColumn.GRADE -> gradeCell(value)
             else -> value
         }
     }
+
+    internal fun gradeCell(value: String): String =
+        value.trim().removeSurrounding("(", ")").trim().takeIf(grade::matches).orEmpty()
 
     private fun recoverableHomework(raw: String): String {
         val value = cellValue(raw, DiaryColumn.HOMEWORK)
@@ -141,10 +160,17 @@ internal object DiaryLayout {
     }
 
     internal fun date(value: String): LocalDate? {
-        val dates = isoDate.findAll(value).mapNotNull { runCatching { LocalDate.parse(it.value) }.getOrNull() } +
-            numericDate.findAll(value).mapNotNull {
-                val (day, month, year) = it.destructured
-                runCatching { LocalDate.of(year.toInt(), month.toInt(), day.toInt()) }.getOrNull()
+        val trimmed = value.trim()
+        val dates = isoDate.findAll(trimmed).mapNotNull { parseLessonDate(it.value) } +
+            numericDate.findAll(trimmed).mapNotNull { parseLessonDate(it.value) } +
+            trimmed.splitToSequence('|', '\t').mapNotNull { cell ->
+                val candidate = cell.trim()
+                when {
+                    weekday(candidate) != null -> parseLessonDate(weekdayDate(candidate))
+                    dateLabel.containsMatchIn(candidate) -> parseLessonDate(dateLabel.replaceFirst(candidate, ""))
+                    candidate == trimmed -> parseLessonDate(candidate)
+                    else -> null
+                }
             }
         return dates.distinct().take(2).toList().singleOrNull()
     }
@@ -153,10 +179,12 @@ internal object DiaryLayout {
     internal fun rows(candidates: List<OcrCandidate>): List<DiaryRow> = locatedRows(candidates).map(LocatedDiaryRow::entry).distinct()
 
     internal fun locatedRows(candidates: List<OcrCandidate>): List<LocatedDiaryRow> {
+        val reference = LocalDate.now()
         val located = candidates.filter { it.box != null && it.confidence >= .45f }
         val headingCells = located.filter { column(it.text) != null }
         val dayCells = located.filter { weekday(it.text) != null }
-        val content = located.filter { filled(it.text) }
+        val months = located.mapNotNull { cell -> monthHeading(cell.text)?.let { cell.box!! to it } }
+        val content = located.filter { filled(it.text) && monthHeading(it.text) == null }
         if (content.isEmpty()) return emptyList()
         val tolerance = content.map { it.box!!.height }.sorted().let { it[it.size / 2] * .58f }.coerceAtLeast(3f)
         val headerRows = lineGroups(headingCells, tolerance).map(::mergeAdjacentCaptions).flatMap(::splitTables).filter { header ->
@@ -173,9 +201,19 @@ internal object DiaryLayout {
                 val first = header.first().box!!
                 val last = header.last().box!!
                 val firstSubject = header.firstOrNull { column(it.text) == DiaryColumn.SUBJECT }?.box ?: first
-                val day = dayCells.filter { it.box!!.x < firstSubject.x && it.box.x >= first.left - 8 * tolerance }
+                val firstNumber = header.firstOrNull { column(it.text) == DiaryColumn.NUMBER }?.box
+                val month = months.filter { (box, _) -> box.y < headerY && box.x in (first.left - 8 * tolerance)..last.right }
+                    .maxByOrNull { it.first.y }?.second
+                val nextHeaderY = headerRows.asSequence().map { it.first().box!! }
+                    .filter { it.y > headerY + tolerance && abs(it.left - first.left) <= 3 * tolerance }
+                    .minOfOrNull { it.y } ?: Float.POSITIVE_INFINITY
+                val dayAnchors = dayCells.filter {
+                    it.box!!.x < firstSubject.x && it.box.x >= first.left - 8 * tolerance &&
+                        it.box.y >= headerY - tolerance && it.box.y < nextHeaderY
+                }
+                val day = dayAnchors
                     .filter { it.box!!.vertical || it.box.y <= y + tolerance }
-                    .minByOrNull { abs(y - it.box!!.y) }
+                    .minByOrNull { abs(y - it.box!!.y) } ?: dayAnchors.singleOrNull()
                 val left = first.left - tolerance
                 val right = last.right + last.height * 1.5f
                 val byColumn = row.mapNotNull { cell ->
@@ -206,13 +244,24 @@ internal object DiaryLayout {
                 if (subject.isBlank() && homework.isBlank() && grade.isBlank()) return@mapNotNull null
                 val index = number.matchEntire(field(DiaryColumn.NUMBER))?.groupValues?.get(1)?.toIntOrNull()
                 val dateCell = field(DiaryColumn.DATE)
+                val writtenDay = day?.let { weekdayDate(it.text) }.orEmpty()
+                val marginDay = if (day != null && month != null && firstNumber != null) {
+                    val anchor = day.box!!
+                    val distance = maxOf(3 * tolerance, anchor.height / 2 + tolerance)
+                    located.filter { it.box!!.x >= first.left - 8 * tolerance && it.box.right <= firstNumber.left &&
+                        abs(it.box.y - anchor.y) <= distance }
+                        .mapNotNull { dayNumber(it.text) }.distinct().singleOrNull()?.toString().orEmpty()
+                } else ""
                 val rowDate = date(dateCell) ?: day?.let { anchor ->
-                    date(anchor.text) ?: dates.filter { abs(it.box!!.y - anchor.box!!.y) <= tolerance }
+                    date(anchor.text) ?: dates.filter { it.box!!.right <= firstSubject.left && abs(it.box.y - anchor.box!!.y) <= tolerance }
                         .mapNotNull { date(it.text) }.distinct().singleOrNull()
-                }
-                val entry = DiaryRow(day?.let { weekday(it.text) } ?: rowDate?.dayOfWeek?.value, index, subject, homework, grade,
-                    rowDate?.toString() ?: dateCell.ifBlank { day?.let { weekdayDate(it.text) }.orEmpty() },
-                    field(DiaryColumn.START), field(DiaryColumn.END), field(DiaryColumn.ROOM))
+                } ?: dateFromMonth(dateCell.ifBlank { writtenDay.ifBlank { marginDay } }, month, reference)
+                val rawDate = dateCell.ifBlank { writtenDay.ifBlank { marginDay } }
+                val weekday = day?.let { weekday(it.text) }
+                val suggested = if (rowDate == null && rawDate.isBlank()) diaryWeekDate(weekday, month, reference.year, reference) else null
+                val entry = DiaryRow(weekday ?: rowDate?.dayOfWeek?.value, index, subject, homework, grade,
+                    (rowDate ?: suggested)?.toString() ?: rawDate,
+                    field(DiaryColumn.START), field(DiaryColumn.END), field(DiaryColumn.ROOM), dateSuggested = suggested != null)
                 LocatedDiaryRow(entry, homeworkCells.mapNotNull(OcrCandidate::box))
             }
         }.distinctBy(LocatedDiaryRow::entry)
@@ -262,18 +311,34 @@ internal object DiaryLayout {
     }
 
     internal fun delimitedRows(text: String): List<DiaryRow> {
+        val reference = LocalDate.now()
         var fields = emptyList<DiaryColumn?>()
         var day: Int? = null
         var currentDate = ""
+        var month: Int? = null
+        var suggested = false
         return text.lineSequence().mapNotNull { line ->
             val trimmed = line.trim()
             val cells = trimmed.removePrefix("|").let { if (trimmed.startsWith('|')) it.removeSuffix("|") else it }
                 .split('|', '\t').map(String::trim)
             val head = cells.map(::column)
+            val headingMonth = if (cells.count(String::isNotBlank) <= 2) monthHeading(cells.joinToString(" ").trim()) else null
+            if (headingMonth != null) {
+                month = headingMonth
+                return@mapNotNull null
+            }
             val dayCell = cells.firstOrNull { weekday(it) != null }
             if (dayCell != null) {
                 day = weekday(dayCell)
-                currentDate = date(line)?.toString() ?: weekdayDate(dayCell)
+                val remaining = cells.filter { it.isNotBlank() && it != dayCell }
+                val adjacent = remaining.singleOrNull()
+                    ?.takeIf { parseLessonDate(it) != null || (month != null && dayNumber(it) != null) }.orEmpty()
+                val raw = weekdayDate(dayCell).ifBlank { adjacent }
+                val known = date(dayCell) ?: date(line) ?: parseLessonDate(adjacent) ?: dateFromMonth(raw, month, reference)
+                val guessed = if (known == null && raw.isBlank()) diaryWeekDate(day, month, reference.year, reference) else null
+                currentDate = (known ?: guessed)?.toString() ?: raw
+                suggested = guessed != null
+                if (remaining.isEmpty() || adjacent.isNotEmpty()) return@mapNotNull null
             }
             if ((DiaryColumn.HOMEWORK in head || DiaryColumn.SUBJECT in head) &&
                 head.filterNotNull().size == cells.count(String::isNotBlank)) {
@@ -284,23 +349,42 @@ internal object DiaryLayout {
             if (fields.isEmpty() || cells.size != fields.size) {
                 val homework = cells.map(::recoverableHomework).filter(String::isNotBlank).distinct().singleOrNull()
                     ?: return@mapNotNull null
-                return@mapNotNull DiaryRow(day, null, "", homework, "", currentDate)
+                return@mapNotNull DiaryRow(day, null, "", homework, "", currentDate, dateSuggested = suggested)
             }
             fun cell(column: DiaryColumn) = cellValue(cells.getOrNull(fields.indexOf(column)).orEmpty(), column)
             val subject = cell(DiaryColumn.SUBJECT)
             val homework = cell(DiaryColumn.HOMEWORK)
             val grade = cell(DiaryColumn.GRADE)
             if (subject.isEmpty() && homework.isEmpty() && grade.isEmpty()) return@mapNotNull null
-            val dateCell = cell(DiaryColumn.DATE).ifBlank { currentDate }
-            val rowDate = date(dateCell)
+            val writtenDate = cell(DiaryColumn.DATE)
+            val dateCell = writtenDate.ifBlank { currentDate }
+            val rowDate = date(dateCell) ?: dateFromMonth(dateCell, month, reference)
             val index = number.matchEntire(cell(DiaryColumn.NUMBER))?.groupValues?.get(1)?.toIntOrNull()
             DiaryRow(day ?: rowDate?.dayOfWeek?.value, index, subject, homework, grade,
-                rowDate?.toString() ?: dateCell, cell(DiaryColumn.START), cell(DiaryColumn.END), cell(DiaryColumn.ROOM))
+                rowDate?.toString() ?: dateCell, cell(DiaryColumn.START), cell(DiaryColumn.END), cell(DiaryColumn.ROOM),
+                dateSuggested = writtenDate.isBlank() && suggested)
         }.distinct().toList()
     }
 
-    private fun weekdayDate(label: String): String =
-        label.dropWhile { !it.isDigit() }.trim().takeIf { it.length <= 10 }.orEmpty()
+    private fun weekdayDate(label: String): String {
+        val prefix = label.takeWhile { !it.isDigit() }
+        if (!weekdayDatePrefix.matches(prefix)) return ""
+        return label.drop(prefix.length).trim().take(40)
+    }
+
+    private fun monthHeading(value: String): Int? {
+        val trimmed = value.trim()
+        if (monthCaption.containsMatchIn(trimmed)) return lessonMonth(monthCaption.replaceFirst(trimmed, ""))
+        return trimmed.takeIf { it.any(Char::isLetter) }?.let(::lessonMonth)
+    }
+
+    private fun dayNumber(value: String): Int? =
+        calendarDay.matchEntire(value.trim())?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..31 }
+
+    private fun dateFromMonth(value: String, month: Int?, reference: LocalDate): LocalDate? {
+        if (month == null) return null
+        return dayNumber(value)?.let { lessonDate(reference.year, month, it) }
+    }
 
     private fun lineGroups(cells: List<OcrCandidate>, tolerance: Float): List<List<OcrCandidate>> {
         val lines = mutableListOf<MutableList<OcrCandidate>>()

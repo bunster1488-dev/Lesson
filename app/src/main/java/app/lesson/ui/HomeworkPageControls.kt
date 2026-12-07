@@ -40,6 +40,7 @@ import app.lesson.ai.HomeworkPageLookup
 import app.lesson.ai.RemoteAiConfigStore
 import app.lesson.ai.RemoteAiPublicConfig
 import app.lesson.ai.isHomeworkPdf
+import app.lesson.ai.requestedPrintedPage
 import app.lesson.ai.selectHomeworkPage
 import app.lesson.data.BookEntity
 import app.lesson.data.HomeworkEntity
@@ -109,7 +110,7 @@ internal fun rememberHomeworkPageControls(
                 mode = AiMode.FIND_HOMEWORK_PAGE,
                 saveStructured = { reply.set(it) },
             )
-            val result = withTimeoutOrNull(60_000) { ai.state.first { !it.busy } }
+            val result = withTimeoutOrNull(20_000) { ai.state.first { !it.busy } }
             if (result == null) ai.cancel()
             val page = reply.get()?.takeIf { result?.phase == AiSessionPhase.COMPLETED }
                 ?.let { selectHomeworkPage(it, candidates) }
@@ -138,15 +139,22 @@ internal fun rememberHomeworkPageControls(
         if (task != null) return
         task = assignment
         run {
-            val matches = lookup.find(assignment)
+            val matches = withTimeoutOrNull(8_000) { lookup.find(assignment) }
+            val printed = requestedPrintedPage(assignment.text)
             when {
+                matches == null -> message(noMatch)
+                matches.exact.size == 1 -> openPage(assignment, matches.exact.single())
+                matches.exact.size > 1 -> choices = matches.exact
+                printed != null -> message(words.t(
+                    "Page $printed is unavailable in the PDFs for this subject.",
+                    "Страница $printed недоступна в PDF этого предмета.",
+                    "Pagina $printed nu este disponibilă în fișierele PDF ale disciplinei.",
+                ))
                 !matches.hasIndexedPdf -> message(words.t(
                     "Index a PDF textbook for this subject in the library.",
                     "Проиндексируйте PDF-учебник этого предмета в библиотеке.",
                     "Indexează în bibliotecă un manual PDF pentru această disciplină.",
                 ))
-                matches.exact.size == 1 -> openPage(assignment, matches.exact.single())
-                matches.exact.size > 1 -> choices = matches.exact
                 matches.candidates.isEmpty() -> message(noMatch)
                 else -> {
                     ai.refreshChatProvider()
@@ -175,7 +183,9 @@ internal fun rememberHomeworkPageControls(
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     choices.forEach { page ->
                         val position = requireNotNull(page.source.page)
-                        val label = position.printedLabel?.let { words.t("Page $it", "Страница $it", "Pagina $it") }
+                        val label = position.printedLabel?.let {
+                            words.t("Page $it · PDF ${position.filePage}", "Страница $it · PDF ${position.filePage}", "Pagina $it · PDF ${position.filePage}")
+                        }
                             ?: words.t("PDF page ${position.filePage}", "Страница PDF ${position.filePage}", "Pagina PDF ${position.filePage}")
                         LessonTextButton(onClick = {
                             choices = emptyList()

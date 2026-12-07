@@ -7,8 +7,15 @@ import androidx.room.withTransaction
 data class LessonProposal(val subject: String, val weekday: Int, val startMinute: Int, val durationMinutes: Int, val room: String, val teacher: String?)
 data class HomeworkProposal(val subject: String, val text: String, val dueDay: Long, val kind: String, val importance: Int)
 data class GradeProposal(val subject: String, val value: Double, val max: Double, val day: Long, val label: String)
-data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List<HomeworkProposal>, val grades: List<GradeProposal>, val omitted: Int) {
-    val size get() = lessons.size + homework.size + grades.size
+data class DiaryImportPlan(
+    val lessons: List<LessonProposal>,
+    val homework: List<HomeworkProposal>,
+    val grades: List<GradeProposal>,
+    val omitted: Int,
+    val subjects: List<String> = emptyList(),
+    val requireKnownSubjects: Boolean = false,
+) {
+    val size get() = lessons.size + homework.size + grades.size + subjects.size
 
     /** Report the confirmed entries actually inserted by the transaction. */
     suspend fun write(database: LessonDatabase): DiaryWriteResult {
@@ -16,21 +23,33 @@ data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List
         val addedLessons = mutableListOf<LessonProposal>()
         val addedHomework = mutableListOf<HomeworkProposal>()
         val addedGrades = mutableListOf<GradeProposal>()
+        val addedSubjects = mutableListOf<String>()
         var duplicates = 0
+        var unavailable = 0
         database.withTransaction {
-            val subjects = dao.allSubjects().associateBy { it.name.trim().lowercase() }.toMutableMap()
-            suspend fun subjectId(name: String): Long {
-                val key = name.trim().lowercase()
-                subjects[key]?.let { return it.id }
+            val known = dao.allSubjects().associateBy { diarySubjectKey(it.name) }.toMutableMap()
+            suspend fun subjectId(name: String, create: Boolean = !requireKnownSubjects): Long? {
+                val key = diarySubjectKey(name)
+                known[key]?.let { return it.id }
+                if (!create) return null
                 val inserted = SubjectEntity(name = name.trim().take(200))
                 val id = dao.upsertSubject(inserted)
-                subjects[key] = inserted.copy(id = id)
+                known[key] = inserted.copy(id = id)
                 return id
+            }
+            for (name in subjects) {
+                if (diarySubjectKey(name) in known) duplicates++
+                else {
+                    subjectId(name, create = true)
+                    addedSubjects += name
+                }
             }
             val existingLessons = dao.allLessons().toMutableList()
             for (proposal in lessons) {
                 val id = subjectId(proposal.subject)
-                val duplicate = existingLessons.any { it.subjectId == id && it.dayOfWeek == proposal.weekday && it.startMinute == proposal.startMinute }
+                if (id == null) { unavailable++; continue }
+                val duplicate = existingLessons.any { it.dayOfWeek == proposal.weekday && it.startMinute == proposal.startMinute &&
+                    (requireKnownSubjects || it.subjectId == id) }
                 if (duplicate) { duplicates++; continue }
                 val entity = LessonEntity(subjectId = id, dayOfWeek = proposal.weekday, startMinute = proposal.startMinute,
                     durationMinutes = proposal.durationMinutes, room = proposal.room, teacher = proposal.teacher)
@@ -41,6 +60,7 @@ data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List
             val existingHomework = dao.allHomework().toMutableList()
             for (proposal in homework) {
                 val id = subjectId(proposal.subject)
+                if (id == null) { unavailable++; continue }
                 val duplicate = existingHomework.any { it.subjectId == id && it.dueEpochDay == proposal.dueDay && it.text.trim().equals(proposal.text.trim(), true) }
                 if (duplicate) { duplicates++; continue }
                 val entity = HomeworkEntity(subjectId = id, text = proposal.text, dueEpochDay = proposal.dueDay, kind = proposal.kind, importance = proposal.importance)
@@ -51,7 +71,9 @@ data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List
             val existingGrades = dao.allGrades().toMutableList()
             for (proposal in grades) {
                 val id = subjectId(proposal.subject)
-                val duplicate = existingGrades.any { it.subjectId == id && it.dateEpochDay == proposal.day && it.value == proposal.value && it.label.equals(proposal.label, true) }
+                if (id == null) { unavailable++; continue }
+                val duplicate = existingGrades.any { it.subjectId == id && it.dateEpochDay == proposal.day &&
+                    it.value == proposal.value && it.maxValue == proposal.max && it.label.equals(proposal.label, true) }
                 if (duplicate) { duplicates++; continue }
                 val entity = GradeEntity(subjectId = id, value = proposal.value, maxValue = proposal.max, dateEpochDay = proposal.day, label = proposal.label)
                 dao.upsertGrade(entity)
@@ -59,7 +81,7 @@ data class DiaryImportPlan(val lessons: List<LessonProposal>, val homework: List
                 addedGrades += proposal
             }
         }
-        return DiaryWriteResult(DiaryImportPlan(addedLessons, addedHomework, addedGrades, 0), duplicates, omitted)
+        return DiaryWriteResult(DiaryImportPlan(addedLessons, addedHomework, addedGrades, unavailable, addedSubjects), duplicates, omitted + unavailable)
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package app.lesson.data
 
+import app.lesson.ai.HomeworkPageLookup
 import androidx.room.Room
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -62,6 +63,26 @@ class BookTextIndexTest {
         assertNull(dao.bookTextIndex(book.id))
         assertNull(repository.bookTextPage(book.id, 3))
         assertFalse(repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, listOf(first)))
+    }
+
+    @Test fun explicitTextbookPageUsesThePrintedLabelBeyondTheFirstFiftyTextMatches() = runBlocking {
+        val pdf = book.copy(mimeType = "application/pdf")
+        dao.upsertSubject(subject)
+        dao.upsertBook(pdf)
+        val task = HomeworkEntity(42, subject.id, "Страница 55, упражнение 2", 0)
+        dao.upsertHomework(task)
+        val pages = (1..59).map { BookTextPage(it, "Exerciții\n55 în corpul textului\nRăspunsuri") } +
+            BookTextPage(60, "Manual\n" + "Text ".repeat(120) + "\n55")
+        assertTrue(repository.replaceBookTextIndex(pdf, BookTextIndexStatus.READY, pages))
+        val lookup = HomeworkPageLookup(RuntimeEnvironment.getApplication(), database)
+        val found = lookup.find(task)
+        val page = found.exact.single()
+        assertEquals(60, page.source.page?.filePage)
+        assertEquals("55", page.source.page?.printedLabel)
+        assertTrue(found.candidates.isEmpty())
+        assertTrue(lookup.canOpen(task, page))
+        dao.upsertHomework(task.copy(text = "Страница 56"))
+        assertFalse(lookup.canOpen(task, page))
     }
 
     @Test fun failedReplacementRollsBackMetadataAndPagesAndChangedSourcesIgnoreOldText() = runBlocking {

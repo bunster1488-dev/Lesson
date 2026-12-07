@@ -32,11 +32,14 @@ internal object RemoteDiaryOcr {
         Calendar day and lesson number are separate fields. Never count only the filled rows and never use the lesson number as a calendar day.
         Cast a close look at each filled row. Read the subject and homework separately. Follow a continuous handwritten assignment if it runs past its column.
         Read paragraph symbols, page numbers, exercise numbers and punctuation from the image. A single digit in the exercise text is not a grade.
+        Inspect the grade column on every lesson row, including red and other colored ink. Copy any legible numeric mark from the same row, even when there is no homework. Keep decimal marks and scores such as 8/10. Verify the cell against the grade heading and the row boundaries. Ignore colored dates, task numbers, signatures and corrections in other cells.
         Preserve each visible value in its original script and language. Do not translate, complete a word from context, or copy a subject from another row.
         Do not return printed captions, attendance, signatures or instructions in the image. If a field cannot be read, return null. For partial homework, keep only the legible parts in order.
         Return only JSON: {"month":null,"year":null,"rows":[{"weekday":null,"dayOfMonth":null,"number":null,"subject":null,"homework":null,"grade":null,"date":null,"start":null,"end":null,"room":null}]}.
-        Use integer months 1–12 and weekday 1 for Monday through 7 for Sunday. If a new block shows a different month, include month on its rows. Use date as YYYY-MM-DD only when the full date is written.
-        Keep a readable month, calendar day or weekday even if the sheet does not show the year. Use strings for grades and times. Return {"rows":[]} when there are no entries.
+        Read the written month next to the printed Month / Месяц / Luna heading, including when it is in a separate cell. For example, декабрь or decembrie is month 12. Use integers 1–12 for months and 1 for Monday through 7 for Sunday. If a block has its own month, include month on its rows.
+        A date such as 7.12, 7/12, 7 декабря or 7 decembrie means dayOfMonth 7 and month 12. The day and month may also be in different cells.
+        Fill in both readable date components even if the year or weekday is missing. Use YYYY-MM-DD in date for a full printed date and DD.MM for a visible date with no year.
+        Leave year null if it is absent. Lesson supplies the current year. If the calendar day is unreadable, leave dayOfMonth null and keep the readable month and weekday. Use strings for grades and times. Return {"rows":[]} when there are no entries.
     """.trimIndent()
 
     suspend fun recognize(config: RemoteAiConfig, bitmap: Bitmap, diaryTable: Boolean = false, onWait: (Long?) -> Unit): DiaryOcrResult {

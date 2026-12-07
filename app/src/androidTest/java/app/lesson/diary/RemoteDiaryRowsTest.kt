@@ -45,7 +45,7 @@ class RemoteDiaryRowsTest {
         """.trimIndent()
         val rows = checkNotNull(decodeRemoteDiaryRows(response, LocalDate.of(2026, 12, 7)))
         assertEquals(listOf(2, 6, 3, 1), rows.map(DiaryRow::number))
-        assertEquals(listOf("2026-12-07", "2026-12-09", "09.12", "07.12"), rows.map(DiaryRow::date))
-        assertEquals(listOf(1, 3, 5, null), rows.map(DiaryRow::weekday))
+        assertEquals(listOf("2026-12-07", "2026-12-09", "2026-12-09", "2026-12-07"), rows.map(DiaryRow::date))
+        assertEquals(listOf(1, 3, 3, 1), rows.map(DiaryRow::weekday))
     }
 }

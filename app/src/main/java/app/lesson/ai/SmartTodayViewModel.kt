@@ -228,6 +228,23 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         }
     }
 
+    fun addStudySubject(subjectId: Long?, name: String) {
+        val state = current.value
+        val run = state.run?.takeUnless(SmartRun::finished) ?: return
+        if (state.working) return
+        val title = if (subjectId == null) name.trim().take(200)
+        else state.subjects.firstOrNull { it.id == subjectId }?.name ?: return report("PLAN_CHANGED")
+        if (title.isBlank()) return
+        val minutes = 15
+        val steps = run.plan.steps
+        val total = steps.sumOf(SmartStep::plannedMinutes) + minutes
+        if (steps.size >= SmartTodayRules.MAX_STEPS || total > SmartTodayRules.MAX_PLAN_MINUTES) return report("PLAN_CHANGED")
+        val step = SmartStep("manual:study:${java.util.UUID.randomUUID()}", minutes, "",
+            subjectId = subjectId, title = title, kind = SmartKind.MANUAL, subjectName = title)
+        updateRun(run.copy(plan = run.plan.copy(steps = steps + step, budget = maxOf(run.plan.budget, total)),
+            expiresAt = run.expiresAt + minutes * 60_000L))
+    }
+
     fun skip() {
         if (!current.value.working) current.value.run?.takeUnless { it.finished || it.awaitingNext }
             ?.let { advance(it, SmartOutcome.SKIPPED) }

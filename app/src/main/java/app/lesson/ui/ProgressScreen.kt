@@ -79,18 +79,6 @@ import java.time.format.DateTimeFormatter
         }
     }
     LazyColumn(Modifier.fillMaxSize(), state = gradeListState, contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
-        item {
-            LessonOutlinedButton(onClick = { analyticsOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Insights, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(w.studyAnalyticsTitle)
-            }
-        }
-        item {
-            LessonOutlinedButton(onClick = { onForecast(selected) }, modifier = Modifier.fillMaxWidth()) {
-                Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
-            }
-        }
         if (grades.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val first = startDate
@@ -146,6 +134,18 @@ import java.time.format.DateTimeFormatter
                     }
                     Text("${filtered.size} · "+w.t("recorded grades · normalised to 100%","оценок · приведены к 100%","note înregistrate · normalizate la 100%"),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+        }
+        item(key = "progress-tools") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LessonTextButton(onClick = { analyticsOpen = true }, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
+                    Text(w.studyAnalyticsTitle)
+                }
+                LessonTextButton(onClick = { onForecast(selected) }, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
+                    Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
+                }
+            }
         }
         if (subjects.isNotEmpty()) item {
             SectionTitle(w.t("By subject","По предметам","Pe discipline"),w.add,{onAdd("grade")})

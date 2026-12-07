@@ -1,5 +1,7 @@
 package app.lesson.diary
 
+import app.lesson.data.parseLessonDate
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -114,6 +116,42 @@ class DiaryTableTest {
         assertEquals("Chimie", matchDiarySubject("Chimie", listOf("Химия")))
     }
 
+    @Test fun expandsOnlyUnambiguousSubjectAbbreviations() {
+        assertEquals("Румынский язык", matchDiarySubject("Рум.", listOf("Румынский язык", "История")))
+        assertEquals("Limba română", matchDiarySubject("рум", listOf("Limba română", "Istorie")))
+        assertEquals("Румынский язык", matchDiarySubject("Rom.", listOf("Румынский язык")))
+        assertEquals("Румынский язык", matchDiarySubject("PyM.", listOf("Румынский язык")))
+        assertEquals("PyM.", matchDiarySubject("PyM.", listOf("Румынский язык", "Limba română")))
+        assertEquals("инф", matchDiarySubject("инф", listOf("Информатика", "Информационные технологии")))
+        assertEquals("хим", matchDiarySubject("хим", listOf("История")))
+        assertEquals("Математика", matchDiarySubject("Matem", listOf("Математика", "История")))
+        assertEquals("Limba engleză", matchDiarySubject("англ.", listOf("Limba engleză")))
+        assertEquals("Биология", matchDiarySubject("bio.", listOf("Биология")))
+        assertEquals("Биология", DiaryHandwriting.applySubject("Биол.", DiaryHandwriting.subjectSubstitution("биол", "Биология")))
+        assertEquals("Биол.", DiaryHandwriting.apply("Биол.", DiaryHandwriting.subjectSubstitution("биол", "Биология")))
+    }
+
+    @Test fun scannedSubjectCanUseTheFourthTimetableSlotWithoutAddingTheOcrName() {
+        val date = LocalDate.of(2026, 12, 7)
+        val scanned = DiaryRow(1, 4, "Unclear name", "Page 55", "8.5", date.toString())
+        val linked = reconcileDiarySubject(scanned, date) { actual, number ->
+            "Румынский язык".takeIf { actual == date && number == 4 }
+        }
+        assertEquals("Румынский язык", linked.scheduleSubject)
+        val draft = DiaryDraft.fromRows(listOf(linked), hasSchedule = true, gradeScale = 10,
+            knownSubjectNames = setOf("Румынский язык"))
+        val plan = draft.copy(subjectRows = emptyList(), homework = emptyList(),
+            grades = listOf(linked.copy(subject = linked.scheduleSubject!!))).toPlan()
+        assertTrue(plan.lessons.isEmpty() && plan.homework.isEmpty() && plan.subjects.isEmpty())
+        assertEquals(8.5, plan.grades.single().value, 0.0)
+        assertEquals("Румынский язык", plan.grades.single().subject)
+        assertTrue(draft.copy(subjectRows = emptyList()).toPlan().grades.isEmpty())
+        assertEquals(listOf("Unclear name"), draft.copy(homework = emptyList(), grades = emptyList()).toPlan().subjects)
+        assertNull(reconcileDiarySubject(scanned.copy(dateSuggested = true), date) { actual, _ ->
+            if (actual == date) "Румынский язык" else "История"
+        }.scheduleSubject)
+    }
+
     @Test fun croppedDiaryKeepsIdentifiableHomeworkAndLeavesSubjectBlank() {
         val fragment = listOf(cell("Miercuri / Среда", 0f, 40f, 9f, 55f),
             cell("1", 12f, 63f, 8f), cell("§ 2.6, с56", 85f, 63f, 130f), cell("Semnătura", 267f, 63f))
@@ -146,7 +184,60 @@ class DiaryTableTest {
         assertTrue(draft.lessons.isEmpty())
         assertFalse(DiaryLayout.hasGrade("Оценка 2026-12-05", 5.0))
         val partial = DiaryLayout.delimitedRows(input.replace("2026-12-04", "04.12")).single()
-        assertEquals("04.12", partial.date)
-        assertNull(DiaryDraft.validDay(partial.date))
+        val currentYear = LocalDate.now().year
+        assertEquals("$currentYear-12-04", partial.date)
+        assertEquals(LocalDate.of(currentYear, 12, 4).toEpochDay(), DiaryDraft.validDay(partial.date))
+    }
+
+    @Test fun manualDatesUseCurrentYearUnlessAYearIsEntered() {
+        val expected = LocalDate.of(2026, 12, 7)
+        for (input in listOf("07.12", "7/12", "7 декабря", "7 decembrie", "7 December")) {
+            assertEquals(input, expected, parseLessonDate(input, 2026))
+        }
+        assertEquals(LocalDate.of(2024, 2, 29), parseLessonDate("29.02.2024", 2026))
+        assertNull(parseLessonDate("29.02", 2026))
+        assertNull(parseLessonDate("31.11", 2026))
+        assertNull(parseLessonDate("0000-12-07", 2026))
+        assertNull(DiaryLayout.date("Понедельник | § 2.11 | 8/10"))
+        assertNull(DiaryLayout.date("Понедельник § 2.11"))
+    }
+
+    @Test fun localDiaryScanKeepsDayAndMonthWhenYearIsAbsent() {
+        val currentYear = LocalDate.now().year
+        val expected = LocalDate.of(currentYear, 12, 7)
+        val rotated = cell("Понедельник 7.12", -25f, 40f, 9f, 56f)
+        val row = DiaryLayout.rows(headings + listOf(rotated, cell("Биология", 37f, 55f), cell("§ 2.11", 154f, 55f))).single()
+        val parsed = DiaryDraft.fromRows(listOf(row), hasSchedule = true, gradeScale = 10).toPlan()
+        assertEquals(expected.toString(), row.date)
+        assertEquals(1, parsed.size)
+        val tabular = DiaryLayout.delimitedRows("Luni | 7 decembrie\nПредмет | ДЗ\nБиология | § 2.11").single()
+        assertEquals(expected.toString(), tabular.date)
+    }
+
+    @Test fun localScanReadsTheMonthHeadingAndGradeFromItsOwnRow() {
+        val currentYear = LocalDate.now().year
+        val rotated = cell("Понедельник 7", -25f, 40f, 9f, 56f)
+        val row = DiaryLayout.rows(headings + listOf(
+            cell("Месяц: декабрь", 80f, 1f), rotated, cell("4", 5f, 55f, 7f),
+            cell("Рум", 37f, 55f), cell("10", 334f, 55f, 14f),
+        )).single()
+        assertEquals(4, row.number)
+        assertEquals("10", row.grade)
+        assertEquals("$currentYear-12-07", row.date)
+        val separated = DiaryLayout.delimitedRows("Месяц | декабрь\nПонедельник | 7\n№ | Предмет | ДЗ | Оценка\n4 | Рум | | 10").single()
+        assertEquals(row.date, separated.date)
+        assertEquals("10", separated.grade)
+    }
+
+    @Test fun dayInTheMergedMarginAppliesToLessonsAboveAndBelowItsLabel() {
+        val rows = DiaryLayout.rows(headings + listOf(
+            cell("Декабрь", 80f, 1f), cell("Понедельник", -28f, 77f, 31f),
+            cell("7", -10f, 96f, 10f), cell("1", 5f, 42f, 8f),
+            cell("Математика", 37f, 42f), cell("Стр. 55", 154f, 42f),
+            cell("4", 5f, 117f, 8f), cell("Рум.", 37f, 117f), cell("10", 334f, 117f, 14f),
+        ))
+        assertEquals(listOf(1, 4), rows.map(DiaryRow::number))
+        assertEquals(List(2) { "${LocalDate.now().year}-12-07" }, rows.map(DiaryRow::date))
+        assertTrue(rows.none(DiaryRow::dateSuggested))
     }
 }

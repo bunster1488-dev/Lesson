@@ -35,6 +35,7 @@ import app.lesson.data.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.DayOfWeek
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.io.File
 
@@ -123,7 +124,8 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     var discard by rememberSaveable{mutableStateOf(false)}
     val initialName=remember{ name }
     val needsSubject=request.type in listOf("lesson","homework","grade")
-    val dueDay=runCatching{LocalDate.parse(due).toEpochDay()}.getOrNull()?.takeIf{it in -719162L..2932896L}
+    val resolvedDueDate = remember(due) { parseLessonDate(due) }
+    val dueDay = resolvedDueDate?.toEpochDay()?.takeIf { it in MIN_HOMEWORK_DUE_DAY..MAX_HOMEWORK_DUE_DAY }
     val noHomeworkDeadline = request.type == "homework" && due.isBlank()
     val minute=parseTime(start);val endMinute=parseTime(end, allowEndOfDay = true)
     val durationInt=if(minute!=null&&endMinute!=null&&endMinute>minute)endMinute-minute else null
@@ -307,7 +309,24 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     }
                 }
                 var datePicker by remember {mutableStateOf(false)}
-                LessonTextField(due,{due=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Date · YYYY-MM-DD","Дата · ГГГГ-ММ-ДД","Data · AAAA-LL-ZZ"))},singleLine=true,isError=dueDay==null && !noHomeworkDeadline,supportingText={if(dueDay==null && !noHomeworkDeadline)Text(w.t("Use a valid date, for example 2026-11-28","Введите действительную дату, например 2026-11-28","Introdu o dată validă, de exemplu 2026-11-28"))},trailingIcon={LessonIconButton(onClick={datePicker=true}){Icon(Icons.Outlined.CalendarMonth,w.t("Choose date","Выбрать дату","Alege data"))}})
+                LessonTextField(
+                    due, { due = it.take(40); dirty = true }, Modifier.fillMaxWidth(),
+                    label = { Text(w.t("Date", "Дата", "Data")) },
+                    placeholder = { Text(w.t("DD.MM or YYYY-MM-DD", "ДД.ММ или ГГГГ-ММ-ДД", "ZZ.LL sau AAAA-LL-ZZ")) },
+                    singleLine = true, isError = dueDay == null && !noHomeworkDeadline,
+                    supportingText = {
+                        if (resolvedDueDate != null && due.trim() != resolvedDueDate.toString()) {
+                            Text(resolvedDueDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", w.locale)))
+                        } else if (dueDay == null && !noHomeworkDeadline) {
+                            Text(w.t("Enter a valid date, for example 07.12", "Введите действительную дату, например 07.12", "Introdu o dată validă, de exemplu 07.12"))
+                        }
+                    },
+                    trailingIcon = {
+                        LessonIconButton(onClick = { datePicker = true }) {
+                            Icon(Icons.Outlined.CalendarMonth, w.t("Choose date", "Выбрать дату", "Alege data"))
+                        }
+                    },
+                )
                 if(datePicker){val state=rememberDatePickerState(initialSelectedDateMillis=(dueDay?:date)*86400000,yearRange=1..9999);DatePickerDialog(onDismissRequest={datePicker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{due=LocalDate.ofEpochDay(Math.floorDiv(it,86400000)).toString();dirty=true};datePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={datePicker=false}){Text(w.cancel)}}){DatePicker(state)}}
             }
             if(entity is SubjectEntity)LessonTextButton(onClick={onDeleteSubject(entity)},enabled=!saving,modifier=Modifier.fillMaxWidth()){Text(w.delete,color=MaterialTheme.colorScheme.error)}
