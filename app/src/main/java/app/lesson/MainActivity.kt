@@ -2,7 +2,6 @@ package app.lesson
 
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -10,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
 import app.lesson.system.LessonLiveUpdate
 import app.lesson.lessupdate.CardReviewTarget
 import app.lesson.lessupdate.LessUpdateLink
@@ -19,31 +17,23 @@ import app.lesson.ui.LessonApp
 import app.lesson.ui.WearCompanionApp
 import app.lesson.system.WearBridgeProvider
 import app.lesson.system.WearChatRelay
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import app.lesson.update.StartupMaintenance
+import app.lesson.update.UpdateAutomation
 
 class MainActivity: ComponentActivity() {
     private var smartTodayRequest by mutableIntStateOf(0)
+    private var updatesRequest by mutableIntStateOf(0)
     private var lessUpdateLink by mutableStateOf<LessUpdateLink?>(null)
     private var lessUpdateSequence = 0
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) openSmartTodayIfRequested(intent)
-        openLessUpdateIfRequested(intent)
-        if (packageName != WearBridgeProvider.COMPANION) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    LessUpdateStore.get(applicationContext).refresh()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    Log.w("LessUpdate", "Could not restore scheduled reminders")
-                }
-            }
+        if (savedInstanceState == null) {
+            openSmartTodayIfRequested(intent)
+            openUpdatesIfRequested(intent)
         }
+        openLessUpdateIfRequested(intent)
         enableEdgeToEdge()
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -52,7 +42,10 @@ class MainActivity: ComponentActivity() {
         }
         setContent {
             if (packageName == WearBridgeProvider.COMPANION) WearCompanionApp()
-            else LessonApp(smartTodayRequest = smartTodayRequest, lessUpdateLink = lessUpdateLink)
+            else LessonApp(smartTodayRequest = smartTodayRequest, lessUpdateLink = lessUpdateLink, updatesRequest = updatesRequest)
+        }
+        if (packageName != WearBridgeProvider.COMPANION) {
+            StartupMaintenance.scheduleAfterDisplay(window.decorView, applicationContext)
         }
     }
 
@@ -61,6 +54,7 @@ class MainActivity: ComponentActivity() {
         setIntent(intent)
         openSmartTodayIfRequested(intent)
         openLessUpdateIfRequested(intent)
+        openUpdatesIfRequested(intent)
     }
 
     override fun onStart() {
@@ -97,6 +91,12 @@ class MainActivity: ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun openUpdatesIfRequested(intent: Intent?) {
+        if (packageName != WearBridgeProvider.COMPANION && intent?.action == UpdateAutomation.notificationAction &&
+            UpdateAutomation.validNotificationVersion(intent.getStringExtra(UpdateAutomation.versionExtra))
+        ) updatesRequest++
     }
 
     private fun openSmartTodayIfRequested(intent: Intent?) {

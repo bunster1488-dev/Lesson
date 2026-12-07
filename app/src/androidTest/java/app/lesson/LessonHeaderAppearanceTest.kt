@@ -1,0 +1,45 @@
+package app.lesson
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.lesson.ui.LessonHeader
+import app.lesson.ui.LessonTheme
+import app.lesson.ui.Preferences
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class LessonHeaderAppearanceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun amoledHeaderIsSolidBlack() = assertSolidHeader("amoled", Color.Black)
+
+    @Test fun lightHeaderUsesTheSolidPageBackground() = assertSolidHeader("light", Color(0xFFF7F7F8))
+
+    private fun assertSolidHeader(theme: String, background: Color) {
+        compose.setContent {
+            LessonTheme(Preferences(theme = theme)) {
+                Box(Modifier.fillMaxWidth().testTag("header")) {
+                    LessonHeader(title = "Calculator", navigationIcon = {})
+                }
+            }
+        }
+        val pixels = compose.onNodeWithTag("header").captureToImage().toPixelMap()
+        val expected = background.toArgb()
+        for (y in 0 until pixels.height) {
+            assertEquals("Header background at row $y", expected, pixels[pixels.width - 8, y].toArgb())
+        }
+        assertEquals("Header bottom edge", expected, pixels[pixels.width / 2, pixels.height - 1].toArgb())
+    }
+}

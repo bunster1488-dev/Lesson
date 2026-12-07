@@ -15,6 +15,7 @@
     </queries>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
@@ -62,6 +63,7 @@
         <service android:name=".system.WearChatHostService"
             android:exported="true"
             android:permission="${applicationId}.permission.LESSON_BRIDGE"/>
+        <receiver android:name=".update.UpdateInstallStatusReceiver" android:exported="false" />
         <receiver android:name=".system.HomeworkSnoozeReceiver" android:exported="false" />
         <activity android:name=".alarmless.AlarmRingingActivity" android:exported="false" android:excludeFromRecents="true"/>
         <service android:name=".alarmless.AlarmPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>

@@ -1,8 +1,8 @@
 {
   "package": "app.lesson",
   "name": "Lesson",
-  "versionName": "0.2.42",
-  "versionCode": 44,
+  "versionName": "0.2.44",
+  "versionCode": 46,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
   "deviceTypeList": [

@@ -77,6 +77,17 @@ function getScheduleState(schedule, now) {
 
 function getLessonState(lessons, now) {
   const secondsOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
+  const { endsAt, progressFrom, ...state } = getLessonPhase(lessons, secondsOfDay)
+  const remainingSeconds = endsAt === null ? 0 : Math.max(0, endsAt - secondsOfDay)
+  return {
+    ...state,
+    remainingSeconds,
+    remainingMinutes: Math.ceil(remainingSeconds / 60),
+    progress: lessonProgress(progressFrom, endsAt, secondsOfDay)
+  }
+}
+
+function getLessonPhase(lessons, secondsOfDay) {
   const active = lessons.find(item => secondsOfDay >= item.start * 60 && secondsOfDay < item.end * 60) || null
   const next = active
     ? lessons.find(item => item.start >= active.end) || null
@@ -92,23 +103,20 @@ function getLessonState(lessons, now) {
   }
   const isBreak = !active && !!previous && !!next
   const isUpcoming = !active && !isBreak && !!next
-  const remainingSeconds = active
-    ? Math.max(0, active.end * 60 - secondsOfDay)
-    : next ? Math.max(0, next.start * 60 - secondsOfDay) : 0
-  const progress = active
-    ? Math.max(0, Math.min(100, Math.floor(((secondsOfDay - active.start * 60) / ((active.end - active.start) * 60)) * 100)))
-    : isBreak ? Math.max(0, Math.min(100, Math.floor(((secondsOfDay - previous.end * 60) / ((next.start - previous.end) * 60)) * 100)))
-      : 0
   return {
     phase: active ? 'active' : isBreak ? 'break' : isUpcoming ? 'upcoming' : lessons.length ? 'finished' : 'empty',
     lesson: active,
     next,
     previous,
     lessonCount: lessons.length,
-    remainingSeconds,
-    remainingMinutes: Math.ceil(remainingSeconds / 60),
-    progress
+    endsAt: active ? active.end * 60 : next ? next.start * 60 : null,
+    progressFrom: active ? active.start * 60 : isBreak ? previous.end * 60 : null
   }
+}
+
+function lessonProgress(progressFrom, endsAt, secondsOfDay) {
+  return progressFrom === null ? 0 : Math.max(0, Math.min(100,
+    Math.floor(((secondsOfDay - progressFrom) / (endsAt - progressFrom)) * 100)))
 }
 
 const EDITED_WEEK_KEY = 'lesson-edited-week-v1'
@@ -137,4 +145,4 @@ function editedDay(week, day) {
   return week[day] || DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === day)
 }
 
-module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, getLessonState, dateKey, EDITED_WEEK_KEY, readEditedWeek, editedDay }
+module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, getLessonState, getLessonPhase, lessonProgress, dateKey, EDITED_WEEK_KEY, readEditedWeek, editedDay }

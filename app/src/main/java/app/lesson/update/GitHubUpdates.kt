@@ -8,6 +8,9 @@ import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
@@ -20,6 +23,8 @@ private const val repository = "bunster1488-dev/Lesson"
 private const val releasesPath = "/$repository/releases"
 private const val maxApkBytes = 200L * 1024 * 1024
 private val tagPattern = Regex("""v(\d{1,6}(?:\.\d{1,6}){1,3})""")
+internal fun isLessonReleaseVersion(value: String?) = value != null && tagPattern.matches("v$value")
+
 private val sha256Pattern = Regex("[0-9a-f]{64}")
 
 internal data class UpdateApk(val url: URI, val bytes: Long, val sha256: String)
@@ -64,6 +69,7 @@ internal fun readLessonReleases(json: String, abis: List<String>): List<LessonRe
 }
 
 internal object GitHubUpdates {
+    private val downloadLock = Mutex()
     suspend fun releases(): List<LessonRelease> = withContext(Dispatchers.IO) {
         val endpoint = URI("https://api.github.com/repos$releasesPath?per_page=20")
         val connection = connect(endpoint)
@@ -93,14 +99,42 @@ internal object GitHubUpdates {
         context: Context,
         release: LessonRelease,
         onProgress: (Float) -> Unit
-    ): File = withContext(Dispatchers.IO) {
+    ): File = withVerifiedApk(context, release, onProgress) { it }
+
+    suspend fun <T> withVerifiedApk(
+        context: Context,
+        release: LessonRelease,
+        onProgress: (Float) -> Unit = {},
+        useApk: suspend (File) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        downloadLock.withLock { useApk(verifiedDownload(context, release, onProgress)) }
+    }
+
+    private suspend fun verifiedDownload(
+        context: Context,
+        release: LessonRelease,
+        onProgress: (Float) -> Unit,
+    ): File {
+        check(isLessonReleaseVersion(release.version))
         val asset = requireNotNull(release.apk)
         val directory = File(context.cacheDir, "lesson-updates")
         check(directory.isDirectory || directory.mkdirs())
-        directory.listFiles()?.forEach(File::delete)
-        check(directory.usableSpace >= asset.bytes)
         val partial = File(directory, "download.part.apk")
         val result = File(directory, "Lesson-${release.version}.apk")
+        if (result.isFile) {
+            try {
+                verifyDigest(result, asset)
+                verifyApk(context, result, release)
+                onProgress(1f)
+                return result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                result.delete()
+            }
+        }
+        partial.delete()
+        check(directory.usableSpace >= asset.bytes)
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
@@ -128,9 +162,27 @@ internal object GitHubUpdates {
             check(total == asset.bytes && actual == asset.sha256)
             verifyApk(context, partial, release)
             check(partial.renameTo(result))
-            result
+            return result
         } finally {
             partial.delete()
+        }
+    }
+
+    private suspend fun verifyDigest(file: File, asset: UpdateApk) {
+        check(file.length() == asset.bytes)
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count == -1) break
+                total += count
+                check(total <= asset.bytes)
+                digest.update(buffer, 0, count)
+            }
+            check(total == asset.bytes && digest.digest().joinToString("") { "%02x".format(it) } == asset.sha256)
         }
     }
 

@@ -59,7 +59,7 @@ internal fun LessonOnboardingScreen(
         val next = GuidePage.entries.getOrNull(page.ordinal + 1)
         if (next == null) finish() else goTo(next)
     }
-    BackHandler {
+    BackHandler(enabled = LocalLessonPageActive.current) {
         GuidePage.entries.getOrNull(page.ordinal - 1)?.let(::goTo) ?: finish()
     }
     LaunchedEffect(page, phase, reduced) {

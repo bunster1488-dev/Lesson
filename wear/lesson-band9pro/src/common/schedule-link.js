@@ -113,21 +113,40 @@ function decodeSaved(raw) {
   } catch (_) { return null }
 }
 
-let lastScheduleRead
-let lastScheduleRaw
+let scheduleCache
+const scheduleReads = new Map()
+const SCHEDULE_READ_DEADLINE_MS = 900
 
-function peekSavedSchedule() { return lastScheduleRead || null }
+function peekSavedSchedule() { return scheduleCache ? scheduleCache.snapshot : null }
 
 function readSavedSchedule(storage, callback) {
+  if (scheduleCache && scheduleCache.storage === storage) {
+    callback(scheduleCache.snapshot)
+    return
+  }
+  const active = scheduleReads.get(storage)
+  if (active) {
+    active.push(callback)
+    return
+  }
+  const callbacks = [callback]
+  scheduleReads.set(storage, callbacks)
+  const timer = setTimeout(() => finish(null), SCHEDULE_READ_DEADLINE_MS)
+  function finish(raw) {
+    if (scheduleReads.get(storage) !== callbacks) return
+    scheduleReads.delete(storage)
+    clearTimeout(timer)
+    const snapshot = decodeSaved(raw)
+    if (snapshot && (!scheduleCache || scheduleCache.storage !== storage ||
+        scheduleCache.snapshot.revision <= snapshot.revision)) {
+      scheduleCache = { storage, snapshot }
+    }
+    const latest = scheduleCache && scheduleCache.storage === storage ? scheduleCache.snapshot : null
+    callbacks.forEach(waiter => { try { waiter(latest) } catch (_) {} })
+  }
   try {
-    storage.get({ key: SNAPSHOT_KEY, success: raw => {
-      if (raw !== lastScheduleRaw) {
-        lastScheduleRaw = raw
-        lastScheduleRead = decodeSaved(raw)
-      }
-      callback(peekSavedSchedule())
-    }, fail: () => callback(null) })
-  } catch (_) { callback(null) }
+    storage.get({ key: SNAPSHOT_KEY, success: finish, fail: () => finish(null) })
+  } catch (_) { finish(null) }
 }
 
 const SCHEDULE = { part: 'SCHEDULE_PART', ack: 'SCHEDULE_ACK', key: SNAPSHOT_KEY,
@@ -227,8 +246,7 @@ function receiver(storage, acknowledge, saved, now = Date.now, protocol = SCHEDU
           success() {
             const snapshot = { ...next, value }
             if (protocol === SCHEDULE) {
-              lastScheduleRaw = serialized
-              lastScheduleRead = snapshot
+              scheduleCache = { storage, snapshot }
             }
             saved = snapshot
             writing = false

@@ -68,6 +68,7 @@ internal fun LessonChatScreen(
     onOpenTextbook: ((Long, Int) -> Unit)? = null,
     smartTodayActionBusy: Boolean = false,
     onClose: (() -> Unit)? = null,
+    welcomeQuestion: ((String) -> String)? = null,
 ) {
     val context = LocalContext.current
     val store = remember(context) { LessonChatStore(context) }
@@ -81,13 +82,16 @@ internal fun LessonChatScreen(
     }
     val chatId = smartToday?.chatId ?: selected
     val conversation = chats.firstOrNull { it.id == chatId }
+    val openingQuestion = if (smartToday == null && initialPrompt == null && initialChatId == null &&
+        conversation?.turns.isNullOrEmpty()
+    ) welcomeQuestion?.invoke(chatId) else null
     val state = rememberSaveableStateHolder()
     val body: @Composable () -> Unit = {
         state.SaveableStateProvider(chatId) {
             LessonChatConversation(
                 chatId, conversation, storedChats != null, store, scope, vm, onManageProvider, onStudyPack,
                 initialPrompt, onSolveMath, smartToday, smartTodayHeader, smartTodayActions,
-                onOpenTextbook, smartTodayActionBusy,
+                onOpenTextbook, smartTodayActionBusy, openingQuestion,
             )
         }
     }
@@ -121,6 +125,7 @@ private fun LessonChatConversation(
     smartTodayActions: SmartTodayTutorActions?,
     onOpenTextbook: ((Long, Int) -> Unit)?,
     smartTodayActionBusy: Boolean,
+    openingQuestion: String?,
 ) {
     val context = LocalContext.current
     val w = LocalWords.current
@@ -457,7 +462,8 @@ private fun LessonChatConversation(
     var wearStatus by remember(chatId) { mutableStateOf<String?>(null) }
     if (smartToday != null && bookPickerOpen) {
         val lessonVm: LessonViewModel = viewModel()
-        val allBooks by lessonVm.books.collectAsStateWithLifecycle()
+        val loadedBooks by lessonVm.books.collectAsStateWithLifecycle()
+        val allBooks = loadedBooks.orEmpty()
         val subjectBooks = allBooks.filter { it.subjectId == smartToday.subjectId || it.subjectId == null }
         SmartTodayTextbookDialog(
             books = if (smartToday.subjectId == null) allBooks else subjectBooks.ifEmpty { allBooks },
@@ -574,13 +580,16 @@ private fun LessonChatConversation(
                 Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(when {
-                        smartToday == null -> w.t("Start with a question", "Начни с вопроса", "Începe cu o întrebare")
+                        smartToday == null -> openingQuestion
+                            ?: w.t("Start with a question", "Начни с вопроса", "Începe cu o întrebare")
                         choice == null -> w.t("Choose an AI model to start", "Выбери модель ИИ, чтобы начать", "Alege un model AI pentru a începe")
                         choice.remote && !allowRemote -> w.t("Allow sending the study context to start", "Разреши отправку учебного контекста, чтобы начать",
                             "Permite trimiterea contextului de studiu pentru a începe")
                         else -> w.t("Opening the tutor", "Запускаем репетитора", "Se pornește tutorele")
                     },
-                        style = MaterialTheme.typography.titleMedium)
+                        modifier = Modifier.widthIn(max = 480.dp).padding(horizontal = 12.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     if (smartToday != null && storageError && canSend) {
                         LessonTextButton(onClick = { send(ChatTurn("opening", openingPrompt, tutorOpening = true), isNew = true) }) {
                             Text(w.t("Retry", "Повторить", "Încearcă din nou"))

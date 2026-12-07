@@ -1,48 +1,54 @@
 <template>
-  <div class="screen" style="background-color: {{ theme.background }}">
-    <div class="selector">
-      <div class="step" style="background-color: {{ theme.raised }}" onclick="previousDay">
-        <text class="arrow" style="color: {{ theme.text }}">‹</text>
-      </div>
-      <div class="heading">
-        <text class="day" style="color: {{ theme.text }}">{{ dayLabel }}</text>
-        <text class="day-date" if="{{ dayDate }}" style="color: {{ theme.muted }}">{{ dayDate }}</text>
-      </div>
-      <div class="step" style="background-color: {{ theme.raised }}" onclick="nextDay">
-        <text class="arrow" style="color: {{ theme.text }}">›</text>
-      </div>
-    </div>
-    <scroll id="lessonScroll" class="lessons" scroll-y="true">
-      <text class="edit-hint" if="{{ editNote }}" style="color: {{ theme.muted }}">{{ editNote }}</text>
-      <div class="row" for="{{ rows }}" tid="rowKey" style="background-color: {{ theme.surface }}" onlongpress="editLesson($item.rowKey)">
-        <div class="row-top">
-          <div class="color-mark" style="background-color: {{ $item.color }}"></div>
-          <text class="slot" style="color: {{ theme.accent }}">{{ $item.slot }}</text>
-          <text class="time" style="color: {{ theme.muted }}">{{ $item.time }}</text>
+  <div class="screen">
+    <div class="timetable" if="{{ ready }}" style="background-color: {{ theme.background }}">
+      <div class="header" style="background-color: {{ theme.background }}">
+        <div class="selector">
+          <div class="step" style="background-color: {{ theme.raised }}" onclick="previousDay">
+            <text class="arrow" style="color: {{ theme.text }}">‹</text>
+          </div>
+          <div class="heading">
+            <text class="day" style="color: {{ theme.text }}">{{ dayLabel }}</text>
+            <text class="day-date" if="{{ dayDate }}" style="color: {{ theme.muted }}">{{ dayDate }}</text>
+          </div>
+          <div class="step" style="background-color: {{ theme.raised }}" onclick="nextDay">
+            <text class="arrow" style="color: {{ theme.text }}">›</text>
+          </div>
         </div>
-        <text class="subject" style="color: {{ theme.text }}">{{ $item.subject }}</text>
-        <text class="room" if="{{ $item.room }}" style="color: {{ theme.muted }}">{{ labels.room }} {{ $item.room }}</text>
+        <text class="edit-hint" if="{{ editNote }}" style="color: {{ theme.muted }}">{{ editNote }}</text>
       </div>
-      <text class="empty" if="{{ rows.length === 0 }}" style="color: {{ theme.muted }}">{{ closed ? labels.closed : labels.empty }}</text>
-      <div class="changes" if="{{ changes.length }}" style="background-color: {{ theme.tint }}">
-        <text class="changes-heading" style="color: {{ theme.accent }}">{{ labels.changes }}</text>
-        <text class="change" for="{{ changes }}" tid="id" style="color: {{ theme.text }}">{{ $item.label }}</text>
-      </div>
-    </scroll>
-    <div class="footer" style="background-color: {{ theme.background }}">
-      <div class="sync retry" if="{{ syncState === 'off' || syncState === 'failed' }}" onclick="enableSync">
-        <text class="small-button" style="color: {{ theme.accent }}">{{ syncState === 'failed' ? labels.retry : labels.enable }}</text>
-      </div>
-      <text class="sync" else style="color: {{ holdFeedback ? theme.accent : theme.muted }}">{{ holdFeedback || syncLabel }}</text>
-      <div class="actions">
-        <div class="button first" style="background-color: {{ theme.raised }}" onclick="back">
-          <text class="small-button" style="color: {{ theme.text }}">{{ labels.clock }}</text>
+      <scroll id="lessonScroll" class="lessons" scroll-y="true" bounces="false">
+        <div class="lesson-list">
+          <div class="row" for="{{ rows }}" tid="rowKey" style="background-color: {{ theme.surface }}" onlongpress="editLesson($item.rowKey)">
+            <div class="row-top">
+              <div class="color-mark" style="background-color: {{ $item.color }}"></div>
+              <text class="slot" style="color: {{ theme.accent }}">{{ $item.slot }}</text>
+              <text class="time" style="color: {{ theme.muted }}">{{ $item.time }}</text>
+            </div>
+            <text class="subject" style="color: {{ theme.text }}">{{ $item.subject }}</text>
+            <text class="room" if="{{ $item.room }}" style="color: {{ theme.muted }}">{{ labels.room }} {{ $item.room }}</text>
+          </div>
+          <text class="empty" if="{{ rows.length === 0 }}" style="color: {{ theme.muted }}">{{ closed ? labels.closed : labels.empty }}</text>
+          <div class="changes" if="{{ changes.length }}" style="background-color: {{ theme.tint }}">
+            <text class="changes-heading" style="color: {{ theme.accent }}">{{ labels.changes }}</text>
+            <text class="change" for="{{ changes }}" tid="id" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          </div>
         </div>
-        <div class="button grow" if="{{ editable }}" style="background-color: {{ theme.accent }}" onclick="addLesson">
-          <text class="small-button" style="color: {{ theme.accentText }}">{{ labels.add }}</text>
+      </scroll>
+      <div class="footer">
+        <div class="sync retry" if="{{ syncState === 'off' || syncState === 'failed' }}" onclick="enableSync">
+          <text class="small-button retry-label">{{ syncState === 'failed' ? labels.retry : labels.enable }}</text>
         </div>
-        <div class="button grow" style="background-color: {{ theme.raised }}" onclick="openLink">
-          <text class="small-button" style="color: {{ theme.text }}">{{ labels.link }}</text>
+        <text class="sync sync-status" else style="color: {{ holdFeedback ? '#FFFFFF' : '#C4C4C4' }}">{{ holdFeedback || syncLabel }}</text>
+        <div class="actions">
+          <div class="button first" style="background-color: {{ theme.raised }}" onclick="back">
+            <text class="small-button" style="color: {{ theme.text }}">{{ labels.clock }}</text>
+          </div>
+          <div class="button grow" if="{{ editable }}" style="background-color: {{ theme.accent }}" onclick="addLesson">
+            <text class="small-button" style="color: {{ theme.accentText }}">{{ labels.add }}</text>
+          </div>
+          <div class="button grow" style="background-color: {{ theme.raised }}" onclick="openLink">
+            <text class="small-button" style="color: {{ theme.text }}">{{ labels.link }}</text>
+          </div>
         </div>
       </div>
     </div>
@@ -55,7 +61,7 @@ import { openQueuedChat } from '../../common/chat-link'
 import { sharedInterconnect } from '../../common/interconnect-hub'
 import storage from '@system.storage'
 import { canEditExtras, editLock, extraEditRef } from '../../common/schedule-edit'
-import { openScheduleLink, peekSavedSchedule, scheduleColor } from '../../common/schedule-link'
+import { openScheduleLink, peekSavedSchedule, readSavedSchedule, scheduleColor } from '../../common/schedule-link'
 import { EDITED_WEEK_KEY, readEditedWeek, editedDay, dateKey } from '../../common/schedule'
 import { resolveWearTheme, wearDayName, wearMinute } from '../../common/wear-theme'
 
@@ -107,24 +113,45 @@ export default {
     theme: resolveWearTheme(null), labels: LABELS.ru,
     day: 1, dayLabel: '', dayDate: '', rows: [], changes: [], closed: false, editable: false, extraEditable: false,
     editNote: '', holdFeedback: '', selectedDate: '', browsed: false, visibleKey: '',
-    week: {}, snapshot: null, syncState: 'loading', syncLabel: '', scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0
+    week: {}, snapshot: null, ready: false, destroyed: false, startupTimer: null,
+    syncState: 'loading', syncLabel: '', scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0
   },
   onInit() {
     this.day = new Date().getDay() || 7
-    this.applySnapshot(peekSavedSchedule())
-    if (this.snapshot) return
-    this.setDay(this.day)
+    const warm = peekSavedSchedule()
+    if (warm) {
+      this.applySnapshot(warm)
+      return
+    }
+    this.startupTimer = setTimeout(() => this.showLocalWeek(), 1200)
+    readSavedSchedule(storage, snapshot => {
+      if (this.destroyed || this.snapshot) return
+      if (snapshot) this.applySnapshot(snapshot)
+      else this.readLocalWeek()
+    })
+  },
+  readLocalWeek() {
     try {
       storage.get({
         key: EDITED_WEEK_KEY,
         success: value => {
-          if (this.snapshot) return
+          if (this.destroyed || this.snapshot) return
           this.week = readEditedWeek(value)
-          this.setDay(this.day)
+          this.showLocalWeek()
         },
-        fail: () => {}
+        fail: () => this.showLocalWeek()
       })
-    } catch (_) {}
+    } catch (_) { this.showLocalWeek() }
+  },
+  showLocalWeek() {
+    if (this.destroyed || this.snapshot) return
+    this.clearStartupTimer()
+    this.setDay(this.day)
+    this.ready = true
+  },
+  clearStartupTimer() {
+    if (this.startupTimer !== null) clearTimeout(this.startupTimer)
+    this.startupTimer = null
   },
   onShow() {
     this.stopSync()
@@ -148,14 +175,17 @@ export default {
     }, 300)
   },
   applySnapshot(snapshot) {
-    if (!snapshot || snapshot === this.snapshot ||
-        (this.snapshot && snapshot.revision === this.snapshot.revision && snapshot.checksum === this.snapshot.checksum)) return
-    const days = snapshot.value.days
     const previous = this.snapshot
-    const today = dateKey(new Date())
-    const index = days.findIndex(day => day.date === (this.browsed && this.selectedDate ? this.selectedDate : today))
-    const fallbackWeekday = this.browsed && !previous ? this.day % 7 : new Date().getDay()
-    const weekdayIndex = days.findIndex(day => new Date(day.date + 'T12:00:00Z').getUTCDay() === fallbackWeekday)
+    if (this.destroyed || !snapshot || snapshot === previous || (previous &&
+        (snapshot.revision < previous.revision ||
+         snapshot.revision === previous.revision && snapshot.checksum === previous.checksum))) return
+    const days = snapshot.value.days
+    const now = new Date()
+    const preferred = this.selectedDate || (!this.browsed && dateKey(now))
+    const index = days.findIndex(day => day.date === preferred)
+    const weekday = this.selectedDate ? new Date(this.selectedDate + 'T12:00:00Z').getUTCDay() :
+      this.browsed ? this.day % 7 : now.getDay()
+    const weekdayIndex = days.findIndex(day => new Date(day.date + 'T12:00:00Z').getUTCDay() === weekday)
     const day = index >= 0 ? index + 1 : weekdayIndex >= 0 ? weekdayIndex + 1 : 1
     this.snapshot = snapshot
     const theme = resolveWearTheme(snapshot.value)
@@ -164,9 +194,16 @@ export default {
       this.labels = LABELS[theme.language]
     }
     this.setDay(day)
+    if (this.syncState === 'loading') this.syncLabel = this.labels.sync.saved
+    this.clearStartupTimer()
+    this.ready = true
   },
   onHide() { this.stopSync() },
-  onDestroy() { this.stopSync() },
+  onDestroy() {
+    this.destroyed = true
+    this.clearStartupTimer()
+    this.stopSync()
+  },
   stopSync() {
     this.linkGeneration++
     if (this.syncTimer !== null) clearTimeout(this.syncTimer)
@@ -258,15 +295,19 @@ export default {
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
-.selector { height: 34px; width: 100%; flex-shrink: 0; align-items: center; margin-bottom: 5px; }
+.screen { width: 100%; height: 100%; background-color: #000000; }
+.timetable { width: 100%; height: 100%; flex-direction: column; }
+/* Band 9 Pro has 240 design px of height at this project's 168 px design width. */
+.header { width: 100%; height: 63px; padding: 6px 10px 3px; flex-direction: column; flex-shrink: 0; }
+.selector { height: 30px; width: 100%; flex-shrink: 0; align-items: center; }
 .step { width: 30px; height: 30px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; }
 .arrow { font-size: 21px; line-height: 26px; }
 .heading { flex: 1; min-width: 0px; align-items: center; justify-content: center; flex-direction: column; }
 .day { font-size: 12px; font-weight: bold; lines: 1; }
 .day-date { font-size: 9px; lines: 1; }
-.lessons { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
-.edit-hint { width: 100%; font-size: 10px; margin-bottom: 5px; }
+.lessons { width: 100%; height: 112px; flex-shrink: 0; }
+.lesson-list { width: 100%; padding: 0px 10px; flex-direction: column; }
+.edit-hint { width: 100%; height: 22px; margin-top: 2px; font-size: 9px; line-height: 11px; lines: 2; text-overflow: ellipsis; }
 .row { width: 100%; min-height: 37px; padding: 5px 7px; margin-bottom: 4px; border-radius: 9px; flex-shrink: 0; flex-direction: column; }
 .row-top { width: 100%; align-items: center; }
 .color-mark { width: 3px; height: 9px; margin-right: 4px; flex-shrink: 0; border-radius: 1px; }
@@ -278,11 +319,13 @@ export default {
 .changes { width: 100%; padding: 6px 7px; margin-bottom: 3px; border-radius: 9px; flex-shrink: 0; flex-direction: column; }
 .changes-heading { font-size: 10px; font-weight: bold; margin-bottom: 2px; }
 .change { width: 100%; font-size: 9px; }
-.footer { width: 100%; flex-direction: column; flex-shrink: 0; }
-.sync { width: 100%; height: 23px; font-size: 9px; lines: 2; flex-shrink: 0; }
+.footer { width: 100%; height: 65px; padding: 3px 10px 8px; flex-direction: column; flex-shrink: 0; background-color: #000000; }
+.sync { width: 100%; height: 22px; flex-shrink: 0; }
+.sync-status { font-size: 9px; line-height: 11px; lines: 2; }
 .retry { align-items: center; justify-content: center; }
-.actions { width: 100%; margin-top: 4px; height: 30px; flex-shrink: 0; }
-.button { height: 30px; justify-content: center; align-items: center; border-radius: 9px; }
+.retry-label { color: #FFFFFF; }
+.actions { width: 100%; margin-top: 4px; height: 28px; flex-shrink: 0; }
+.button { height: 28px; justify-content: center; align-items: center; border-radius: 9px; }
 .first { width: 36px; flex-shrink: 0; }
 .grow { flex: 1; width: 0px; margin-left: 4px; }
 .small-button { font-size: 10px; lines: 2; text-align: center; font-weight: bold; }

@@ -20,6 +20,7 @@ import java.util.Locale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,8 @@ import java.time.LocalDate
     onOpenTimetable: (() -> Unit)? = null,
 ) {
     val w=LocalWords.current
+    val uriHandler = LocalUriHandler.current
+    var supportLinkFailed by remember { mutableStateOf(false) }
     var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     var shortRangeDays by rememberSaveable { mutableIntStateOf(1) }
     var shortLessonMinutes by rememberSaveable { mutableStateOf("35") }
@@ -74,6 +77,7 @@ import java.time.LocalDate
         SettingsCategory(w.t("System access", "Системные разрешения", "Acces sistem"), w.t("Battery, reminders, notification permissions", "Батарея, напоминания, разрешения, уведомления, фон", "Baterie, mementouri, notificări, permisiuni"), SettingsSymbol.Access),
         SettingsCategory(w.t("Updates", "Обновления", "Actualizări"), w.t("Version, GitHub, release notes", "Версия, GitHub, что нового", "Versiune, GitHub, noutăți"), SettingsSymbol.Backup),
         SettingsCategory("Lesson Wear", w.t("Band, Bluetooth, timetable", "Браслет, Bluetooth, расписание", "Brățară, Bluetooth, orar"), SettingsSymbol.Access),
+        SettingsCategory(w.t("Support Lesson", "Поддержать Lesson", "Susține Lesson"), w.t("GitHub, star, feedback", "GitHub, звезда, отзыв, поддержка", "GitHub, stea, feedback, susținere"), SettingsSymbol.Profile),
     )
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -360,6 +364,28 @@ import java.time.LocalDate
             Text("Lesson ${app.lesson.BuildConfig.VERSION_NAME}")
             LessonOutlinedButton(onClick = onOpenUpdates, modifier = Modifier.fillMaxWidth()) {
                 Text(w.t("Check updates and view release notes", "Проверить обновления и посмотреть, что нового", "Verifică actualizările și vezi noutățile"))
+            }
+        }
+        SettingsGroup(sections[12], query) {
+            Text(w.t("Star the project or share feedback on GitHub.", "Поставь звезду проекту или поделись отзывом на GitHub.", "Acordă o stea proiectului sau trimite feedback pe GitHub."))
+            LessonOutlinedButton(
+                onClick = {
+                    supportLinkFailed = runCatching {
+                        uriHandler.openUri("https://github.com/bunster1488-dev/Lesson#support")
+                    }.isFailure
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(w.t("Open on GitHub", "Открыть на GitHub", "Deschide pe GitHub"))
+            }
+            if (supportLinkFailed) {
+                Text(
+                    w.t("Could not open GitHub.", "Не удалось открыть GitHub.", "GitHub nu a putut fi deschis."),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
         }

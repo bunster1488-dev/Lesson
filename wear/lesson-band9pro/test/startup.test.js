@@ -5,7 +5,8 @@ const vm = require('node:vm')
 const { join } = require('node:path')
 const wearTheme = require('../src/common/wear-theme')
 const wearAppearance = require('../src/common/wear-appearance')
-const { checksum, openScheduleLink, scheduleColor } = require('../src/common/schedule-link')
+const schedule = require('../src/common/schedule')
+const { checksum, openScheduleLink, readSavedSchedule, scheduleColor } = require('../src/common/schedule-link')
 const scheduleEditing = require('../src/common/schedule-edit')
 const { ACTIONS, createChatState, validQuestionDraft } = require('../src/common/chat-link')
 const { keyboardTiles, nextLanguage, nineKeyRows, qwertyRows } = require('../src/common/chat-keyboard')
@@ -265,19 +266,29 @@ test('the manifest opens the offline clock and links to timetable, study and cha
   assert.equal(page.timer, null)
 })
 
-test('the clock puts the countdown above the subject and retains the accent without an AI button', () => {
+test('the clock uses a solid black header and preserves the synced palette on the countdown and controls', () => {
   const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8')
   const template = source.split('</template>')[0]
-  assert.match(template, /class="clock"[^>]*onlongpress="openChat"[^>]*color: \{\{ theme.accent \}\}/)
+  assert.match(template, /<div class="clock-heading">\s*<div class="clock-row /)
+  assert.match(template, /<text class="date">[^<]*<\/text>\s*<text class="clock" onlongpress="openChat">/)
+  assert.match(template, /class="body"[^>]*background-color: \{\{ theme.background \}\}/)
   assert.doesNotMatch(template, /onclick="openChat"|labels\.ai/)
-  assert.doesNotMatch(template, /class="clock-heading[^>]*background-color:/)
-  assert.match(template, /class="date"[^>]*>[^<]*<\/text>\s*<text class="clock"/)
-  assert.match(source, /\.clock-heading \{[^}]*flex-direction: row/)
+  assert.match(source, /\.clock-heading \{[^}]*width: 100%[^}]*background-color: #000000/)
+  assert.match(source, /\.clock-row \{[^}]*flex-direction: row/)
   assert.match(source, /\.clock \{[^}]*font-size: 17px[^}]*text-align: right/)
+  const [, headerBackground] = source.match(/\.clock-heading \{[^}]*background-color: (#[A-F0-9]{6});/)
+  const [, dateColor] = source.match(/\.date \{[^}]*color: (#[A-F0-9]{6});/)
+  const [, clockColor] = source.match(/\.clock \{[^}]*color: (#[A-F0-9]{6});/)
+  assert.equal(clockColor, '#FFFFFF')
+  assert.equal(dateColor, '#C4C4C4')
+  assert.ok(wearTheme.contrast(clockColor, headerBackground) >= 7)
+  assert.ok(wearTheme.contrast(dateColor, headerBackground) >= 7)
   assert.match(source, /\.remaining \{[^}]*font-size: 38px/)
   assert.match(template, /remainingLabel\.length > 5 \? 'remaining remaining-long' : 'remaining'/)
   assert.match(template, /if="\{\{ remainingLabel \}\}"[^>]*>\{\{ remainingLabel \}\}<\/text>[\s\S]*class="subject"/)
   assert.match(template, /remainingLabel \? 'phase' : 'phase phase-idle'/)
+  assert.match(template, /class="current[^>]*background-color: \{\{ theme.surface \}\}/)
+  assert.match(template, /remaining'\s*\}\}"[^>]*color: \{\{ theme.accent \}\}/)
   assert.match(template, /class="button timetable[^>]*background-color: \{\{ theme.accent \}\}/)
   for (const reveal of ['clock-reveal', 'lesson-reveal', 'actions-reveal']) {
     assert.ok(template.includes("theme.reducedMotion ? '' : '" + reveal + "'"))
@@ -407,7 +418,7 @@ test('the clock counts seconds and consumes saved lessons in read-only mode', ()
   const page = loadPage('index', {
     Date: FakeDate,
     storage: { get({ success }) { success(lessons) } },
-    setTimeout(callback, delay) { if (delay === 1500) read = callback; return 1 }
+    setTimeout(callback, delay) { if (delay === 140) read = callback; return 1 }
   })
   page.onShow()
   assert.equal(page.clockLabel, '11:00')
@@ -434,10 +445,12 @@ test('first launch after upgrade keeps the clock hidden until the old snapshot s
   const saved = JSON.stringify({ revision: 2, checksum: checksum(body), body })
   const reads = []
   let deferred
+  let cached
   let chatStarted = false
   const page = loadPage('index', {
     Date: FakeDate,
     openScheduleLink,
+    readSavedSchedule,
     storage: {
       get(request) { reads.push(request) },
       set({ key, value, success }) { writes.set(key, value); success() }
@@ -447,24 +460,31 @@ test('first launch after upgrade keeps the clock hidden until the old snapshot s
       chatStarted = true
       return { stop() {} }
     },
-    setTimeout(callback, delay) { if (delay === 1500) deferred = callback; return 1 }
+    setTimeout(callback, delay) {
+      if (delay === 1500) deferred = callback
+      if (delay === 140) cached = callback
+      return 1
+    }
   })
   const writes = new Map()
   page.onShow()
   assert.equal(page.clockLabel, '11:00')
   assert.equal(page.appearanceReady, false)
   const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8').split('</template>')[0]
-  assert.match(source, /class="content"[^>]*if="\{\{ appearanceReady \}\}"/)
-  assert.match(source, /class="actions"[^>]*if="\{\{ appearanceReady \}\}"/)
+  assert.match(source, /class="clock-row[^>]*if="\{\{ appearanceReady \}\}"/)
+  assert.match(source, /class="body"[^>]*if="\{\{ appearanceReady \}\}"/)
   assert.deepEqual(reads.map(read => read.key), ['lesson-wear-appearance-v1'])
   reads[0].success('')
   assert.equal(page.appearanceReady, false)
-  deferred()
+  cached()
   assert.deepEqual(reads.map(read => read.key), ['lesson-wear-appearance-v1', 'lesson-dated-schedule-v1'])
   assert.equal(chatStarted, false)
   reads[1].success(saved)
-  assert.equal(chatStarted, true)
+  assert.equal(chatStarted, false)
   assert.equal(page.appearanceReady, true)
+  deferred()
+  assert.equal(chatStarted, true)
+  assert.equal(reads.filter(read => read.key === 'lesson-dated-schedule-v1').length, 1)
   assert.ok(writes.has('lesson-wear-appearance-v1'))
   assert.equal(page.theme.accent, wearTheme.resolveWearTheme(value).accent)
   assert.equal(page.theme.reducedMotion, true)
@@ -531,6 +551,62 @@ test('timetable shows seven days and links to diagnostics without loading XMS or
   assert.equal(page.rows[0].time, '10:20–11:05')
   page.openLink()
   assert.equal(destination, 'pages/link')
+})
+
+test('timetable first renders the locally saved editable day and palette before starting XMS', () => {
+  const now = new Date(2026, 11, 7, 10)
+  const date = '2026-12-07'
+  const value = {
+    date, timezone: 'UTC', accent: '#2B674E', appearance: { theme: 'light', language: 'ro' },
+    scheduleEdit: true,
+    days: Array.from({ length: 7 }, (_, day) => ({
+      date: '2026-12-' + String(day + 7).padStart(2, '0'),
+      editable: true,
+      lessons: day ? [] : [{ number: 1, subject: 'Matematică', room: '12', start: 480, end: 525, editId: '28', repeat: 'WEEKLY' }]
+    }))
+  }
+  const body = JSON.stringify(value)
+  const timers = new Map()
+  let disk
+  let xmsStarts = 0
+  const page = loadPage('timetable', {
+    Date: class extends Date { constructor(value = now.getTime()) { super(value) } },
+    readSavedSchedule: require('../src/common/schedule-link').readSavedSchedule,
+    storage: { get({ key, success }) { assert.equal(key, 'lesson-dated-schedule-v1'); disk = success } },
+    setTimeout(callback, delay) { timers.set(delay, callback); return delay },
+    clearTimeout(delay) { timers.delete(delay) },
+    openScheduleLink() { xmsStarts++; return { stop() {} } }
+  })
+  page.onInit()
+  page.onShow()
+  assert.equal(page.ready, false)
+  assert.equal(page.rows.length, 0)
+  assert.equal(xmsStarts, 0)
+  disk(JSON.stringify({ revision: 2, checksum: checksum(body), body }))
+  assert.equal(page.ready, true)
+  assert.equal(page.theme.mode, 'light')
+  assert.equal(page.labels.add, '+ Lecție')
+  assert.equal(page.editable, true)
+  assert.equal(page.selectedDate, date)
+  assert.equal(page.rows[0].subject, 'Matematică')
+  assert.equal(page.syncLabel, 'Orar salvat')
+  assert.equal(timers.has(1200), false)
+  assert.equal(xmsStarts, 0)
+  timers.get(300)()
+  assert.equal(xmsStarts, 1)
+})
+
+test('timetable confines lesson rows to a fixed native viewport between opaque chrome', () => {
+  const source = readFileSync(join(__dirname, '../src/pages/timetable/index.ux'), 'utf8')
+  const template = source.split('</template>')[0]
+  assert.match(template, /class="timetable" if="\{\{ ready \}\}"/)
+  assert.match(template, /class="header"[^>]*background-color: \{\{ theme.background \}\}[\s\S]*class="edit-hint"[\s\S]*<\/div>\s*<scroll/)
+  assert.match(template, /<scroll[^>]*class="lessons"[^>]*scroll-y="true" bounces="false"[\s\S]*class="row"[\s\S]*<\/scroll>\s*<div class="footer">/)
+  const [, headerHeight] = source.match(/\.header \{ width: 100%; height: (\d+)px;/)
+  const [, viewportHeight] = source.match(/\.lessons \{ width: 100%; height: (\d+)px;/)
+  const [, footerHeight] = source.match(/\.footer \{ width: 100%; height: (\d+)px;[^}]*background-color: #000000;/)
+  assert.ok(Number(viewportHeight) > 0)
+  assert.equal(Number(headerHeight) + Number(viewportHeight) + Number(footerHeight), 240)
 })
 
 test('timetable distinguishes waiting from a saved snapshot and yields the listener before diagnostics', () => {
@@ -685,6 +761,117 @@ test('progress animates only between nearby forward ticks of the same period', (
     ...snapshot, appearance: { ...snapshot.appearance, reducedMotion: true }
   } })
   tick(time(10, 10, 1), false)
+})
+
+test('the clock resolves the dated day and phase once over 601 consecutive displays', () => {
+  const start = new Date(2026, 11, 4, 8, 30).getTime()
+  let now = start
+  class FakeDate extends Date { static now() { return now } }
+  const counts = { datedDay: 0, phase: 0, dateLabel: 0, nextTime: 0 }
+  const page = loadPage('index', {
+    Date: FakeDate,
+    dateKey(value) { counts.datedDay++; return schedule.dateKey(value) },
+    getLessonPhase(...args) { counts.phase++; return schedule.getLessonPhase(...args) },
+    wearDateLabel(...args) { counts.dateLabel++; return wearTheme.wearDateLabel(...args) },
+    wearMinute(...args) { counts.nextTime++; return wearTheme.wearMinute(...args) }
+  })
+  page.onShow()
+  for (const key of Object.keys(counts)) counts[key] = 0
+  page.applySchedule({ revision: 1, value: {
+    appearance: { theme: 'dark', language: 'en' },
+    days: [{ date: '2026-12-04', lessons: [
+      { number: 1, subject: 'Current class', start: 510, end: 555, room: '12' },
+      { number: 2, subject: 'Next class', start: 565, end: 610, room: '4' }
+    ] }]
+  } })
+  for (let second = 1; second <= 600; second++) {
+    now = start + second * 1000
+    page.tick()
+    const remaining = 45 * 60 - second
+    assert.equal(page.remainingLabel, Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0'))
+    assert.equal(page.progressWidth, Math.floor(100 * second / (45 * 60)) + '%')
+  }
+  assert.deepEqual(counts, { datedDay: 1, phase: 1, dateLabel: 1, nextTime: 1 })
+  assert.equal(page.clockLabel, '08:40')
+  assert.equal(page.nextMeta, 'Next · Room 4')
+  assert.equal(page.lessonsLabel, 'Class 1 of 2 · Room 12')
+})
+
+test('the cached clock agrees with per-second resolution through overlaps, breaks and the end of class', () => {
+  const start = new Date(2026, 11, 4, 7, 59, 59).getTime()
+  let now = start
+  class FakeDate extends Date { static now() { return now } }
+  const lessons = [
+    { number: 1, subject: 'First', start: 480, end: 482 },
+    { number: 2, subject: 'Same start', start: 480, end: 481 },
+    { number: 3, subject: 'Overlap', start: 481, end: 484, extra: true, room: '12' },
+    { number: 4, subject: 'Short overlap', start: 481, end: 482 },
+    { number: 5, subject: 'Last', start: 486, end: 487, room: '4' }
+  ]
+  const page = loadPage('index', { Date: FakeDate })
+  page.onShow()
+  page.applySchedule({ revision: 1, value: {
+    appearance: { theme: 'dark', language: 'en', reducedMotion: true },
+    days: [{ date: '2026-12-04', lessons }]
+  } })
+  for (let second = 0; second <= 422; second++) {
+    now = start + second * 1000
+    page.tick()
+    const expected = schedule.getLessonState(lessons, new Date(now))
+    assert.equal(page.subjectLabel, expected.lesson?.subject || '')
+    assert.equal(page.nextLabel, expected.next?.subject || '')
+    assert.equal(page.progressWidth, expected.progress + '%')
+    const remaining = expected.remainingSeconds
+    assert.equal(page.remainingLabel, remaining === 0 ? '' :
+      String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0'))
+    assert.equal(page.progressAnimated, false)
+    if (second === 121) assert.equal(page.lessonsLabel, 'Extra class · Room 12')
+    if (second === 241) {
+      assert.equal(page.phaseLabel, 'Break')
+      assert.equal(page.progressWidth, '50%')
+    }
+  }
+  assert.equal(page.phaseLabel, 'Classes finished')
+})
+
+test('the clock refreshes a changed revision, a skipped interval, a reopened page and a local date change', () => {
+  const start = new Date(2026, 11, 4, 8, 29, 50).getTime()
+  let now = start
+  class FakeDate extends Date { static now() { return now } }
+  const days = [
+    { date: '2026-12-04', lessons: [{ number: 1, start: 510, end: 555, subject: 'First' }] },
+    { date: '2026-12-05', lessons: [], closed: true }
+  ]
+  const page = loadPage('index', { Date: FakeDate })
+  page.onShow()
+  page.applySchedule({ revision: 1, value: { days } })
+  assert.equal(page.remainingLabel, '00:10')
+  now = start + 25_000
+  page.tick()
+  assert.equal(page.subjectLabel, 'First')
+  assert.equal(page.remainingLabel, '44:45')
+  assert.equal(page.progressAnimated, false)
+  const revised = [{ ...days[0], lessons: [{ ...days[0].lessons[0], subject: 'Updated', room: '12' }] }, days[1]]
+  page.applySchedule({ revision: 2, value: { days: revised } })
+  assert.equal(page.subjectLabel, 'Updated')
+  assert.match(page.lessonsLabel, /12$/)
+  now = start + 9_000
+  page.tick()
+  assert.equal(page.subjectLabel, '')
+  assert.equal(page.remainingLabel, '00:01')
+  now += 2000
+  page.onHide()
+  page.onShow()
+  assert.equal(page.subjectLabel, 'Updated')
+  assert.equal(page.progressAnimated, false)
+  // Represent crossing the date line while elapsed time and wall-clock hour stay continuous.
+  const shifted = new Date(2026, 11, 5, 8, 30, 2)
+  shifted.getTime = () => now + 1000
+  page.renderClock(shifted)
+  assert.match(page.dateLabel, /^Суббота/)
+  assert.equal(page.phaseLabel, 'Сегодня занятий нет')
+  assert.equal(page.remainingLabel, '')
+  assert.equal(page.showProgress, false)
 })
 
 test('watch palettes retain legible text and accent across phone appearance choices', () => {

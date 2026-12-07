@@ -34,7 +34,7 @@ import java.time.format.DateTimeFormatter
     var analyticsOpen by rememberSaveable { mutableStateOf(false) }
     val gradeListState = rememberLazyListState()
     if (analyticsOpen) {
-        BackHandler { analyticsOpen = false }
+        BackHandler(enabled = LocalLessonPageActive.current) { analyticsOpen = false }
         StudyAnalyticsScreen(subjects, onBack = { analyticsOpen = false })
         return
     }

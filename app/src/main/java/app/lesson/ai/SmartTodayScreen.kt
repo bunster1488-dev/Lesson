@@ -43,6 +43,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.SubjectEntity
 import app.lesson.lesscards.LessCardsCardEntity
 import app.lesson.lesscards.LessCardsRating
+import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonIconButton
@@ -187,7 +188,7 @@ internal fun SmartTodayScreen(
             else -> onBack()
         }
     }
-    BackHandler(onBack = ::back)
+    BackHandler(enabled = LocalLessonPageActive.current, onBack = ::back)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {

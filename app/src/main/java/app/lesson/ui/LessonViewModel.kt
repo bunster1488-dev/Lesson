@@ -8,7 +8,6 @@ import app.lesson.data.*
 import app.lesson.system.LessonWidget
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 
 class UndoAction(val id:Long,val restore:suspend()->Unit)
@@ -18,13 +17,14 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     val repository = LessonRepository(database,application.noBackupFilesDir)
     val errors=MutableSharedFlow<Unit>(extraBufferCapacity=4)
     private val prefs = PreferencesStore(application)
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            // A new install starts with an empty timetable. Users may import or add one
-            // through the normal schedule editor when they are ready.
-        }
-    }
     private fun <T> safe(flow:Flow<T>)=flow.catch{error->if(error is CancellationException)throw error;errors.tryEmit(Unit)}
+
+    // A destination waits for Room's first result instead of rendering an empty or expired list.
+    private fun <T> destinationRows(flow: Flow<List<T>>): StateFlow<List<T>?> =
+        safe(flow).onEmpty { emit(emptyList()) }.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0), null,
+        )
+
     // The initial null prevents a screen composed with default colors and language on a cold start.
     val preferences = prefs.flow.catch { error ->
         if (error is CancellationException) throw error
@@ -40,9 +40,10 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
     val scheduleChanges = safe(dao.observeScheduleChanges())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val homework = safe(dao.observeHomework()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val grades = safe(dao.observeGrades()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val notes = safe(dao.observeNotes()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val books = safe(dao.observeBooks()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val grades = destinationRows(dao.observeGrades())
+    val notes = destinationRows(dao.observeNotes())
+    val books = destinationRows(dao.observeBooks())
+    val bookIndexes = destinationRows(dao.observeBookTextIndexes())
     val calculatorHistory = safe(prefs.calculatorHistory)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

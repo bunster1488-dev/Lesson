@@ -157,7 +157,7 @@ internal fun LessCalcSolverScreen(
         scope.launch { scrollState.scrollTo(0) }
     }
 
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = LocalLessonPageActive.current, onBack = onBack)
     Scaffold(topBar = {
         LessonHeader(words.t("Math Solver", "Математический решатель", "Rezolvitor matematic")) {
             LessonIconButton(onClick = onBack) {

@@ -110,11 +110,9 @@ internal object DiaryHandwrittenHomework {
             source.release()
             blurred.release()
         }
-        val ink = BooleanArray(red.size) { (background[it].toInt() and 255) - (red[it].toInt() and 255) >= 10 }
+        val ink = BooleanArray(red.size)
         val columns = IntArray(width)
-        for (row in 0 until height) {
-            for (column in 0 until width) if (ink[row * width + column]) columns[column]++
-        }
+        NativeDiaryPixels.projectInk(red, background, width, ink, columns)
         val spans = mutableListOf<IntRange>()
         val gap = (height * .17).roundToInt().coerceAtLeast(9)
         var first = -1
@@ -149,11 +147,7 @@ internal object DiaryHandwrittenHomework {
         val pixels = IntArray(width * MODEL_HEIGHT)
         try { resized.getPixels(pixels, 0, width, 0, 0, width, MODEL_HEIGHT) }
         finally { if (resized !== bitmap) resized.recycle() }
-        val values = FloatArray(pixels.size) { index ->
-            val p = pixels[index]
-            val grey = ((p shr 16 and 255) * 77 + (p shr 8 and 255) * 150 + (p and 255) * 29) / 256f
-            grey / 127.5f - 1f
-        }
+        val values = NativeDiaryPixels.normalize(pixels)
         val shape = longArrayOf(1, 1, MODEL_HEIGHT.toLong(), width.toLong())
         OnnxTensor.createTensor(env, FloatBuffer.wrap(values), shape).use { input ->
             session.run(mapOf("line" to input)).use { result ->

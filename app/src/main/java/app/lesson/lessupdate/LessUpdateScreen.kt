@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lesson.lesscards.LessCardsDao
 import app.lesson.lesscards.LessCardsDeckEntity
 import app.lesson.system.WearBridgeProvider
+import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonTextButton
@@ -167,7 +168,7 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
         }
     }
 
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = LocalLessonPageActive.current, onBack = onBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             LessonIconButton(onClick = onBack) {

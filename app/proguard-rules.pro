@@ -21,3 +21,8 @@
 -keepclassmembers class com.google.mediapipe.tasks.genai.llminference.jni.proto.** extends com.google.protobuf.GeneratedMessageLite {
     <fields>;
 }
+
+# These methods are resolved by name by the optional Rust OCR library.
+-keepclasseswithmembernames class app.lesson.diary.NativeDiaryPixels {
+    native <methods>;
+}

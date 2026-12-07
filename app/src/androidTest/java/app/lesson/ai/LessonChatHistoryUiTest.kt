@@ -41,11 +41,14 @@ class LessonChatHistoryUiTest {
             compose.setContent {
                 LessonTheme(Preferences(theme = "amoled", reducedMotion = true)) {
                     CompositionLocalProvider(LocalWords provides Words("en")) {
-                        LessonChatScreen(onManageProvider = {})
+                        LessonChatScreen(onManageProvider = {},
+                            welcomeQuestion = { "Sam, how is your homework going?" })
                     }
                 }
             }
             compose.onNodeWithText("Message").assertIsDisplayed()
+            compose.onNodeWithText("Sam, how is your homework going?").assertIsDisplayed()
+            assertEquals(listOf(chatId), runBlocking { store.chats.first().map { it.id } })
             compose.onNodeWithContentDescription("Chat history").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Leaf pigments").fetchSemanticsNodes().isNotEmpty()

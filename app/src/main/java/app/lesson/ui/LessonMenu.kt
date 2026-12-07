@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
@@ -382,7 +383,7 @@ internal fun LessonMenu(
             HorizontalDivider(color = contentColor.copy(alpha = .10f), thickness = 1.dp)
 
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+                modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().testTag("lesson_drawer_items"),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

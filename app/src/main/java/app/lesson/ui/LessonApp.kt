@@ -69,6 +69,7 @@ import app.lesson.ai.AiSourceKind
 import app.lesson.ai.AiSourceRef
 import app.lesson.ai.AiStudyContext
 import app.lesson.ai.LessonChatScreen
+import app.lesson.ai.lessonChatGreeting
 import app.lesson.ai.LessonChatStore
 import app.lesson.ai.smartTodayChatId
 import app.lesson.ai.LessonQuickAccessScreen
@@ -102,6 +103,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -129,7 +132,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     },
 )
 
-@Composable internal fun LessonApp(vm:LessonViewModel=viewModel(), smartTodayRequest: Int = 0, lessUpdateLink: LessUpdateLink? = null) {
+@Composable internal fun LessonApp(vm:LessonViewModel=viewModel(), smartTodayRequest: Int = 0, lessUpdateLink: LessUpdateLink? = null, updatesRequest: Int = 0) {
     val preferencesState by vm.preferences.collectAsStateWithLifecycle()
     val preferences = preferencesState ?: return
     val words = Words(if(preferences.language=="system") Locale.getDefault().language else preferences.language)
@@ -145,11 +148,49 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
     }
     CompositionLocalProvider(LocalWords provides words) {
-        LessonTheme(preferences) { AppContent(vm, preferences, smartTodayRequest, lessUpdateLink) }
+        LessonTheme(preferences) { AppContent(vm, preferences, smartTodayRequest, lessUpdateLink, updatesRequest) }
     }
 }
 
-@Composable private fun AppContent(vm:LessonViewModel,prefs:Preferences,smartTodayRequest: Int,lessUpdateLink: LessUpdateLink?) {
+private enum class AppPage {
+    Home, LinkedCards, Reminders, Alarms, SmartToday, HomeWidgets, ScheduleScan, Substitutions,
+    DiaryScan, StudyPack, MathSolver, Image, Document, Cards, QuickLesson, Wear, Chat, Grades, Tools, Guide,
+}
+
+private data class AppPageInputs(
+    val updateLink: LessUpdateLink?,
+    val book: BookEntity?,
+    val studyPack: StudyPackSeed?,
+    val oralPrompt: String?,
+    val mathProblem: String?,
+    val mathPrompt: String?,
+    val quickPage: Int,
+    val aiProvider: Boolean,
+    val lessonContext: String?,
+    val lessonSubjectId: Long?,
+    val initialPrompt: String,
+    val settingsShown: Boolean,
+)
+
+@Composable
+private fun <T : Any> StateFlow<T?>.collectDestinationState(): State<T?> {
+    // A destination still on screen keeps its last value when the activity resumes.
+    val loaded = remember(this) { filterNotNull() }
+    return loaded.collectAsStateWithLifecycle(initialValue = value)
+}
+
+@Composable
+private fun DestinationLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (LocalLessonReducedMotion.current) {
+            Text(LocalWords.current.t("Loading…", "Загрузка…", "Se încarcă…"))
+        } else {
+            CircularProgressIndicator()
+        }
+    }
+}
+
+@Composable private fun AppContent(vm:LessonViewModel,prefs:Preferences,smartTodayRequest: Int,lessUpdateLink: LessUpdateLink?, updatesRequest: Int) {
     val w=LocalWords.current; val context=LocalContext.current; val scope=rememberCoroutineScope()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -190,10 +231,13 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
     val scheduleChanges by vm.scheduleChanges.collectAsStateWithLifecycle()
     LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
-    val homework by vm.homework.collectAsStateWithLifecycle(); val grades by vm.grades.collectAsStateWithLifecycle()
-    val notes by vm.notes.collectAsStateWithLifecycle(); val books by vm.books.collectAsStateWithLifecycle()
+    val homework by vm.homework.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     var updatesOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(updatesRequest) {
+        if (updatesRequest > 0) updatesOpen = true
+    }
+    if (updatesOpen) app.lesson.update.LessonUpdates(onClose = { updatesOpen = false })
     var onboardingOpen by rememberSaveable { mutableStateOf(false) }
     var onboardingName by rememberSaveable { mutableStateOf(prefs.studentName) }
     var onboardingClass by rememberSaveable { mutableStateOf(prefs.schoolClass) }
@@ -368,7 +412,6 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
             action?.invoke()
         }
     }
-    val bookIndexes by vm.dao.observeBookTextIndexes().collectAsStateWithLifecycle(initialValue = emptyList())
     var indexingIds by remember { mutableStateOf(emptySet<Long>()) }
     var readingPage by rememberSaveable { mutableIntStateOf(0) }
     var importSubject by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -656,29 +699,96 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     val bookImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->if(uri!=null) scope.launch {
         try { withContext(Dispatchers.IO) { context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); var title=w.t("Document","Документ","Document"); context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst())title=it.getString(0) }; vm.dao.upsertBook(BookEntity(id=(java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1),title=title.take(500),uri=uri.toString(),mimeType=context.contentResolver.getType(uri)?:"application/octet-stream",subjectId=importSubject)) } } catch(e:Exception){failure()}
     } }
-    val updateLink = activeUpdateLink
-    if (updateLink?.card != null) {
-        androidx.compose.runtime.key(updateLink.sequence) {
-            LessCardsScreen(vm.database.lessCardsDao(), prefs, reviewTarget = updateLink.card,
+    val requestedBook = readingBookId?.let { id ->
+        val books by vm.books.collectDestinationState()
+        books?.firstOrNull { it.id == id }
+    }
+    val currentInputs = AppPageInputs(
+        activeUpdateLink, requestedBook, studyPackSeed, studyPackOralPrompt,
+        mathInput, mathChatPrompt, quickLessonPage, aiOpen, aiLessonContext, aiLessonSubjectId, aiInitialPrompt,
+        settings,
+    )
+    val route = when {
+        activeUpdateLink?.card != null -> AppPage.LinkedCards
+        lessUpdateOpen || activeUpdateLink?.reminderId != null -> AppPage.Reminders
+        alarmLessOpen -> AppPage.Alarms
+        (smartTodayFromNotification || smartTodayOpen && !aiOpen) && currentInputs.book == null -> AppPage.SmartToday
+        homeWidgetsOpen -> AppPage.HomeWidgets
+        scheduleScanOpen -> AppPage.ScheduleScan
+        scheduleChangesOpen -> AppPage.Substitutions
+        diaryScanOpen -> AppPage.DiaryScan
+        studyPackSeed != null && studyPackOralPrompt == null && !aiOpen -> AppPage.StudyPack
+        mathInput != null && mathChatPrompt == null && !aiOpen -> AppPage.MathSolver
+        currentInputs.book?.mimeType?.startsWith("image/") == true && studyPackSeed == null -> AppPage.Image
+        currentInputs.book != null && studyPackSeed == null -> AppPage.Document
+        lessCardsOpen -> AppPage.Cards
+        quickLessonPage >= 0 && aiLessonContext != null && aiLessonSubjectId != null -> AppPage.QuickLesson
+        lessWearOpen -> AppPage.Wear
+        (chatOpen || studyPackOralPrompt != null || mathChatPrompt != null) && !aiOpen -> AppPage.Chat
+        gradeForecastOpen -> AppPage.Grades
+        aiOpen || calculatorOpen -> AppPage.Tools
+        onboardingOpen -> AppPage.Guide
+        else -> AppPage.Home
+    }
+    // Children keep ownership of Back so nested editors and dialogs close first.
+    val returnPage = when (route) {
+        AppPage.Home -> null
+        AppPage.ScheduleScan -> if (scheduleChangesOpen) AppPage.Substitutions else AppPage.Home
+        AppPage.Document, AppPage.Image -> if (smartTodayOpen || smartTodayFromNotification) AppPage.SmartToday else AppPage.Home
+        AppPage.Chat -> when {
+            mathChatPrompt != null -> AppPage.MathSolver
+            studyPackOralPrompt != null -> AppPage.StudyPack
+            else -> AppPage.Home
+        }
+        AppPage.Tools -> when {
+            smartTodayOpen -> AppPage.SmartToday
+            studyPackOralPrompt != null || mathChatPrompt != null || chatOpen -> AppPage.Chat
+            studyPackSeed != null -> AppPage.StudyPack
+            mathInput != null -> AppPage.MathSolver
+            else -> AppPage.Home
+        }
+        else -> AppPage.Home
+    }
+    GraphiteNavigation(
+        page = route,
+        backPage = returnPage,
+        backEnabled = false,
+        onBack = {},
+        useGlass = false,
+    ) pageContent@{ page ->
+    val pageActive = LocalLessonPageActive.current
+    // Retain inputs cleared by close callbacks until the outgoing page finishes drawing.
+    var savedInputs by remember { mutableStateOf(currentInputs) }
+    if (pageActive) SideEffect { savedInputs = currentInputs }
+    val inputs = if (pageActive) currentInputs else savedInputs
+    val updateLink = inputs.updateLink
+    val readingBook = inputs.book
+    val pack = inputs.studyPack
+    val oralPrompt = inputs.oralPrompt
+    val mathProblem = inputs.mathProblem
+    val currentMathPrompt = inputs.mathPrompt
+    if (page == AppPage.LinkedCards) {
+        androidx.compose.runtime.key(updateLink?.sequence) {
+            LessCardsScreen(vm.database.lessCardsDao(), prefs, reviewTarget = updateLink?.card,
                 onBack = { activeUpdateLink = null })
         }
-        return
+        return@pageContent
     }
-    if (lessUpdateOpen || updateLink?.reminderId != null) {
+    if (page == AppPage.Reminders) {
         key(updateLink?.sequence) {
             LessUpdateScreen(vm.database.lessCardsDao(), updateLink?.reminderId) {
                 lessUpdateOpen = false
                 activeUpdateLink = null
             }
         }
-        return
+        return@pageContent
     }
-    if (alarmLessOpen) {
+    if (page == AppPage.Alarms) {
+        BackHandler(enabled = pageActive) { alarmLessOpen = false }
         AlarmLessScreen(onBack = { alarmLessOpen = false })
-        return
+        return@pageContent
     }
-    val readingBook = books.firstOrNull { it.id == readingBookId }
-    if ((smartTodayFromNotification || smartTodayOpen && !aiOpen) && readingBook == null) {
+    if (page == AppPage.SmartToday) {
         destinationStates.SaveableStateProvider("smart-today") {
             SmartTodayScreen(
                 smartTodayVm,
@@ -697,10 +807,10 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 },
             )
         }
-        return
+        return@pageContent
     }
-    if (homeWidgetsOpen) {
-        BackHandler { homeWidgetsOpen = false }
+    if (page == AppPage.HomeWidgets) {
+        BackHandler(enabled = pageActive) { homeWidgetsOpen = false }
         Scaffold(topBar = { LessonHeader(title = w.t("Home screen", "Главный экран", "Ecran principal"), navigationIcon = {
             LessonIconButton(onClick = { homeWidgetsOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
@@ -715,19 +825,19 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 onOpenAiSettings = { homeWidgetsOpen = false; aiOpen = true }
             )
         } }
-        return
+        return@pageContent
     }
-    if (scheduleScanOpen) {
-        BackHandler { scheduleScanOpen = false }
+    if (page == AppPage.ScheduleScan) {
+        BackHandler(enabled = pageActive) { scheduleScanOpen = false }
         Scaffold(topBar = { LessonHeader(title = w.t("Scan replacement notice", "Сканирование замен", "Scanează înlocuirile"), navigationIcon = {
             LessonIconButton(onClick = { scheduleScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
             DiaryScanScreen(purpose = DiaryScanPurpose.SCHEDULE_CHANGES, onBack = { scheduleScanOpen = false }, onAnalyze = { scheduleOcrText = it; scheduleScanOpen = false; scheduleChangesOpen = true })
         } }
-        return
+        return@pageContent
     }
-    if (scheduleChangesOpen) {
-        BackHandler { scheduleChangesOpen = false }
+    if (page == AppPage.Substitutions) {
+        BackHandler(enabled = pageActive) { scheduleChangesOpen = false }
         Scaffold(topBar = { LessonHeader(title = w.t("Substitutions", "Замены уроков", "Înlocuiri de orar"), navigationIcon = {
             LessonIconButton(onClick = { scheduleChangesOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
@@ -743,7 +853,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 onScan = { scheduleScanOpen = true }, onSave = vm::saveScheduleChange,
                 onDelete = vm::deleteScheduleChange, onBack = { scheduleChangesOpen = false })
         } }
-        return
+        return@pageContent
     }
     fun saveDiaryDraft(plan: DiaryImportPlan, corrections: Map<String, String>) {
         if (busy) return
@@ -771,8 +881,8 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
     }
 
-    if (diaryScanOpen) {
-        BackHandler { diaryScanOpen = false }
+    if (page == AppPage.DiaryScan) {
+        BackHandler(enabled = pageActive) { diaryScanOpen = false }
         Scaffold(topBar = { LessonHeader(title = w.t("Diary scan", "Сканирование дневника", "Scanare agendă"), navigationIcon = {
             LessonIconButton(onClick = { diaryScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
@@ -782,26 +892,23 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         pendingDiaryPlan?.let { draft ->
             DiaryDraftDialog(draft, busy, onClose = { pendingDiaryPlan = null }, onSave = ::saveDiaryDraft)
         }
-        return
+        return@pageContent
     }
-    val pack = studyPackSeed
-    val oralPrompt = studyPackOralPrompt
-    if (pack != null && oralPrompt == null && !aiOpen) {
+    if (page == AppPage.StudyPack) {
         destinationStates.SaveableStateProvider(STUDY_PACK_DESTINATION) {
             StudyPackScreen(
-                seed = pack,
+                seed = requireNotNull(pack),
                 onBack = ::closeStudyPack,
                 onManageProvider = ::openStudyPackProvider,
                 onOral = { prompt -> studyPackOralPrompt = prompt.take(4000) },
             )
         }
-        return
+        return@pageContent
     }
-    val mathProblem = mathInput
-    if (mathProblem != null && mathChatPrompt == null && !aiOpen) {
+    if (page == AppPage.MathSolver) {
         destinationStates.SaveableStateProvider("lesscalc-solver") {
             MathSolverDestination(
-                initial = mathProblem, schoolClass = prefs.schoolClass, onBack = ::closeMath,
+                initial = requireNotNull(mathProblem), schoolClass = prefs.schoolClass, onBack = ::closeMath,
                 onManageProvider = ::openStudyPackProvider,
                 onAsk = { prompt ->
                     destinationStates.removeState("lesscalc-step-chat")
@@ -810,17 +917,19 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 onOpenStudyPack = { studyPackSeed = StudyPackSeed() },
             )
         }
-        return
+        return@pageContent
     }
-    if (readingBook != null && pack == null && readingBook.mimeType.startsWith("image/")) {
-        app.lesson.ai.LocalLessonImageViewer(Uri.parse(readingBook.uri), readingBook.title, close = { readingBookId = null })
-        return
+    if (page == AppPage.Image) {
+        val book = requireNotNull(readingBook)
+        if (pageActive) app.lesson.ai.LocalLessonImageViewer(Uri.parse(book.uri), book.title, close = { readingBookId = null })
+        return@pageContent
     }
-    if (readingBook != null && pack == null) {
+    if (page == AppPage.Document) {
+        val readingBook = requireNotNull(readingBook)
         val homeworkPosition = rememberHomeworkStudyPosition(readingBook, homework, vm.database)
         Scaffold { padding ->
             Box(Modifier.padding(padding)) {
-                DocumentReader(readingBook, onBack = { readingBookId = null }, initialPage = readingPage, onAskAtPosition = { position ->
+                DocumentReader(readingBook, handleBack = pageActive, onBack = { readingBookId = null }, initialPage = readingPage, onAskAtPosition = { position ->
                     scope.launch {
                         val smartRun = smartTodayVm.state.value.run?.takeUnless { it.finished }
                         if ((smartTodayOpen || smartTodayFromNotification) && smartRun != null) {
@@ -864,15 +973,15 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 }, homeworkPosition = homeworkPosition)
             }
         }
-        return
+        return@pageContent
     }
-    if (lessCardsOpen) {
+    if (page == AppPage.Cards) {
         LessCardsScreen(vm.database.lessCardsDao(), prefs, onBack = { lessCardsOpen = false })
-        return
+        return@pageContent
     }
-    if (quickLessonPage >= 0 && aiLessonContext != null && aiLessonSubjectId != null) {
-        BackHandler { quickLessonPage = if (quickLessonPage == 1) 0 else -1 }
-        val page = quickLessonPage
+    if (page == AppPage.QuickLesson) {
+        BackHandler(enabled = pageActive) { quickLessonPage = if (quickLessonPage == 1) 0 else -1 }
+        val page = inputs.quickPage
         Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
             LessonHeader(title = if (page == 0) w.t("Lesson quick access", "Быстрый доступ", "Acces rapid") else w.t("Lesson study assistant", "Помощник по уроку", "Asistent pentru lecție"), navigationIcon = {
                 LessonIconButton(onClick = { quickLessonPage = if (page == 1) 0 else -1 }) {
@@ -882,7 +991,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                 if (page == 0) LessonQuickAccessScreen(
-                    aiLessonSessionKey, aiLessonContext.orEmpty(),
+                    aiLessonSessionKey, inputs.lessonContext.orEmpty(),
                     onLeaveLesson = if (quickAccessFromFocus) ({
                         lessonFocusPausedFor = aiLessonSessionKey
                         quickLessonPage = -1
@@ -891,10 +1000,10 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 ) { quickLessonPage = 1 }
                 else LessonStudyAssistantScreen(
                     sessionKey = aiLessonSessionKey,
-                    lessonContext = aiLessonContext.orEmpty(),
-                    subjectId = aiLessonSubjectId!!,
-                    subjectName = subjects.firstOrNull { it.id == aiLessonSubjectId }?.name.orEmpty(),
-                    relatedTopics = homework.filter { it.subjectId == aiLessonSubjectId && (it.kind == "EXAM" || !it.completed) }
+                    lessonContext = inputs.lessonContext.orEmpty(),
+                    subjectId = requireNotNull(inputs.lessonSubjectId),
+                    subjectName = subjects.firstOrNull { it.id == inputs.lessonSubjectId }?.name.orEmpty(),
+                    relatedTopics = homework.filter { it.subjectId == inputs.lessonSubjectId && (it.kind == "EXAM" || !it.completed) }
                         .sortedWith(compareByDescending<HomeworkEntity> { it.kind == "EXAM" }.thenBy { it.dueEpochDay })
                         .take(6)
                         .map { (if (it.kind == "EXAM") w.t("Test topic: ", "Контрольная: ", "Subiect test: ") else w.t("Homework: ", "Домашнее задание: ", "Temă: ")) + it.text },
@@ -908,21 +1017,20 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 )
             }
         }
-        return
+        return@pageContent
     }
-    if (lessWearOpen) {
-        BackHandler { lessWearOpen = false }
+    if (page == AppPage.Wear) {
+        BackHandler(enabled = pageActive) { lessWearOpen = false }
         LessWearScreen(onBack = { lessWearOpen = false }, onOpenTimetable = { lessWearOpen = false; tab = 1 })
-        return
+        return@pageContent
     }
-    val currentMathPrompt = mathChatPrompt
-    if ((chatOpen || oralPrompt != null || currentMathPrompt != null) && !aiOpen) {
+    if (page == AppPage.Chat) {
         val closeChat: () -> Unit = when {
             currentMathPrompt != null -> ({ mathChatPrompt = null; destinationStates.removeState("lesscalc-step-chat") })
             oralPrompt != null -> ::closeStudyPackOralChat
             else -> ({ chatOpen = false })
         }
-        BackHandler(onBack = closeChat)
+        BackHandler(enabled = pageActive, onBack = closeChat)
         Scaffold(topBar = {
             if (currentMathPrompt != null || oralPrompt != null) LessonHeader(
                 title = if (currentMathPrompt != null) w.t("Discuss a step", "Обсудить шаг", "Discută un pas")
@@ -947,14 +1055,17 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                         initialChatId = mathSourceChatId.takeIf { currentMathPrompt != null },
                         onSolveMath = if (currentMathPrompt == null && oralPrompt == null) ::openMath else null,
                         onClose = closeChat,
+                        welcomeQuestion = { chatId ->
+                            lessonChatGreeting(prefs.studentName, homework, subjects, smartNow, chatId, w)
+                        },
                     )
                 }
             }
         }
-        return
+        return@pageContent
     }
-    if (gradeForecastOpen) {
-        BackHandler { gradeForecastOpen = false }
+    if (page == AppPage.Grades) {
+        BackHandler(enabled = pageActive) { gradeForecastOpen = false }
         Scaffold(topBar = {
             LessonHeader(title = gradeForecastTitle, navigationIcon = {
                 LessonIconButton(onClick = { gradeForecastOpen = false }) {
@@ -963,26 +1074,30 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
             })
         }) { padding ->
             destinationStates.SaveableStateProvider("grade-calculator") {
-                Box(Modifier.padding(padding)) { GradeForecast(subjects, grades, forecastSubject, prefs.gradeScale) }
+                val grades = vm.grades.collectDestinationState().value
+                Box(Modifier.padding(padding)) {
+                    if (grades == null) DestinationLoading()
+                    else GradeForecast(subjects, grades, forecastSubject, prefs.gradeScale)
+                }
             }
         }
-        return
+        return@pageContent
     }
-    if (aiOpen || calculatorOpen) {
+    if (page == AppPage.Tools) {
         val close = { if (!aiOpen) calculatorOpen = false; aiOpen = false; aiLessonContext = null; aiLessonSubjectId = null; stepSuggestionId = null; aiInitialPrompt = "" }
-        BackHandler(onBack = close)
+        BackHandler(enabled = pageActive, onBack = close)
         Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
-            LessonHeader(title = if (aiOpen) "AI Engine" else calculatorTitle, navigationIcon = {
+            LessonHeader(title = if (inputs.aiProvider) "AI Engine" else calculatorTitle, navigationIcon = {
                 LessonIconButton(onClick = close) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
                 }
             })
         }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-                if (aiOpen) AiScreen(
-                    lessonContext = aiLessonContext,
-                    lessonSubjectId = aiLessonSubjectId,
-                    initialPrompt = aiInitialPrompt,
+                if (inputs.aiProvider) AiScreen(
+                    lessonContext = inputs.lessonContext,
+                    lessonSubjectId = inputs.lessonSubjectId,
+                    initialPrompt = inputs.initialPrompt,
                     onInitialPromptConsumed = { aiInitialPrompt = "" },
                     onAutoAnalysisResult = analysis@{ answer ->
                         val target = stepSuggestionId ?: return@analysis
@@ -1008,7 +1123,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 }
             }
         }
-        return
+        return@pageContent
     }
     val currentDay = clock.value.toLocalDate()
     val currentDayLessons = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in (closedLessonDays + prefs.awayDays), temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
@@ -1076,7 +1191,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     val rtlNavigation = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tabEase = CubicBezierEasing(.25f, 1f, .5f, 1f)
     val dayEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
-    PredictiveBackHandler(enabled = !drawerVisible && !settings && tab != 0) { events ->
+    PredictiveBackHandler(enabled = pageActive && !drawerVisible && !settings && tab != 0) { events ->
         val heldPosition = if (trackingBack) fingerBackOffset else backOffset.value
         backReturn?.cancel()
         backOffset.stop()
@@ -1109,16 +1224,8 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         onRemove = if (editingHolidayKey == null) null else ({ updateHolidays(null) }),
         onDismiss = { if (!updatingHolidays) holidayPicker = false },
     ) { start, end -> updateHolidays(start..end) }
-    BackHandler(enabled = drawerVisible) { closeDrawer() }
-    app.lesson.update.LessonUpdates(
-        manualOpen = updatesOpen, onOpen = { updatesOpen = true }, onClose = { updatesOpen = false },
-        canPrompt = onboardingSeen && !onboardingOpen && !notificationPromptActive && !settings &&
-            !aiOpen && !chatOpen && !diaryScanOpen && !calculatorOpen && !homeWidgetsOpen &&
-            !drawerVisible && !activeLessonFocus && form == null && !addMenu && !busy &&
-            !confirmRecovery && !exportPasswordDialog && pendingImport == null && pendingDiaryPlan == null &&
-            readingBookId == null && quickLessonPage < 0,
-    )
-    if (onboardingOpen) {
+    BackHandler(enabled = pageActive && drawerVisible) { closeDrawer() }
+    if (page == AppPage.Guide) {
         CompositionLocalProvider(LocalWords provides Words(Locale.getDefault().language)) {
             LessonOnboardingScreen(
                 preferences = prefs,
@@ -1143,11 +1250,12 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 },
             )
         }
-        return
+        return@pageContent
     }
 
     val homeworkPageControls = if (tab == 1 && !settings && form == null && !drawerVisible && !addMenu) {
-        rememberHomeworkPageControls(vm.database, books, onOpen = { page ->
+        val books by vm.books.collectDestinationState()
+        rememberHomeworkPageControls(vm.database, books.orEmpty(), onOpen = { page ->
             readingPage = requireNotNull(page.source.page).pdfIndex
             readingBookId = page.book.id
         }, onMessage = { message -> scope.launch { snackbar.showSnackbar(message) } })
@@ -1160,8 +1268,8 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         clip = true
     }.lessonDrawerBackdrop(drawerBackdrop)) {
     GraphiteNavigation(
-        page = settings,
-        backPage = if (settings) false else null,
+        page = inputs.settingsShown,
+        backPage = if (inputs.settingsShown) false else null,
         backEnabled = !drawerVisible,
         onBack = { settings = false },
     ) { showSettings ->
@@ -1189,7 +1297,11 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 .fillMaxHeight()
         ) {
             if (!activeLessonFocus) {
-            BoxWithConstraints(Modifier.fillMaxWidth().graphiteHeader().padding(horizontal = 24.dp, vertical = 10.dp)) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 24.dp, vertical = 10.dp)
+            ) {
                 val title = if (showSettings) w.settings else listOf(w.today, w.planner, w.progress, w.library)[tab]
                 val heading: @Composable () -> Unit = {
                     Column {
@@ -1240,6 +1352,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onReplayGuide={onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true},onSaveProfile=vm::saveProfile,onOpenUpdates={updatesOpen=true},
                     onOpenTimetable = { settings = false; tab = 1 })
             } else {
+                val bellOverridesByDay = remember(temporaryBellOverrides) { temporaryBellOverrides.associateBy { it.epochDay } }
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
@@ -1265,7 +1378,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                     ) { displayedDay ->
                         PlannerScreen(
                         subjects, lessons, homework, displayedDay,
-                        temporaryBellOverrides = temporaryBellOverrides.associateBy { it.epochDay },
+                        temporaryBellOverrides = bellOverridesByDay,
                         onOpenHolidays = { editingHolidayKey = null; holidayPicker = true },
                         holidayPeriods = knownHolidays,
                         onEditHoliday = { period ->
@@ -1398,65 +1511,76 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                         } }
                     )
                     }
-                    2 -> ProgressScreen(subjects,grades,onAdd={add(it)},onEdit={form=it},onDelete={remove(it)}, onForecast={ forecastSubject = it; gradeForecastOpen = true })
-                    3 -> LibraryScreen(
-                        notes, books, subjects, query, { query = it },
-                        indexes = bookIndexes, indexingIds = indexingIds,
-                        onAdd = { add("note") },
-                        onImport = { id -> importSubject = id; bookImport.launch(arrayOf("application/pdf", "text/plain", "image/*", "application/epub+zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
-                        onEdit = { form = EditRequest("note", it) },
-                        onDelete = { remove(it) },
-                        onBookStudyPack = { openBookStudyPack(it) },
-                        onOpen = { book, page ->
-                            if (book.mimeType.equals("application/pdf", ignoreCase = true) ||
-                                book.title.endsWith(".pdf", ignoreCase = true) ||
-                                book.mimeType.equals("text/plain", ignoreCase = true) ||
-                                book.title.endsWith(".txt", ignoreCase = true)) {
-                                readingPage = if (page < 0) lastReadPage(context, book) ?: readStudyPosition(context, book)?.page?.minus(1) ?: 0 else page
-                                readingBookId = book.id
-                            } else {
-                                try {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(Uri.parse(book.uri), book.mimeType)
-                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    )
-                                } catch (e: Exception) { failure() }
-                            }
-                        },
-                        onAssign = { book, subject -> scope.launch {
-                            try { vm.dao.setBookSubject(book.id, subject) } catch (e: Exception) { failure() }
-                        } },
-                        onIndex = { book ->
-                            if (book.id !in indexingIds) {
-                                indexingIds = indexingIds + book.id
-                                scope.launch {
+                    2 -> {
+                        val grades = vm.grades.collectDestinationState().value
+                        if (grades == null) DestinationLoading()
+                        else ProgressScreen(subjects, grades, onAdd = { add(it) }, onEdit = { form = it },
+                            onDelete = { remove(it) }, onForecast = { forecastSubject = it; gradeForecastOpen = true })
+                    }
+                    3 -> {
+                        val notes = vm.notes.collectDestinationState().value
+                        val books = vm.books.collectDestinationState().value
+                        val bookIndexes = vm.bookIndexes.collectDestinationState().value
+                        if (notes == null || books == null || bookIndexes == null) DestinationLoading()
+                        else LibraryScreen(
+                            notes, books, subjects, query, { query = it },
+                            indexes = bookIndexes, indexingIds = indexingIds,
+                            onAdd = { add("note") },
+                            onImport = { id -> importSubject = id; bookImport.launch(arrayOf("application/pdf", "text/plain", "image/*", "application/epub+zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
+                            onEdit = { form = EditRequest("note", it) },
+                            onDelete = { remove(it) },
+                            onBookStudyPack = { openBookStudyPack(it) },
+                            onOpen = { book, page ->
+                                if (book.mimeType.equals("application/pdf", ignoreCase = true) ||
+                                    book.title.endsWith(".pdf", ignoreCase = true) ||
+                                    book.mimeType.equals("text/plain", ignoreCase = true) ||
+                                    book.title.endsWith(".txt", ignoreCase = true)) {
+                                    readingPage = if (page < 0) lastReadPage(context, book) ?: readStudyPosition(context, book)?.page?.minus(1) ?: 0 else page
+                                    readingBookId = book.id
+                                } else {
                                     try {
-                                        val result = LocalDocumentText.extract(context, Uri.parse(book.uri), book.mimeType, book.title)
-                                        val status = when (result) {
-                                            is DocumentTextExtraction.Success -> BookTextIndexStatus.READY
-                                            DocumentTextExtraction.NoText -> BookTextIndexStatus.NO_TEXT
-                                            DocumentTextExtraction.Unsupported -> BookTextIndexStatus.UNSUPPORTED
-                                            else -> BookTextIndexStatus.FAILED
-                                        }
-                                        val extracted = (result as? DocumentTextExtraction.Success)?.pages.orEmpty()
-                                        val pages = extracted.mapNotNull {
-                                            it.text.take(BookTextPage.MAX_PAGE_CHARACTERS).takeIf(String::isNotBlank)
-                                                ?.let { text -> BookTextPage(it.pageIndex + 1, text) }
-                                        }
-                                        val truncated = (result as? DocumentTextExtraction.Success)?.truncated == true ||
-                                            extracted.any { it.text.length > BookTextPage.MAX_PAGE_CHARACTERS }
-                                        vm.repository.replaceBookTextIndex(book, status, pages, truncated)
-                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                    catch (e: Exception) { failure() }
-                                    finally { indexingIds = indexingIds - book.id }
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW)
+                                                .setDataAndType(Uri.parse(book.uri), book.mimeType)
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        )
+                                    } catch (e: Exception) { failure() }
                                 }
-                            }
-                        },
-                        search = { text, subject -> vm.repository.searchBookText(text, subjectId = subject) },
-                        onAi = { aiOpen = true },
-                        onGradeForecast = { forecastSubject = 0L; gradeForecastOpen = true }
-                    )
+                            },
+                            onAssign = { book, subject -> scope.launch {
+                                try { vm.dao.setBookSubject(book.id, subject) } catch (e: Exception) { failure() }
+                            } },
+                            onIndex = { book ->
+                                if (book.id !in indexingIds) {
+                                    indexingIds = indexingIds + book.id
+                                    scope.launch {
+                                        try {
+                                            val result = LocalDocumentText.extract(context, Uri.parse(book.uri), book.mimeType, book.title)
+                                            val status = when (result) {
+                                                is DocumentTextExtraction.Success -> BookTextIndexStatus.READY
+                                                DocumentTextExtraction.NoText -> BookTextIndexStatus.NO_TEXT
+                                                DocumentTextExtraction.Unsupported -> BookTextIndexStatus.UNSUPPORTED
+                                                else -> BookTextIndexStatus.FAILED
+                                            }
+                                            val extracted = (result as? DocumentTextExtraction.Success)?.pages.orEmpty()
+                                            val pages = extracted.mapNotNull {
+                                                it.text.take(BookTextPage.MAX_PAGE_CHARACTERS).takeIf(String::isNotBlank)
+                                                    ?.let { text -> BookTextPage(it.pageIndex + 1, text) }
+                                            }
+                                            val truncated = (result as? DocumentTextExtraction.Success)?.truncated == true ||
+                                                extracted.any { it.text.length > BookTextPage.MAX_PAGE_CHARACTERS }
+                                            vm.repository.replaceBookTextIndex(book, status, pages, truncated)
+                                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                        catch (e: Exception) { failure() }
+                                        finally { indexingIds = indexingIds - book.id }
+                                    }
+                                }
+                            },
+                            search = { text, subject -> vm.repository.searchBookText(text, subjectId = subject) },
+                            onAi = { aiOpen = true },
+                            onGradeForecast = { forecastSubject = 0L; gradeForecastOpen = true }
+                        )
+                    }
                 } }
                 }
             }
@@ -1547,7 +1671,17 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
     }
     form?.let { savedRequest ->
-        val request=if(savedRequest.editing&&savedRequest.entity==null)savedRequest.copy(entity=when(savedRequest.type){"subject"->subjects.firstOrNull{it.id==savedRequest.recordId};"lesson"->lessons.firstOrNull{it.id==savedRequest.recordId};"homework"->homework.firstOrNull{it.id==savedRequest.recordId};"grade"->grades.firstOrNull{it.id==savedRequest.recordId};"note"->notes.firstOrNull{it.id==savedRequest.recordId};else->null})else savedRequest
+        val request = if (savedRequest.editing && savedRequest.entity == null) {
+            val id = savedRequest.recordId
+            savedRequest.copy(entity = when (savedRequest.type) {
+                "subject" -> subjects.firstOrNull { it.id == id }
+                "lesson" -> lessons.firstOrNull { it.id == id }
+                "homework" -> homework.firstOrNull { it.id == id }
+                "grade" -> vm.grades.collectDestinationState().value?.firstOrNull { it.id == id }
+                "note" -> vm.notes.collectDestinationState().value?.firstOrNull { it.id == id }
+                else -> null
+            })
+        } else savedRequest
         if(!request.editing||request.entity!=null) editorStates.SaveableStateProvider(editorKey(request)) { EditSheet(request,subjects,selectedDate,onDismiss={finishForm()},onSave={entity->
         when(entity) {is SubjectEntity->vm.dao.upsertSubject(entity);is LessonEntity->vm.dao.upsertLesson(entity);is HomeworkEntity->vm.dao.upsertHomework(entity);is GradeEntity->vm.dao.upsertGrade(entity);is NoteEntity->vm.dao.upsertNote(entity)}
         if (entity is SubjectEntity || entity is LessonEntity) LessonWidget.refresh(context)
@@ -1768,6 +1902,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         portableImport?.let { PortableLessonBackup.restore(context, it) }
     };portableImport=null;pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null;portableImport=null}){Text(w.cancel)}}) }
 
+    }
 }
 
 @Composable fun SectionTitle(title:String,action:String?=null,onAction:()->Unit={}) {

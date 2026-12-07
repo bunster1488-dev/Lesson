@@ -7,8 +7,18 @@ if [[ -z "$sdk_root" ]]; then
     exit 1
 fi
 
-if [[ -f "$sdk_root/platforms/android-36/android.jar" && -x "$sdk_root/build-tools/35.0.0/aapt2" ]]; then
-    printf 'Android platform 36 and build-tools 35.0.0 are already installed.\n'
+packages=()
+if [[ ! -f "$sdk_root/platforms/android-36/android.jar" ]]; then
+    packages+=("platforms;android-36")
+fi
+if [[ ! -x "$sdk_root/build-tools/35.0.0/aapt2" ]]; then
+    packages+=("build-tools;35.0.0")
+fi
+if [[ "${1:-}" == "--with-ndk" && ! -f "$sdk_root/ndk/27.3.13750724/source.properties" ]]; then
+    packages+=("ndk;27.3.13750724")
+fi
+if [[ ${#packages[@]} -eq 0 ]]; then
+    printf 'The requested Android SDK packages are already installed.\n'
     exit 0
 fi
 
@@ -22,4 +32,4 @@ if [[ ! -x "$sdk_manager" ]]; then
 fi
 
 JAVA_HOME="${JAVA_HOME_21_X64:-${JAVA_HOME:-}}" "$sdk_manager" --sdk_root="$sdk_root" \
-    "platforms;android-36" "build-tools;35.0.0"
+    "${packages[@]}"

@@ -1,5 +1,13 @@
 # Lesson Wear · Xiaomi Smart Band 9 Pro CN
 
+## LessWear 0.2.44
+
+The watch updates the countdown every second and reuses the current timetable day and lesson or break until the relevant boundary. A new schedule, a clock change, or returning to the clock refreshes the display.
+
+## LessWear 0.2.43
+
+The watch clock shows the time in white and the date in light gray on a black header, including when the phone uses Light mode. The countdown and controls follow the synced watch palette.
+
 ## LessWear 0.2.42
 
 The timetable opens on the current day and preserves the selected date during sync. The day selector and bottom actions sit outside the lesson list. Hold a school lesson to change its order or delete it, and hold an extra class to delete it. The confirmation identifies whether the whole repeating series will be removed. Extra-class deletion requires Lesson 8.108 or later on Android and a fresh timetable synced with editing enabled.

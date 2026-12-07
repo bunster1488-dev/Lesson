@@ -196,17 +196,20 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     val timeWidth = maxOf(58.dp, 50.dp * fontScale)
     val epochDay = date.toEpochDay()
     val dayClosed = epochDay in closedLessonDays
-    val baseDayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed, temporaryBellOverrides[date.toEpochDay()])
-    val effectiveSchedule = remember(lessons, subjects, date, schoolClass, scheduleChanges, dayClosed, temporaryBellOverrides) {
+    val bellOverride = temporaryBellOverrides[epochDay]
+    val effectiveSchedule = remember(lessons, subjects, date, schoolClass, scheduleChanges, dayClosed, bellOverride) {
+        val baseDayLessons = LessonTimetable.lessonsOn(lessons, date, dayClosed, bellOverride)
         ScheduleChangeResolver.effective(baseDayLessons, subjects, date, schoolClass, scheduleChanges)
     }
     val subjectMap=remember(subjects){subjects.associateBy{it.id}}
     val filteredSubject = taskSubject.takeIf { it in subjectMap } ?: 0L
     fun subjectFor(lesson: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[lesson.id] ?: subjectMap[lesson.subjectId]
     val isAway = epochDay in awayDays
-    val dayLessons = if (isAway) emptyList() else effectiveSchedule.lessons.filter { lesson ->
-        subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
-            lesson.teacher.orEmpty().contains(query, ignoreCase = true)
+    val dayLessons = remember(effectiveSchedule, subjectMap, isAway, query) {
+        if (isAway) emptyList() else effectiveSchedule.lessons.filter { lesson ->
+            subjectFor(lesson)?.name.orEmpty().contains(query, ignoreCase = true) ||
+                lesson.teacher.orEmpty().contains(query, ignoreCase = true)
+        }
     }
     val lastSchoolDaySubjectIds = remember(
         lessons, subjects, date, schoolClass, scheduleChanges, closedLessonDays, temporaryBellOverrides, awayDays,
@@ -229,17 +232,19 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
     }
-    val tasks = homework.filter { task ->
-        val day = today.toEpochDay()
-        val matches = when (filter) {
-            1 -> task.completed
-            2 -> true
-            3 -> !task.completed && task.dueEpochDay == day + 1
-            4 -> !task.completed && task.dueEpochDay < day
-            5 -> !task.completed && task.kind == "EXAM" && task.dueEpochDay in day..day + 6
-            else -> !task.completed
+    val todayEpoch = today.toEpochDay()
+    val tasks = remember(homework, todayEpoch, filter, query, subjectMap) {
+        homework.filter { task ->
+            val matches = when (filter) {
+                1 -> task.completed
+                2 -> true
+                3 -> !task.completed && task.dueEpochDay == todayEpoch + 1
+                4 -> !task.completed && task.dueEpochDay < todayEpoch
+                5 -> !task.completed && task.kind == "EXAM" && task.dueEpochDay in todayEpoch..todayEpoch + 6
+                else -> !task.completed
+            }
+            matches && (task.text + subjectMap[task.subjectId]?.name.orEmpty()).contains(query, ignoreCase = true)
         }
-        matches && (task.text + subjectMap[task.subjectId]?.name.orEmpty()).contains(query, ignoreCase = true)
     }
     val todayTasks = remember(homework, today) {
         homework.filter { !it.completed }
@@ -278,8 +283,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     var pendingHomeworkChecks by remember { mutableStateOf(emptySet<Long>()) }
     var homeworkCompletionEvent by remember { mutableIntStateOf(0) }
     var homeworkCelebrationEvent by remember { mutableIntStateOf(0) }
-    val todayEpoch = today.toEpochDay()
-    val allDoneToday = allHomeworkDoneToday(homework, todayEpoch)
+    val allDoneToday = remember(homework, todayEpoch) { allHomeworkDoneToday(homework, todayEpoch) }
     LaunchedEffect(homework, pendingHomeworkChecks, todayEpoch) {
         val completed = homework.filter { it.id in pendingHomeworkChecks && it.completed }
         if (completed.isNotEmpty()) {

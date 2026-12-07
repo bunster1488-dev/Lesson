@@ -69,7 +69,7 @@ fun LessonStudyAssistantScreen(
     var pickingDocuments by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var pickerError by remember { mutableStateOf(false) }
     val books by lessonVm.books.collectAsStateWithLifecycle()
-    val subjectPdfs = books.filter { it.subjectId == subjectId && (it.mimeType.equals("application/pdf", true) || it.title.endsWith(".pdf", true)) }
+    val subjectPdfs = books.orEmpty().filter { it.subjectId == subjectId && (it.mimeType.equals("application/pdf", true) || it.title.endsWith(".pdf", true)) }
     var pagePickerOpen by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var selectedBookId by rememberSaveable(sessionKey) { mutableStateOf<Long?>(null) }
     var pdfPageInput by rememberSaveable(sessionKey) { mutableStateOf("") }

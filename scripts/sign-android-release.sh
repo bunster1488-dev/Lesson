@@ -36,11 +36,21 @@ mkdir -p "$output_dir"
 version=''
 version_code=''
 apk_names=()
-for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
     source_apk="$input_dir/app-$abi-release-unsigned.apk"
     [[ -f "$source_apk" ]]
     "$build_tools/zipalign" -f -P 16 4 "$source_apk" "$aligned_apk"
     badging="$("$build_tools/aapt" dump badging "$source_apk")"
+    native_code="$(sed -n 's/^native-code: //p' <<< "$badging" | tr -d "'")"
+    read -r -a apk_abis <<< "$native_code"
+    if [[ "$abi" == universal ]]; then
+        [[ "${#apk_abis[@]}" -eq 4 ]]
+        for required_abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            [[ " ${apk_abis[*]} " == *" $required_abi "* ]]
+        done
+    else
+        [[ "${apk_abis[*]}" == "$abi" ]]
+    fi
     package_line="${badging%%$'\n'*}"
     package_pattern="^package: name='app\.lesson' versionCode='([0-9]+)' versionName='([0-9]+\.[0-9]+(\.[0-9]+)?)'"
     [[ "$package_line" =~ $package_pattern ]]

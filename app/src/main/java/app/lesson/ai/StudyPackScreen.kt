@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.BookEntity
+import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonIconButton
@@ -127,7 +128,7 @@ internal fun StudyPackScreen(
             else -> PackPage.OVERVIEW
         }
     }
-    BackHandler(onBack = ::back)
+    BackHandler(enabled = LocalLessonPageActive.current, onBack = ::back)
     val title = when (page) {
         PackPage.CREATE -> words.t("New Study Pack", "Новая подготовка", "Pregătire nouă")
         PackPage.GUIDE -> words.t("Study guide", "Учебные материалы", "Ghid de studiu")

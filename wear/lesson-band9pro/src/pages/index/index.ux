@@ -1,48 +1,52 @@
 <template>
   <div class="screen" @swipe="handleClockSwipe" ontouchend="releaseControl" ontouchmove="releaseControl"
-       onclick="resetClockGesture" style="background-color: {{ theme.background }}">
-    <div class="clock-heading {{ theme.reducedMotion ? '' : 'clock-reveal' }}" if="{{ appearanceReady }}">
-      <text class="date" style="color: {{ theme.muted }}">{{ dateLabel }}</text>
-      <text class="clock" onlongpress="openChat" style="color: {{ theme.accent }}">{{ clockLabel }}</text>
-    </div>
-    <div class="content" if="{{ appearanceReady }}">
-      <div class="current {{ theme.reducedMotion ? '' : 'lesson-reveal' }}"
-           style="background-color: {{ theme.surface }}">
-        <div class="phase-row">
-          <div class="signal" style="background-color: {{ theme.accent }}"></div>
-          <text class="{{ remainingLabel ? 'phase' : 'phase phase-idle' }}" style="color: {{ theme.accent }}">{{ phaseLabel }}</text>
-        </div>
-        <text class="{{ remainingLabel.length > 5 ? 'remaining remaining-long' : 'remaining' }}"
-              if="{{ remainingLabel }}" style="color: {{ theme.accent }}">{{ remainingLabel }}</text>
-        <div class="progress-track" if="{{ showProgress }}" style="background-color: {{ theme.progressTrack }}">
-          <div class="{{ progressAnimated ? 'progress-fill progress-motion' : 'progress-fill' }}"
-               style="width: {{ progressWidth }}; background-color: {{ theme.accent }}"></div>
-        </div>
-        <text class="subject" if="{{ subjectLabel }}" style="color: {{ theme.text }}">{{ subjectLabel }}</text>
-        <text class="detail" if="{{ lessonsLabel }}" style="color: {{ theme.muted }}">{{ lessonsLabel }}</text>
-      </div>
-      <div class="next {{ theme.reducedMotion || pressedControl !== 'next' ? '' : 'pressed' }}" if="{{ nextLabel }}" onclick="openTimetable"
-           ontouchstart="pressControl('next')" style="background-color: {{ theme.tint }}">
-        <div class="next-details">
-          <text class="next-label" style="color: {{ theme.muted }}">{{ nextMeta }}</text>
-          <text class="next-title" style="color: {{ theme.text }}">{{ nextLabel }}</text>
-        </div>
-        <text class="next-time" style="color: {{ theme.accent }}">{{ nextTime }}</text>
+       onclick="resetClockGesture">
+    <div class="clock-heading">
+      <div class="clock-row {{ theme.reducedMotion ? '' : 'clock-reveal' }}" if="{{ appearanceReady }}">
+        <text class="date">{{ dateLabel }}</text>
+        <text class="clock" onlongpress="openChat">{{ clockLabel }}</text>
       </div>
     </div>
-    <div class="actions" if="{{ appearanceReady }}">
-      <div class="action-row {{ theme.reducedMotion ? '' : 'actions-reveal' }}">
-        <div class="button timetable {{ theme.reducedMotion || pressedControl !== 'timetable' ? '' : 'pressed' }}" onclick="openTimetable" ontouchstart="pressControl('timetable')"
-             style="background-color: {{ theme.accent }}">
-          <text class="label" style="color: {{ theme.accentText }}">{{ labels.timetable }}</text>
+    <div class="body" if="{{ appearanceReady }}" style="background-color: {{ theme.background }}">
+      <div class="content">
+        <div class="current {{ theme.reducedMotion ? '' : 'lesson-reveal' }}"
+             style="background-color: {{ theme.surface }}">
+          <div class="phase-row">
+            <div class="signal" style="background-color: {{ theme.accent }}"></div>
+            <text class="{{ remainingLabel ? 'phase' : 'phase phase-idle' }}" style="color: {{ theme.accent }}">{{ phaseLabel }}</text>
+          </div>
+          <text class="{{ remainingLabel.length > 5 ? 'remaining remaining-long' : 'remaining' }}"
+                if="{{ remainingLabel }}" style="color: {{ theme.accent }}">{{ remainingLabel }}</text>
+          <div class="progress-track" if="{{ showProgress }}" style="background-color: {{ theme.progressTrack }}">
+            <div class="{{ progressAnimated ? 'progress-fill progress-motion' : 'progress-fill' }}"
+                 style="width: {{ progressWidth }}; background-color: {{ theme.accent }}"></div>
+          </div>
+          <text class="subject" if="{{ subjectLabel }}" style="color: {{ theme.text }}">{{ subjectLabel }}</text>
+          <text class="detail" if="{{ lessonsLabel }}" style="color: {{ theme.muted }}">{{ lessonsLabel }}</text>
         </div>
-        <div class="button compact {{ theme.reducedMotion || pressedControl !== 'study' ? '' : 'pressed' }}" onclick="openStudy" ontouchstart="pressControl('study')"
-             style="background-color: {{ theme.tint }}">
-          <text class="label" style="color: {{ theme.accent }}">{{ labels.study }}</text>
+        <div class="next {{ theme.reducedMotion || pressedControl !== 'next' ? '' : 'pressed' }}" if="{{ nextLabel }}" onclick="openTimetable"
+             ontouchstart="pressControl('next')" style="background-color: {{ theme.tint }}">
+          <div class="next-details">
+            <text class="next-label" style="color: {{ theme.muted }}">{{ nextMeta }}</text>
+            <text class="next-title" style="color: {{ theme.text }}">{{ nextLabel }}</text>
+          </div>
+          <text class="next-time" style="color: {{ theme.accent }}">{{ nextTime }}</text>
         </div>
-        <div class="button compact {{ theme.reducedMotion || pressedControl !== 'alerts' ? '' : 'pressed' }}" onclick="openAlerts" ontouchstart="pressControl('alerts')"
-             style="background-color: {{ alarmCount ? theme.accent : theme.tint }}">
-          <text class="label" style="color: {{ alarmCount ? theme.accentText : theme.accent }}">{{ labels.alerts }}{{ alarmCount ? ' ' + alarmCount : '' }}</text>
+      </div>
+      <div class="actions">
+        <div class="action-row {{ theme.reducedMotion ? '' : 'actions-reveal' }}">
+          <div class="button timetable {{ theme.reducedMotion || pressedControl !== 'timetable' ? '' : 'pressed' }}" onclick="openTimetable" ontouchstart="pressControl('timetable')"
+               style="background-color: {{ theme.accent }}">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.timetable }}</text>
+          </div>
+          <div class="button compact {{ theme.reducedMotion || pressedControl !== 'study' ? '' : 'pressed' }}" onclick="openStudy" ontouchstart="pressControl('study')"
+               style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.study }}</text>
+          </div>
+          <div class="button compact {{ theme.reducedMotion || pressedControl !== 'alerts' ? '' : 'pressed' }}" onclick="openAlerts" ontouchstart="pressControl('alerts')"
+               style="background-color: {{ alarmCount ? theme.accent : theme.tint }}">
+            <text class="label" style="color: {{ alarmCount ? theme.accentText : theme.accent }}">{{ labels.alerts }}{{ alarmCount ? ' ' + alarmCount : '' }}</text>
+          </div>
         </div>
       </div>
     </div>
@@ -57,14 +61,18 @@ import { createClockGesture } from '../../common/clock-gesture'
 import { openWearAlerts } from '../../common/wear-alerts'
 import { openQueuedChat } from '../../common/chat-link'
 import { sharedInterconnect } from '../../common/interconnect-hub'
-import { openScheduleLink, peekSavedSchedule } from '../../common/schedule-link'
-import { EDITED_WEEK_KEY, readEditedWeek, editedDay, getLessonState, dateKey } from '../../common/schedule'
+import { openScheduleLink, peekSavedSchedule, readSavedSchedule } from '../../common/schedule-link'
+import { EDITED_WEEK_KEY, readEditedWeek, editedDay, getLessonPhase, lessonProgress, dateKey } from '../../common/schedule'
 import { readWearAppearance, rememberWearAppearance } from '../../common/wear-appearance'
 import { resolveWearTheme, wearDateLabel, wearMinute } from '../../common/wear-theme'
 
 // Keep timetable parsing and XMS outside the native startup window.
 let clockGesture
+const clockStates = typeof WeakMap === 'function' ? new WeakMap() : new Map()
+const EMPTY_DAY = []
+const MAX_CONTINUOUS_TICK_MS = 2500
 const LINK_START_DELAY_MS = 1500
+const SCHEDULE_CACHE_DELAY_MS = 140
 const APPEARANCE_DEADLINE_MS = 3000
 const STARTUP_THEME = resolveWearTheme(null)
 
@@ -94,8 +102,8 @@ export default {
     appearanceReady: false, appearanceRevision: 0, lastDestinationTap: null, appearanceTimer: null, stopAppearanceRead: null, exitRequested: false,
     dateLabel: '', clockLabel: '--:--', phaseLabel: '', subjectLabel: '',
     remainingLabel: '', nextTime: '', nextLabel: '', nextMeta: '', lessonsLabel: '', pressedControl: '',
-    showProgress: false, progressInterval: '', progressAtMillis: 0, progressWidth: '0%', progressAnimated: false,
-    week: {}, snapshot: null, scheduleLink: null, chatLink: null, alertsLink: null, alarmCount: 0, timer: null, storageTimer: null, active: false, generation: 0
+    showProgress: false, progressWidth: '0%', progressAnimated: false,
+    week: {}, snapshot: null, scheduleLink: null, chatLink: null, alertsLink: null, alarmCount: 0, timer: null, storageTimer: null, cacheTimer: null, active: false, generation: 0
   },
   onShow() {
     this.stop()
@@ -116,6 +124,27 @@ export default {
     this.stopAppearanceRead = readWearAppearance(storage, (value, revision) => {
       if (current() && revision > this.appearanceRevision) this.applyAppearance(value, revision)
     }) || null
+    this.cacheTimer = setTimeout(() => {
+      this.cacheTimer = null
+      if (!current()) return
+      readSavedSchedule(storage, snapshot => {
+        if (!current()) return
+        apply(snapshot)
+        if (this.snapshot) return
+        try {
+          storage.get({
+            key: EDITED_WEEK_KEY,
+            success: value => {
+              if (!current() || this.snapshot) return
+              this.week = readEditedWeek(value)
+              this.invalidateClockDay()
+              this.renderClock(new Date(Date.now()))
+            },
+            fail: () => {}
+          })
+        } catch (_) {}
+      })
+    }, SCHEDULE_CACHE_DELAY_MS)
     this.storageTimer = setTimeout(() => {
       this.storageTimer = null
       if (!current()) return
@@ -124,17 +153,6 @@ export default {
         if (!current()) return
         apply(snapshot)
         if (!this.appearanceReady) this.applyAppearance(null, 0)
-        try {
-          storage.get({
-            key: EDITED_WEEK_KEY,
-            success: value => {
-              if (!current() || this.snapshot) return
-              this.week = readEditedWeek(value)
-              this.renderClock(new Date(Date.now()))
-            },
-            fail: () => {}
-          })
-        } catch (_) {}
         try { this.chatLink = openQueuedChat(load, storage) } catch (_) {}
         try {
           this.alertsLink = openWearAlerts(storage, load, (state, _ready, connected) => {
@@ -150,8 +168,8 @@ export default {
   stop() {
     this.active = false
     this.releaseControl()
-    this.progressInterval = ''
     this.progressAnimated = false
+    clockStates.delete(this)
     if (clockGesture) clockGesture.reset()
     if (this.chatLink) this.chatLink.stop()
     this.chatLink = null
@@ -162,16 +180,19 @@ export default {
     this.generation++
     if (this.timer !== null) clearTimeout(this.timer)
     if (this.storageTimer !== null) clearTimeout(this.storageTimer)
+    if (this.cacheTimer !== null) clearTimeout(this.cacheTimer)
     if (this.appearanceTimer !== null) clearTimeout(this.appearanceTimer)
     if (this.stopAppearanceRead) this.stopAppearanceRead()
     this.timer = null
     this.storageTimer = null
+    this.cacheTimer = null
     this.appearanceTimer = null
     this.stopAppearanceRead = null
   },
   applySchedule(snapshot) {
     if (!snapshot || (this.snapshot && snapshot.revision <= this.snapshot.revision)) return
     this.snapshot = snapshot
+    this.invalidateClockDay()
     if (!this.appearanceReady || snapshot.revision > this.appearanceRevision) {
       this.applyAppearance(snapshot.value, snapshot.revision)
     } else {
@@ -197,33 +218,83 @@ export default {
     }, 1004 - now.getMilliseconds())
     this.renderClock(now)
   },
+  invalidateClockDay() {
+    const cache = clockStates.get(this)
+    if (cache) cache.lessons = null
+  },
   renderClock(now) {
-    const time = pad(now.getHours()) + ':' + pad(now.getMinutes())
-    if (this.clockLabel !== time) this.clockLabel = time
-    const dayLabel = wearDateLabel(now, this.theme.language)
-    if (this.dateLabel !== dayLabel) this.dateLabel = dayLabel
-    const date = dateKey(now)
-    const phoneDay = this.snapshot && this.snapshot.value.days.find(day => day.date === date)
-    const lessons = this.snapshot ? (phoneDay ? phoneDay.lessons : []) :
-      editedDay(this.week, now.getDay() || 7)
-    const state = getLessonState(lessons, now)
+    let cache = clockStates.get(this)
+    if (!cache) {
+      cache = {}
+      clockStates.set(this, cache)
+    }
+    const stamp = now.getTime()
+    const hour = now.getHours()
+    const minute = now.getMinutes()
+    const minuteOfDay = hour * 60 + minute
+    const secondsOfDay = minuteOfDay * 60 + now.getSeconds()
+    // Derive the start of the local day with the current UTC offset. Check the calendar
+    // day too because a change across the date line can keep the same wall-clock time.
+    const localDayStart = Math.floor(stamp / 1000) - secondsOfDay
+    const dayOfMonth = now.getDate()
+    const dayChanged = localDayStart !== cache.localDayStart || dayOfMonth !== cache.dayOfMonth
+    const language = this.theme.language
+    const languageChanged = language !== cache.language
+    const elapsed = stamp - cache.stamp
+    const continuous = !dayChanged && elapsed >= 0 && elapsed <= MAX_CONTINUOUS_TICK_MS
+    if (minuteOfDay !== cache.minuteOfDay) {
+      const time = pad(hour) + ':' + pad(minute)
+      if (time !== this.clockLabel) this.clockLabel = time
+      cache.minuteOfDay = minuteOfDay
+    }
+    if (dayChanged || languageChanged) {
+      const dayLabel = wearDateLabel(now, language)
+      if (dayLabel !== this.dateLabel) this.dateLabel = dayLabel
+      cache.language = language
+    }
+    const resolveDay = dayChanged || !cache.lessons
+    if (resolveDay) {
+      const date = dateKey(now)
+      const snapshot = this.snapshot
+      cache.localDayStart = localDayStart
+      cache.dayOfMonth = dayOfMonth
+      cache.phoneDay = snapshot && snapshot.value.days.find(day => day.date === date)
+      cache.lessons = snapshot ? (cache.phoneDay ? cache.phoneDay.lessons : EMPTY_DAY) :
+        editedDay(this.week, now.getDay() || 7)
+    }
+    const previous = cache.phase
+    // In start order, an overlapping row can take over only once the first active row ends.
+    const crossedBoundary = previous && previous.endsAt !== null && secondsOfDay >= previous.endsAt
+    if (resolveDay || !continuous || crossedBoundary) {
+      cache.phase = getLessonPhase(cache.lessons, secondsOfDay)
+    }
+    const phase = cache.phase
+    if (phase !== previous || languageChanged) this.renderClockPhase(phase, cache.phoneDay)
+    const showProgress = phase.progressFrom !== null
+    if (this.showProgress !== showProgress) this.showProgress = showProgress
+    // Consecutive ticks of the same period animate. A clock correction or resume snaps into place.
+    const animated = showProgress && !this.theme.reducedMotion && continuous &&
+      previous.phase === phase.phase && previous.progressFrom === phase.progressFrom && previous.endsAt === phase.endsAt
+    if (this.progressAnimated !== animated) this.progressAnimated = animated
+    cache.stamp = stamp
+    const progress = lessonProgress(phase.progressFrom, phase.endsAt, secondsOfDay)
+    if (progress !== cache.progress) {
+      const width = progress + '%'
+      if (width !== this.progressWidth) this.progressWidth = width
+      cache.progress = progress
+    }
+    const seconds = phase.endsAt === null ? 0 : phase.endsAt - secondsOfDay
+    if (seconds !== cache.remainingSeconds) {
+      const remaining = countdown(seconds)
+      if (remaining !== this.remainingLabel) this.remainingLabel = remaining
+      cache.remainingSeconds = seconds
+    }
+  },
+  renderClockPhase(state, phoneDay) {
     const current = state.lesson
     const next = state.next
-    const seconds = state.remainingSeconds
-    const interval = state.phase === 'active' ? date + ':lesson:' + current.start + ':' + current.end :
-      state.phase === 'break' ? date + ':break:' + state.previous.end + ':' + next.start : ''
-    const stamp = now.getTime()
-    const elapsed = stamp - this.progressAtMillis
-    this.showProgress = !!interval
-    // Only animate consecutive ticks of the same period. A clock correction or resume snaps into place.
-    this.progressAnimated = this.showProgress && !this.theme.reducedMotion &&
-      this.progressInterval === interval && elapsed >= 0 && elapsed <= 2500
-    this.progressInterval = interval
-    this.progressAtMillis = stamp
-    this.progressWidth = (interval ? state.progress : 0) + '%'
     this.phaseLabel = this.labels[phoneDay && phoneDay.closed && state.phase === 'empty' ? 'closed' : state.phase]
     this.subjectLabel = current ? current.subject : ''
-    this.remainingLabel = countdown(seconds)
     this.nextTime = next ? wearMinute(next.start) : ''
     this.nextLabel = next ? next.subject : ''
     const upcoming = next && phoneDay && phoneDay.lessons.find(lesson => lesson.number === next.number && lesson.start === next.start)
@@ -270,11 +341,13 @@ export default {
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; padding: 5px 10px; flex-direction: column; background-color: #000000; }
+.screen { width: 100%; height: 100%; flex-direction: column; background-color: #000000; }
+.body { width: 100%; flex: 1; padding: 0px 10px 5px; flex-direction: column; }
 .content { width: 100%; flex: 1; flex-direction: column; }
-.clock-heading { width: 100%; height: 30px; padding: 2px 9px; flex-direction: row; align-items: center; flex-shrink: 0; margin-bottom: 3px; }
-.date { flex: 1; min-width: 0px; font-size: 10px; line-height: 13px; lines: 2; text-overflow: ellipsis; }
-.clock { width: 54px; height: 24px; margin-left: 4px; flex-shrink: 0; font-size: 17px; line-height: 24px; font-weight: bold; lines: 1; text-align: right; }
+.clock-heading { width: 100%; height: 38px; padding: 5px 10px 3px; flex-shrink: 0; background-color: #000000; }
+.clock-row { width: 100%; height: 30px; padding: 2px 9px; flex-direction: row; align-items: center; }
+.date { color: #C4C4C4; flex: 1; min-width: 0px; font-size: 10px; line-height: 13px; lines: 2; text-overflow: ellipsis; }
+.clock { color: #FFFFFF; width: 54px; height: 24px; margin-left: 4px; flex-shrink: 0; font-size: 17px; line-height: 24px; font-weight: bold; lines: 1; text-align: right; }
 .current { width: 100%; padding: 6px 9px; border-radius: 12px; flex-direction: column; flex-shrink: 0; }
 .phase-row { width: 100%; align-items: center; }
 .signal { width: 5px; height: 5px; border-radius: 2px; margin-right: 5px; flex-shrink: 0; }
@@ -303,8 +376,8 @@ export default {
 .lesson-reveal { animation-name: lessonReveal; animation-duration: 230ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
 .actions-reveal { animation-name: actionsReveal; animation-duration: 260ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
 @keyframes clockReveal {
-  0% { opacity: 0.96; transform: translateY(3px); }
-  100% { opacity: 1; transform: translateY(0px); }
+  0% { transform: translateY(3px); }
+  100% { transform: translateY(0px); }
 }
 @keyframes lessonReveal {
   0% { transform: translateY(4px); }

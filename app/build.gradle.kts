@@ -22,6 +22,26 @@ val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseAlia
 
 val wearCompanion = providers.gradleProperty("lessonWearCompanion").orNull == "true"
 
+val lessonRustOcr = providers.gradleProperty("lessonRustOcr").map(String::toBoolean).orElse(false)
+val nativeOcrLibraries = layout.buildDirectory.dir("lessonRustOcr/jniLibs")
+if (lessonRustOcr.get()) {
+    val nativeOcrBuild = tasks.register<Exec>("buildLessonRustOcr") {
+        val buildScript = rootProject.file("scripts/build-ocr-native.sh")
+        inputs.file(buildScript)
+        inputs.dir(rootProject.file("native/lesson-ocr"))
+        inputs.property(
+            "ndkHome",
+            providers.environmentVariable("ANDROID_NDK_HOME")
+                .orElse(providers.environmentVariable("ANDROID_NDK_ROOT")).orElse(""),
+        )
+        inputs.property("rustToolchain", providers.environmentVariable("RUSTUP_TOOLCHAIN").orElse("default"))
+        outputs.dir(nativeOcrLibraries)
+        workingDir(rootProject.projectDir)
+        commandLine("bash", buildScript, nativeOcrLibraries.get().asFile)
+    }
+    tasks.named("preBuild") { dependsOn(nativeOcrBuild) }
+}
+
 android {
     namespace = "app.lesson"
     compileSdk = 36
@@ -31,7 +51,7 @@ android {
             isEnable = true
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = false
+            isUniversalApk = true
         }
     }
     defaultConfig {
@@ -41,8 +61,8 @@ android {
         manifestPlaceholders["wearPresenceEnabled"] = (!wearCompanion).toString()
         minSdk = 26
         targetSdk = 36
-        versionCode = 109
-        versionName = if (wearCompanion) "8.108-wear-xms" else "8.108"
+        versionCode = 111
+        versionName = if (wearCompanion) "8.110-wear-xms" else "8.110"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -66,6 +86,7 @@ android {
         }
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    if (lessonRustOcr.get()) sourceSets.getByName("main").jniLibs.srcDir(nativeOcrLibraries)
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     testOptions { unitTests.isIncludeAndroidResources = true }
 }

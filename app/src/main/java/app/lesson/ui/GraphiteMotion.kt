@@ -27,6 +27,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CancellationException
@@ -45,9 +47,11 @@ internal fun <T : Any> GraphiteNavigation(
     backEnabled: Boolean,
     onBack: () -> Unit,
     bottomTabs: Set<T> = emptySet(),
+    useGlass: Boolean = true,
     content: @Composable (T) -> Unit,
 ) {
     val reduced = LocalLessonReducedMotion.current
+    val direction = if (!useGlass && LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val scope = rememberCoroutineScope()
     val parentActive = LocalLessonPageActive.current
     val latestPage by rememberUpdatedState(page)
@@ -143,7 +147,7 @@ internal fun <T : Any> GraphiteNavigation(
             key(item) {
                 val upper = frame?.upper == item
                 val interactive = parentActive && item == page
-                val glass = if (frame == null) Modifier else if (upper) {
+                val glass = if (frame == null || !useGlass) Modifier else if (upper) {
                     Modifier.glassRim(MaterialTheme.colorScheme.onSurface) { glassStrength(cover) }
                 } else {
                     Modifier.navigationGlass(graphite) { cover }.blur(blurStep.dp)
@@ -154,10 +158,11 @@ internal fun <T : Any> GraphiteNavigation(
                             val shown = cover
                             translationX = when {
                                 frame == null -> 0f
-                                upper -> size.width * (1f - shown)
-                                else -> -size.width * .085f * shown
+                                upper -> direction * size.width * (1f - shown) * if (useGlass) 1f else .12f
+                                else -> -direction * size.width * shown * if (useGlass) .085f else .025f
                             }
-                            clip = upper && shown < .999f
+                            alpha = if (frame != null && upper && !useGlass) shown else 1f
+                            clip = useGlass && upper && shown < .999f
                             shadowElevation = if (clip) 14.dp.toPx() * (1f - shown) else 0f
                             if (clip) {
                                 shape = AbsoluteRoundedCornerShape(

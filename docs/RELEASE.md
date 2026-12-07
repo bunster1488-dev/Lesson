@@ -39,7 +39,7 @@ Anyone can propose changes through a pull request. Android verification builds d
    - `LESSON_KEY_PASSWORD`: signing key password.
 3. Add the environment variable `LESSON_SIGNING_CERT_SHA256` with the certificate fingerprint from `keytool -list -v -keystore PATH -alias ALIAS`. Colons and uppercase are accepted.
 4. Bump `versionCode` and `versionName` in `app/build.gradle.kts` for a new update. Merge the change and run **Actions → Signed Android release → Run workflow** on `main`. Approve the signing job when prompted.
-5. Download `lesson-signed-apks`. The workflow checks the signing certificate and generates `SHA256SUMS.txt` for all four versioned APKs (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`). Use the existing signing environment. LessWear RPKs are built separately.
+5. Download `lesson-signed-apks`. The workflow verifies the signing certificate and ABI contents and writes `SHA256SUMS.txt` for the universal APK and the four smaller ABI-specific APKs. LessWear RPKs are built separately.
 
 ### GitHub authentication
 
@@ -50,7 +50,7 @@ Anyone can propose changes through a pull request. Android verification builds d
 ### From draft to public release
 
 1. Confirm the intended version and commit on `main`. Check whether tag `v<versionName>` or a draft already exists. Reuse the correct draft when retrying and stop to resolve any tag that points to another commit.
-2. Run **Signed Android release** with `draft_release: true` to create a draft. The workflow starts the description with generated notes. Replace it with the reviewed `docs/release-notes-<versionName>.md` and use the title format below. After checking the tag and draft, you can update the description with `gh release edit "$tag" --repo bunster1488-dev/Lesson --title "$title" --notes-file "$notes_file"`. [GitHub CLI release edit](https://cli.github.com/manual/gh_release_edit)
+2. Run **Signed Android release** with `draft_release: true` to create a draft. Compare the reviewed `docs/release-notes-<versionName>.md` with the copy bundled in the APK. Use the reviewed file to replace the generated draft description and apply the title format below. [GitHub CLI release edit](https://cli.github.com/manual/gh_release_edit)
 3. Compare the draft assets to the intended signed APKs and `SHA256SUMS.txt`. Confirm the package ID, version code, signature continuity and in-place update from the preceding release in the same installation channel. Attach separately built RPKs when the release includes LessWear. Identify the supported device and describe any unverified scenarios accurately.
 4. After approval to publish, select the agreed stable or prerelease channel. Verify the public release URL and download the assets from GitHub to check their SHA-256 hashes. Give the user the verified release link, the appropriate APK or RPK link, and any installation caveats.
 
@@ -68,6 +68,7 @@ Prepare the release description before publishing APKs. Lesson shows the descrip
 - Group the text under short Markdown headings and bullets. Use one recognizable emoji per section and include only sections with actual changes. Keep links to documentation optional and avoid HTML, tables, images or long internal change lists for information the user needs on the updates screen.
 - Include minimum Android requirements when they change, any action needed before installation, and known limits that affect use. State clearly when a feature requires an AI provider or remains unavailable for a device.
 - Keep early preview and stable release descriptions accurate for their channels. Use the versioned APK names, verify the signing certificate against the preceding installable release, and include a checksum file. Confirm that both the latest and installed-version descriptions are readable in Lesson before announcing the release.
+- Point the main README download button to `Lesson-<versionName>-universal.apk` in the linked release. Lesson's in-app updater selects the smaller ABI-specific package in the background. Preserve these named assets when publishing an update.
 
 Save the reviewed Markdown in `docs/release-notes-<versionName>.md`. Copy it into `app/src/main/assets/updates/<versionName>.md` before building so the notes are available offline. Compare the files before uploading. Use this template and remove sections that do not apply.
 

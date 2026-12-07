@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
@@ -65,7 +66,7 @@ internal fun LessonChatHistory(
             else drawer.close()
         }
     }
-    BackHandler(enabled = drawerVisible || onClose != null) {
+    BackHandler(enabled = LocalLessonPageActive.current && (drawerVisible || onClose != null)) {
         if (drawerVisible) setDrawer(DrawerValue.Closed) else onClose?.invoke()
     }
     val startNew = {
