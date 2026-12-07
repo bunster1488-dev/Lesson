@@ -1,6 +1,7 @@
 package app.lesson.lesscards
 
 import app.lesson.ui.LessonTextField
+import app.lesson.lessupdate.CardReviewTarget
 import androidx.activity.compose.BackHandler
 import app.lesson.ui.LocalLessonPageActive
 import androidx.compose.animation.AnimatedVisibility
@@ -47,7 +48,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBack: Boolean = true, onBack: () -> Unit) {
+internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBack: Boolean = true, reviewTarget: CardReviewTarget? = null, onBack: () -> Unit) {
     val words = LocalWords.current
     val scope = rememberCoroutineScope()
     val clock by rememberLessonTime()
@@ -78,6 +79,24 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
     }
     val current = pending.firstOrNull()
     var revealed by rememberSaveable(current?.id) { mutableStateOf(false) }
+    var linkOpened by rememberSaveable { mutableStateOf(false) }
+    var reviewUnavailable by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(data, reviewTarget) {
+        if (reviewTarget != null && !linkOpened && data?.isSuccess == true) {
+            linkOpened = true
+            val destinationExists = decks.any { it.id == reviewTarget.deckId }
+            val selected = cards.firstOrNull { it.deckId == reviewTarget.deckId && it.id == reviewTarget.cardId }
+            if (destinationExists) deckId = reviewTarget.deckId
+            if (selected == null || selected.dueEpochDay > today) {
+                reviewUnavailable = true
+            } else {
+                reviewDay = today
+                queue = longArrayOf(selected.id)
+                initialCount = 1
+            }
+        }
+    }
+
 
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var targetId by rememberSaveable { mutableLongStateOf(0L) }
@@ -143,6 +162,10 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+        if (reviewUnavailable) {
+            Text(words.t("This card is unavailable or is no longer due.", "Карточка недоступна или уже повторена.",
+                "Fișa nu este disponibilă sau a fost deja recapitulată."), Modifier.padding(horizontal = 20.dp))
+        }
         if (failed && editing == null) {
             Text(words.error, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
         }

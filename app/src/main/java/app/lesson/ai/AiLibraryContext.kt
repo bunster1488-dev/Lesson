@@ -3,6 +3,8 @@ package app.lesson.ai
 import android.content.Context
 import android.net.Uri
 import androidx.sqlite.db.SimpleSQLiteQuery
+import app.lesson.data.BookEntity
+import app.lesson.data.BookTextIndexStatus
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonRepository
 import app.lesson.data.HomeworkEntity
@@ -44,6 +46,40 @@ internal class AiLibraryContext(private val app: Context, private val database: 
             }
         }
 
+    suspend fun homeworkPosition(
+        book: BookEntity, homework: HomeworkEntity, sections: List<String>,
+    ): Pair<AiSourceRef, String>? = withContext(Dispatchers.IO) {
+        if (book.subjectId != homework.subjectId ||
+            database.dao().bookTextIndex(book.id)?.status != BookTextIndexStatus.READY
+        ) return@withContext null
+
+        val refs = findSections(book.id, homework.subjectId, sections).ifEmpty {
+            // A decimal reference may instead be a comma-separated pair. Confirm both headings.
+            val decimal = sections.singleOrNull()
+            if (decimal == null || !homework.text.contains(decimal.replace('.', ','))) emptyList()
+            else {
+                val parts = decimal.split('.')
+                findSections(book.id, homework.subjectId, parts).takeIf { parts.size > 1 && it.size == parts.size }.orEmpty()
+            }
+        }
+        refs.firstOrNull()?.let { ref ->
+            val snippet = resolve("", AiStudyContext(sources = listOf(ref)), emptyList()).firstOrNull()
+            val title = sectionTitle(snippet?.text?.lineSequence()?.firstOrNull().orEmpty())
+            return@withContext ref to ("§ " + ref.section + title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+        }
+        if (sections.isNotEmpty()) return@withContext null
+        val topic = namedHomeworkTopic(homework.text) ?: return@withContext null
+        val matches = repository.searchBookText(topic, book.id, limit = 50).filter { page ->
+            page.text.lineSequence().any { line ->
+                val trimmed = line.trim()
+                "[?]" !in trimmed && (trimmed.equals(topic, ignoreCase = true) ||
+                    sectionTitle(trimmed).equals(topic, ignoreCase = true))
+            }
+        }
+        val page = matches.singleOrNull() ?: return@withContext null
+        AiSourceRef(AiSourceKind.TEXTBOOK, book.id.toString(), book.title.take(160), AiPage(page.pageNumber - 1)) to topic
+    }
+
     suspend fun existingTargets(targets: Set<AiProposalTarget>): Set<AiProposalTarget> = targets
         .asSequence().filter { it.targetId > 0 }.take(12).toList().filter { target ->
             when (target.action) {
@@ -73,8 +109,9 @@ internal class AiLibraryContext(private val app: Context, private val database: 
 
     suspend fun resolve(
         question: String, context: AiStudyContext, supplied: List<AiSourceMaterial>, limit: Int = AiContextEngine.MAX_SELECTED,
+        indexedOnly: Boolean = false,
     ): List<StudySnippet> = withContext(Dispatchers.IO) {
-        val section = section(context, question)
+        val section = if (indexedOnly) null else section(context, question)
         val selected = context.sources.distinctBy { it.id }.take(limit)
         val provided = AiContextEngine.selected(context, supplied, limit).associateBy { it.ref.id }
         selected.mapNotNull { ref ->
@@ -84,7 +121,9 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                 AiSourceKind.TEXTBOOK -> {
                     val book = id?.let { database.dao().book(it) } ?: return@mapNotNull null
                     val page = ref.page ?: return@mapNotNull null
+                    if (indexedOnly && database.dao().bookTextIndex(book.id)?.status != BookTextIndexStatus.READY) return@mapNotNull null
                     val indexed = repository.bookTextPage(book.id, page.filePage)?.text
+                    if (indexedOnly && indexed.isNullOrBlank()) return@mapNotNull null
                     val fromFile = if (indexed.isNullOrBlank() && (book.mimeType == "text/plain" || book.title.endsWith(".txt", true))) {
                         (LocalDocumentText.extract(app, Uri.parse(book.uri), book.mimeType, book.title) as? app.lesson.library.DocumentTextExtraction.Success)
                             ?.pages?.firstOrNull { it.pageIndex == page.pdfIndex }?.text

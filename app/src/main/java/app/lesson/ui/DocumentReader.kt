@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextLayoutResult
+import app.lesson.ai.sectionTitle
+import kotlinx.coroutines.launch
 import app.lesson.data.BookEntity
 import app.lesson.library.DocumentTextExtraction
 import app.lesson.library.LocalDocumentText
@@ -46,9 +50,10 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
     handleBack: Boolean = true,
     onAskAtPosition: ((BookStudyPosition) -> Unit)? = null,
     onStudyPack: ((Int?) -> Unit)? = null,
+    homeworkPosition: BookStudyPosition? = null,
 ) {
     if (book.mimeType.equals("text/plain", true) || book.title.endsWith(".txt", true)) {
-        TextDocumentReader(book, onBack, handleBack, onAskAtPosition, onStudyPack)
+        TextDocumentReader(book, onBack, handleBack, onAskAtPosition, onStudyPack, homeworkPosition)
         return
     }
     val w=LocalWords.current;val context=LocalContext.current
@@ -94,7 +99,13 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
             else bitmap?.let{image->Image(image.asImageBitmap(),w.t("Page","Страница","Pagina")+" ${page+1}",modifier=Modifier.fillMaxSize().pointerInput(page){detectTransformGestures{_,pan,scale,_->zoom=(zoom*scale).coerceIn(1f,4f);panX=if(zoom>1) (panX+pan.x).coerceIn(-size.width*(zoom-1)/2,size.width*(zoom-1)/2)else 0f;panY=if(zoom>1)(panY+pan.y).coerceIn(-size.height*(zoom-1)/2,size.height*(zoom-1)/2)else 0f}}.graphicsLayer{scaleX=zoom;scaleY=zoom;translationX=panX;translationY=panY})}
             if(loading)CircularProgressIndicator()
         }
-        if (session != null && !problem) StudyPositionButton(book, page + 1, onAskAtPosition)
+        if (session != null && !problem) {
+            homeworkPosition?.let { marker ->
+                val target = marker.page?.minus(1)?.takeIf { it in 0 until (session?.pageCount ?: 0) }
+                if (target != null) HomeworkStudyPositionButton(marker, { page = target }, onAskAtPosition?.let { { it(marker) } })
+            }
+            StudyPositionButton(book, page + 1, onAskAtPosition)
+        }
         val pages=session?.pageCount?:0
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
             LessonIconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
@@ -112,11 +123,15 @@ private fun TextDocumentReader(
     handleBack: Boolean,
     onAskAtPosition: ((BookStudyPosition) -> Unit)?,
     onStudyPack: ((Int?) -> Unit)?,
+    homeworkPosition: BookStudyPosition?,
 ) {
     val words = LocalWords.current
     val context = LocalContext.current
     var content by remember(book.uri) { mutableStateOf<String?>(null) }
     var failed by remember(book.uri) { mutableStateOf(false) }
+    val scroll = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var textLayout by remember(book.uri) { mutableStateOf<TextLayoutResult?>(null) }
     LaunchedEffect(book.uri) {
         when (val result = LocalDocumentText.extract(context, Uri.parse(book.uri), "text/plain", book.title)) {
             is DocumentTextExtraction.Success -> content = result.pages.joinToString("\n\n") { it.text }
@@ -126,11 +141,26 @@ private fun TextDocumentReader(
     BackHandler(enabled = handleBack, onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         ReaderHeader(book.title, onBack, onStudyPack?.let { open -> { open(null) } })
-        if (content != null) StudyPositionButton(book, null, onAskAtPosition)
+        if (content != null) {
+            homeworkPosition?.let { marker ->
+                HomeworkStudyPositionButton(marker, onOpen = {
+                    val text = content.orEmpty()
+                    val title = marker.topic.substringAfter(" · ", marker.topic)
+                    val offset = marker.section?.let {
+                        app.lesson.ai.NotesRetriever.sectionHeading(it, text)?.range?.first
+                    } ?: Regex("""(?m)^.*$""").findAll(text).firstOrNull {
+                        sectionTitle(it.value).equals(title, true) || it.value.trim().equals(title, true)
+                    }?.range?.first
+                    val y = offset?.let { index -> textLayout?.let { it.getLineTop(it.getLineForOffset(index)).toInt() } }
+                    if (y != null) scope.launch { scroll.scrollToItem(0, y) }
+                }, onAsk = onAskAtPosition?.let { { it(marker) } })
+            }
+            StudyPositionButton(book, null, onAskAtPosition)
+        }
         when {
             content != null -> SelectionContainer {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
-                    item { Text(content.orEmpty(), style = MaterialTheme.typography.bodyLarge) }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), state = scroll) {
+                    item { Text(content.orEmpty(), style = MaterialTheme.typography.bodyLarge, onTextLayout = { textLayout = it }) }
                 }
             }
             failed -> Text(

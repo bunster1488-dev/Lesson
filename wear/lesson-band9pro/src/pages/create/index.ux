@@ -1,0 +1,188 @@
+<template>
+  <div class="page" style="background-color: {{ theme.background }}">
+    <text class="heading" style="color: {{ theme.text }}">{{ labels[kind] }}</text>
+    <text class="hint" if="{{ status }}" style="color: {{ theme.accent }}">{{ status }}</text>
+    <scroll class="content" scroll-y="true">
+      <div class="panel" if="{{ !field }}">
+        <div class="button" for="{{ fields }}" tid="key" onclick="edit($item.key)" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ $item.value || $item.label }}</text>
+        </div>
+        <div class="row" if="{{ kind !== 'CARD_CREATE' }}">
+          <div class="button small" onclick="changeDay(-1)" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">−</text></div>
+          <text class="date" style="color: {{ theme.text }}">{{ date }}</text>
+          <div class="button small" onclick="changeDay(1)" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">+</text></div>
+        </div>
+      </div>
+      <div class="panel" if="{{ field }}">
+        <text class="value" style="background-color: {{ theme.surface }}; color: {{ theme.text }}">{{ buffer || labels[field] }}</text>
+        <div class="row">
+          <div class="button key" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          </div>
+        </div>
+        <div class="row">
+          <div class="button key" if="{{ field !== 'time' }}" onclick="append(' ')" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">_</text></div>
+          <div class="button key" onclick="erase" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">⌫</text></div>
+          <div class="button key" if="{{ field !== 'time' }}" onclick="switchLanguage" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">{{ keyboardLabel }}</text></div>
+          <div class="button key" if="{{ field !== 'time' }}" onclick="switchSymbols" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">123</text></div>
+        </div>
+      </div>
+    </scroll>
+    <div class="footer">
+      <div class="button footer-button" onclick="back" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text></div>
+      <div class="button footer-button primary" if="{{ !busy }}" onclick="confirm" style="background-color: {{ theme.accent }}"><text class="label" style="color: {{ theme.accentText }}">{{ field ? labels.done : labels.save }}</text></div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import storage from '@system.storage'
+import { keyboardTiles, nextLanguage } from '../../common/chat-keyboard'
+import { frameBytes, newRequestId, openDeviceLink } from '../../common/device-link'
+import { sharedInterconnect } from '../../common/interconnect-hub'
+import { readWearAppearance } from '../../common/wear-appearance'
+import { resolveWearTheme } from '../../common/wear-theme'
+
+const words = {
+  en: { ALARM_CREATE: 'Alarm', REMINDER_CREATE: 'Reminder', CARD_CREATE: 'Flashcard', title: 'Title', time: 'Time HHMM', deck: 'Deck name', front: 'Question', backText: 'Answer', back: 'Back', done: 'Done', save: 'Save', saved: 'Saved in Lesson', sending: 'Saving in Lesson…', offline: 'Phone did not confirm. Tap Save to retry.', invalid: 'Check the fields and choose a future time.', sharing: 'Enable sharing in LessWear on your phone.', access: 'Saved. Allow alarms and notifications on your phone.', failure: 'Could not save in Lesson.' },
+  ru: { ALARM_CREATE: 'Будильник', REMINDER_CREATE: 'Напоминание', CARD_CREATE: 'Карточка', title: 'Название', time: 'Время ЧЧММ', deck: 'Название колоды', front: 'Вопрос', backText: 'Ответ', back: 'Назад', done: 'Готово', save: 'Сохранить', saved: 'Сохранено в Lesson', sending: 'Сохраняем в Lesson…', offline: 'Телефон не подтвердил. Нажмите «Сохранить» ещё раз.', invalid: 'Заполните поля и проверьте дату и время.', sharing: 'Включите обмен в LessWear на телефоне.', access: 'Запись сохранена. Разрешите будильники и уведомления на телефоне.', failure: 'Не удалось сохранить в Lesson.' },
+  ro: { ALARM_CREATE: 'Alarmă', REMINDER_CREATE: 'Memento', CARD_CREATE: 'Fișă', title: 'Titlu', time: 'Ora HHMM', deck: 'Numele colecției', front: 'Întrebare', backText: 'Răspuns', back: 'Înapoi', done: 'Gata', save: 'Salvează', saved: 'Salvat în Lesson', sending: 'Se salvează în Lesson…', offline: 'Telefonul nu a confirmat. Reîncearcă să salvezi.', invalid: 'Verifică valorile și alege o oră viitoare.', sharing: 'Activează sincronizarea în LessWear pe telefon.', access: 'Salvat. Permite alarmele și notificările pe telefon.', failure: 'Nu s-a putut salva în Lesson.' }
+}
+
+const pad = value => String(value).padStart(2, '0')
+const localDate = day => day.getFullYear() + '-' + pad(day.getMonth() + 1) + '-' + pad(day.getDate())
+
+export default {
+  public: { kind: 'REMINDER_CREATE' },
+  private: {
+    theme: resolveWearTheme(null), labels: words.ru, title: '', time: '', date: '', deck: '', front: '', backText: '',
+    fields: [], field: '', buffer: '', group: '', symbols: false, keys: [], keyboard: 'ru', keyboardLabel: 'RU',
+    status: '', busy: false, pending: null, link: null, appearance: null
+  },
+  onShow() {
+    if (!this.date) {
+      const start = new Date(Date.now() + 15 * 60 * 1000)
+      this.date = localDate(start)
+      this.time = pad(start.getHours()) + pad(start.getMinutes())
+    }
+    this.updateFields()
+    this.appearance = readWearAppearance(storage, value => {
+      this.theme = resolveWearTheme(value)
+      this.labels = words[this.theme.language]
+      this.keyboard = this.theme.language
+      this.updateFields()
+      if (this.field) this.refreshKeys()
+    })
+    this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => {})
+  },
+  onHide() { this.stop() },
+  onDestroy() { this.stop() },
+  onBackPress() { this.back(); return true },
+  stop() {
+    if (this.link) this.link.stop()
+    if (this.appearance) this.appearance()
+    this.link = this.appearance = null
+    this.busy = false
+  },
+  updateFields() {
+    const fields = this.kind === 'CARD_CREATE' ? ['deck', 'front', 'backText'] : ['title', 'time']
+    this.fields = fields.map(key => ({ key, label: this.labels[key],
+      value: key === 'time' && this.time.length === 4 ? this.time.slice(0, 2) + ':' + this.time.slice(2) : this[key] }))
+  },
+  changeDay(amount) {
+    if (this.busy || this.pending) return
+    const parts = this.date.split('-').map(Number)
+    const day = new Date(parts[0], parts[1] - 1, parts[2] + amount, 12)
+    if (localDate(day) >= localDate(new Date())) this.date = localDate(day)
+  },
+  edit(field) {
+    if (this.busy || this.pending) return
+    this.field = field
+    this.buffer = this[field]
+    this.group = ''
+    this.symbols = false
+    this.refreshKeys()
+  },
+  refreshKeys() {
+    this.keyboardLabel = this.keyboard.toUpperCase()
+    this.keys = this.field === 'time' ? Array.from('1234567890', label => ({ label, value: label })) :
+      keyboardTiles(this.keyboard, this.symbols, false, this.group)
+  },
+  type(value) {
+    if (this.field === 'time' || this.symbols || this.group) this.append(value)
+    else { this.group = value; this.refreshKeys() }
+  },
+  append(value) {
+    const limit = this.field === 'time' ? 4 : ['front', 'backText'].includes(this.field) ? 68 : 40
+    if ((this.buffer + value).length <= limit) this.buffer += value
+    this.group = ''
+    this.refreshKeys()
+  },
+  erase() {
+    if (this.group) this.group = ''
+    else this.buffer = Array.from(this.buffer).slice(0, -1).join('')
+    this.refreshKeys()
+  },
+  switchLanguage() { this.keyboard = nextLanguage(this.keyboard); this.group = ''; this.refreshKeys() },
+  switchSymbols() { this.symbols = !this.symbols; this.group = ''; this.refreshKeys() },
+  back() {
+    if (this.field) this.field = ''
+    else if (!this.busy) router.back()
+  },
+  confirm() {
+    if (this.field) {
+      this[this.field] = this.buffer.trim()
+      this.field = ''
+      this.updateFields()
+      return
+    }
+    if (!this.link || this.busy) return
+    const fields = this.kind === 'CARD_CREATE' ? { deck: this.deck, front: this.front, back: this.backText } :
+      { title: this.title, when: this.date + 'T' + this.time.slice(0, 2) + ':' + this.time.slice(2) }
+    const validTime = this.kind === 'CARD_CREATE' || /^(?:[01]\d|2[0-3])[0-5]\d$/.test(this.time)
+    if (!validTime || Object.values(fields).some(value => !value.trim()) || frameBytes(JSON.stringify(fields)) > 640) {
+      this.status = this.labels.invalid
+      return
+    }
+    const pending = this.pending || { id: newRequestId(), fields }
+    this.pending = pending
+    this.busy = true
+    this.status = this.labels.sending
+    const sent = this.link.request(this.kind, pending.id, pending.fields, reply => {
+      this.busy = false
+      if (!reply) { this.status = this.labels.offline; return }
+      this.pending = null
+      if (reply.status === 'OK') {
+        this.status = this.labels.saved
+        router.back()
+        return
+      }
+      this.status = this.labels[{ INVALID: 'invalid', SHARING_OFF: 'sharing', ACCESS_REQUIRED: 'access' }[reply.status] || 'failure']
+      if (reply.status === 'ACCESS_REQUIRED') {
+        this.title = ''
+        this.updateFields()
+      }
+    })
+    if (!sent) { this.busy = false; this.pending = null; this.status = this.labels.failure }
+  }
+}
+</script>
+
+<style>
+.page { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
+.heading { width: 100%; font-size: 19px; font-weight: bold; margin-bottom: 5px; }
+.hint { width: 100%; font-size: 10px; margin-bottom: 4px; flex-shrink: 0; }
+.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
+.panel { width: 100%; flex-direction: column; flex-shrink: 0; }
+.row { width: 100%; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.button { width: 100%; min-height: 30px; border-radius: 9px; padding: 4px; margin-bottom: 4px; align-items: center; justify-content: center; flex-shrink: 0; }
+.key { width: 31%; }
+.small { width: 18%; }
+.label { font-size: 11px; font-weight: bold; text-align: center; }
+.date { width: 60%; font-size: 11px; text-align: center; }
+.value { width: 100%; min-height: 28px; padding: 5px 7px; margin-bottom: 5px; border-radius: 8px; font-size: 13px; }
+.footer { width: 100%; flex-shrink: 0; margin-top: 4px; }
+.footer-button { flex: 1; width: 0; margin-bottom: 0; }
+.primary { margin-left: 4px; }
+</style>

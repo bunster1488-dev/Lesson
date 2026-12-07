@@ -116,27 +116,22 @@ internal class RemoteAiProvider(
                 val response = runCatching { JSONObject(body) }.getOrElse {
                     throw RemoteAiResponseException("AI API вернул некорректный ответ.")
                 }
-                if (singleRequest) response.optJSONObject("error")?.let { error ->
+                response.optJSONObject("error")?.let { error ->
                     val code = error.optInt("code")
                     if (code in 400..599) throw request.httpFailure(code, error)
-                    throw RemoteAiResponseException("AI API вернул ошибку вместо результата.")
+                    throw RemoteAiResponseException(RemoteAiFailure.PROVIDER_ERROR)
                 }
                 val choices = response.optJSONArray("choices") ?: throw RemoteAiResponseException("AI API вернул пустой ответ.")
                 val choice = choices.optJSONObject(0)
-                val responseContent = choice?.optJSONObject("message")?.opt("content")
-                val answer = when (responseContent) {
-                    is String -> responseContent
-                    is JSONArray -> buildString {
-                        for (i in 0 until responseContent.length()) append(responseContent.optJSONObject(i)?.optString("text").orEmpty())
-                    }
-                    else -> ""
-                }.trim()
-                if (diaryVision && choice?.optString("finish_reason") == "length") {
-                    throw RemoteAiResponseException("AI API исчерпал лимит ответа.", truncated = true)
-                }
-                if (answer.isBlank()) throw RemoteAiResponseException("AI API вернул пустой текст.")
+                val message = choice?.optJSONObject("message")
+                val answer = message.contentText().trim()
                 if (cancelled.get()) throw CancellationException()
-                onPartial(answer)
+                if (answer.isNotBlank()) {
+                    streamed = true
+                    onPartial(answer)
+                }
+                checkRemoteFinish(choice?.opt("finish_reason") as? String, message.hasToolCall(), answer)
+                if (answer.isBlank()) throw RemoteAiResponseException(RemoteAiFailure.EMPTY)
                 return answer
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -216,34 +211,94 @@ internal class RemoteAiHttpException(
     val retryable = status == 408 || status == 409 || status == 425 || status == 429 || status in 500..599
 }
 
-internal class RemoteAiResponseException(message: String, val truncated: Boolean = false) : IOException(message)
+internal enum class RemoteAiFailure {
+    LENGTH, INCOMPLETE_STREAM, INVALID_RESPONSE, TOOL_CALL, FILTERED, PROVIDER_ERROR, EMPTY, TOO_LARGE
+}
+
+internal class RemoteAiResponseException(
+    message: String,
+    val failure: RemoteAiFailure = RemoteAiFailure.INVALID_RESPONSE,
+    val partial: String = "",
+) : IOException(message) {
+    constructor(failure: RemoteAiFailure, partial: String = "") : this(failure.name, failure, partial)
+    val truncated: Boolean get() = failure == RemoteAiFailure.LENGTH
+}
+
+private fun JSONObject?.contentText(): String = when (val content = this?.opt("content")) {
+    is String -> content
+    is JSONArray -> buildString {
+        for (i in 0 until content.length()) append(content.optJSONObject(i)?.opt("text") as? String ?: "")
+    }
+    else -> ""
+}
+
+private fun JSONObject?.hasToolCall(): Boolean = this != null &&
+    ((optJSONArray("tool_calls")?.length() ?: 0) > 0 || optJSONObject("function_call") != null)
+
+private fun checkRemoteFinish(reason: String?, hasToolCall: Boolean, answer: String) {
+    val failure = when (reason?.lowercase(java.util.Locale.ROOT)) {
+        "length", "max_tokens", "max_output_tokens" -> RemoteAiFailure.LENGTH
+        "tool_calls", "function_call" -> RemoteAiFailure.TOOL_CALL
+        "content_filter", "safety" -> RemoteAiFailure.FILTERED
+        "error", "cancelled", "canceled" -> RemoteAiFailure.PROVIDER_ERROR
+        null, "", "stop", "end_turn", "stop_sequence", "eos", "eos_token" ->
+            if (hasToolCall) RemoteAiFailure.TOOL_CALL else null
+        else -> RemoteAiFailure.INCOMPLETE_STREAM
+    }
+    if (failure != null) throw RemoteAiResponseException(failure, answer)
+}
 
 internal object RemoteAiStream {
     fun read(input: BufferedReader, cancelled: AtomicBoolean, onPartial: (String) -> Unit): String {
         val output = StringBuilder()
-        var finished = false
+        val event = StringBuilder()
+        var reason: String? = null
+        var done = false
+        var hasToolCall = false
         var received = 0
-        while (!finished) {
-            if (cancelled.get()) throw CancellationException()
-            val line = input.readBoundedLine() ?: break
-            received += line.length + 1
-            if (received > MAX_RESPONSE_CHARS) throw RemoteAiResponseException("AI response exceeded the size limit.")
-            if (!line.startsWith("data:")) continue
-            val event = line.substringAfter("data:").trim()
-            if (event == "[DONE]") break
-            val payload = runCatching { JSONObject(event) }.getOrElse { throw RemoteAiResponseException("Invalid AI stream.") }
-            if (payload.has("error")) throw RemoteAiResponseException("AI stream returned an error.")
-            val choice = payload.optJSONArray("choices")?.optJSONObject(0) ?: continue
-            val fragment = choice.optJSONObject("delta")?.opt("content") as? String
-            if (!fragment.isNullOrEmpty()) {
+        fun dispatch() {
+            if (event.isEmpty()) return
+            val data = event.toString()
+            event.setLength(0)
+            if (data.trim() == "[DONE]") {
+                done = true
+                return
+            }
+            val payload = try { JSONObject(data) }
+            catch (_: org.json.JSONException) {
+                throw RemoteAiResponseException(RemoteAiFailure.INVALID_RESPONSE, output.toString())
+            }
+            if (payload.optJSONObject("error") != null)
+                throw RemoteAiResponseException(RemoteAiFailure.PROVIDER_ERROR, output.toString())
+            val choice = payload.optJSONArray("choices")?.optJSONObject(0) ?: return
+            val delta = choice.optJSONObject("delta")
+            hasToolCall = hasToolCall || delta.hasToolCall()
+            val fragment = delta.contentText()
+            if (fragment.isNotEmpty()) {
                 output.append(fragment)
                 onPartial(output.toString())
             }
-            finished = choice.opt("finish_reason") is String
+            (choice.opt("finish_reason") as? String)?.takeIf(String::isNotEmpty)?.let { reason = it }
+        }
+        while (!done && reason == null) {
+            if (cancelled.get()) throw CancellationException()
+            val line = input.readBoundedLine()?.trimEnd('\r') ?: break
+            received += line.length + 1
+            if (received > MAX_RESPONSE_CHARS)
+                throw RemoteAiResponseException(RemoteAiFailure.TOO_LARGE, output.toString())
+            if (line.isEmpty()) dispatch()
+            else if (line.startsWith("data:") || line == "data") {
+                if (event.isNotEmpty()) event.append('\n')
+                event.append(line.removePrefix("data").removePrefix(":").removePrefix(" "))
+            }
         }
         if (cancelled.get()) throw CancellationException()
-        if (output.isBlank() || !finished) throw RemoteAiResponseException("AI stream ended before completion.")
-        return output.toString().trim()
+        dispatch()
+        val answer = output.toString().trim()
+        checkRemoteFinish(reason, hasToolCall, answer)
+        if (!done && reason == null) throw RemoteAiResponseException(RemoteAiFailure.INCOMPLETE_STREAM, answer)
+        if (answer.isBlank()) throw RemoteAiResponseException(RemoteAiFailure.EMPTY)
+        return answer
     }
 }
 

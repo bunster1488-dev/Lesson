@@ -170,13 +170,54 @@ class PreferencesStore(context:Context) {
 
     suspend fun saveAssignmentView(view: String) { store.edit { it[assignmentViewKey] = view } }
 
-    suspend fun save(p:Preferences) { store.edit { it[gradeScaleKey]=if(p.gradeScale==5)5 else 10; it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;p.customAccentColor?.let { color -> it[customAccentColor]=color } ?: it.remove(customAccentColor);it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30);it[awayDaysKey]=JSONArray(p.awayDays.sorted()).toString();it[studentNameKey]=p.studentName.trim().take(60);it[profileSetupCompleteKey]=p.profileSetupComplete;it[customHomeWidgetTitleKey]=p.customHomeWidgetTitle.trim().take(80);it[customHomeWidgetBodyKey]=p.customHomeWidgetBody.trim().take(500);it[extraClassesKey]=JSONArray().apply { p.extraClasses.take(50).forEach { e -> put(org.json.JSONObject().put("id",e.id).put("date",e.dateEpochDay).put("title",e.title.take(100)).put("start",e.startMinute).put("end",e.endMinute).put("location",e.location.take(100)).put("repeat",e.repeat.name).put("approxStart",e.approximateStart)
-            .put("approxEnd",e.approximateEnd).put("weeklyTimes", org.json.JSONObject().apply {
-                e.weeklyTimes.forEach { (day, time) ->
-                    put(day.toString(), org.json.JSONObject().put("start", time.startMinute).put("end", time.endMinute)
-                        .put("approxStart", time.approximateStart).put("approxEnd", time.approximateEnd))
-                }
-            })) } }.toString() } }
+    internal suspend fun saveAppearance(themeId: String? = null, accentIndex: Int? = null) {
+        require(themeId == null || themeId in setOf("system", "light", "amoled"))
+        require(accentIndex == null || accentIndex in SubjectColors.indices)
+        require(themeId != null || accentIndex != null)
+        store.edit { settings ->
+            themeId?.let { settings[theme] = it }
+            accentIndex?.let {
+                settings[accent] = it
+                settings.remove(customAccentColor)
+            }
+        }
+    }
+
+    suspend fun save(p:Preferences) { store.edit { it[gradeScaleKey]=if(p.gradeScale==5)5 else 10; it[theme]=p.theme;it[language]=p.language;it[motion]=p.reducedMotion;it[haptics]=p.haptics;it[accent]=p.accent;p.customAccentColor?.let { color -> it[customAccentColor]=color } ?: it.remove(customAccentColor);it[quickLessonGesture]=p.quickLessonGesture;it[homeTimetable]=p.homeTimetable;it[homeAssignments]=p.homeAssignments;it[silenceDuringLessons]=p.silenceDuringLessons;it[homeAssignmentsFirst]=p.homeAssignmentsFirst;it[homeWidgetsKey]=JSONArray(HomeWidgetIds.sanitize(p.homeWidgets)).toString();it[homeWidgetSizesKey]=org.json.JSONObject().apply { HomeWidgetIds.all.forEach { id -> put(id, HomeWidgetSize.sanitize(p.homeWidgetSizes[id] ?: HomeWidgetSize.STANDARD)) } }.toString();it[schoolClassKey]=p.schoolClass.trim().uppercase().take(30);it[awayDaysKey]=JSONArray(p.awayDays.sorted()).toString();it[studentNameKey]=p.studentName.trim().take(60);it[profileSetupCompleteKey]=p.profileSetupComplete;it[customHomeWidgetTitleKey]=p.customHomeWidgetTitle.trim().take(80);it[customHomeWidgetBodyKey]=p.customHomeWidgetBody.trim().take(500);it[extraClassesKey]=JSONArray(p.extraClasses.take(50).map(::encodeExtraClass)).toString() } }
+
+    internal suspend fun replaceExtraClass(
+        expected: ExtraClassEntry,
+        replacement: ExtraClassEntry?,
+        date: Long,
+        allowed: () -> Boolean,
+    ): Boolean {
+        require(replacement == null || expected.id == replacement.id)
+        var updated = false
+        store.edit { settings ->
+            val raw = settings[extraClassesKey]
+            val current = decodeExtraClasses(raw).singleOrNull { it.id == expected.id }
+            if (current != expected || date in decodeAwayDays(settings[awayDaysKey]) || !allowed()) return@edit
+            val json = JSONArray(raw)
+            val index = (0 until json.length()).single { json.getJSONObject(it).getLong("id") == expected.id }
+            if (replacement != expected) {
+                if (replacement == null) json.remove(index) else json.put(index, encodeExtraClass(replacement))
+                settings[extraClassesKey] = json.toString()
+            }
+            updated = true
+        }
+        return updated
+    }
+
+    private fun encodeExtraClass(entry: ExtraClassEntry) = org.json.JSONObject()
+        .put("id", entry.id).put("date", entry.dateEpochDay).put("title", entry.title)
+        .put("start", entry.startMinute).put("end", entry.endMinute).put("location", entry.location)
+        .put("repeat", entry.repeat.name).put("approxStart", entry.approximateStart).put("approxEnd", entry.approximateEnd)
+        .put("weeklyTimes", org.json.JSONObject().apply {
+            entry.weeklyTimes.forEach { (day, slot) ->
+                put(day.toString(), org.json.JSONObject().put("start", slot.startMinute).put("end", slot.endMinute)
+                    .put("approxStart", slot.approximateStart).put("approxEnd", slot.approximateEnd))
+            }
+        })
 
     private fun decodeAwayDays(raw: String?): Set<Long> = runCatching {
         val json = JSONArray(raw ?: "[]")

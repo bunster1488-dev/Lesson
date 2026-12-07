@@ -1,23 +1,70 @@
 {
   "package": "app.lesson",
   "name": "Lesson",
-  "versionName": "0.2.11",
-  "versionCode": 13,
+  "versionName": "0.2.42",
+  "versionCode": 44,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
-  "deviceTypeList": ["watch"],
-  "features": [
-    { "name": "system.router" },
-    { "name": "system.configuration" },
-    { "name": "system.storage" },
-    { "name": "system.interconnect" }
+  "deviceTypeList": [
+    "watch"
   ],
-  "config": { "logLevel": "warn", "designWidth": 168 },
+  "features": [
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "system.configuration"
+    },
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.file"
+    },
+    {
+      "name": "system.interconnect"
+    },
+    {
+      "name": "system.vibrator"
+    }
+  ],
+  "config": {
+    "logLevel": "warn",
+    "designWidth": 168
+  },
   "router": {
     "entry": "pages/index",
     "pages": {
-      "pages/index": { "component": "index" },
-      "pages/timetable": { "component": "index" }
+      "pages/index": {
+        "component": "index"
+      },
+      "pages/timetable": {
+        "component": "index"
+      },
+      "pages/link": {
+        "component": "index"
+      },
+      "pages/chat": {
+        "component": "index"
+      },
+      "pages/alerts": {
+        "component": "index"
+      },
+      "pages/notes": {
+        "component": "index"
+      },
+      "pages/cards": {
+        "component": "index"
+      },
+      "pages/create": {
+        "component": "index"
+      },
+      "pages/study": {
+        "component": "index"
+      },
+      "pages/edit": {
+        "component": "index"
+      }
     }
   }
 }

@@ -41,7 +41,7 @@ object CloudVisionOcr {
         prefs(context).edit().remove("key").apply()
     }
 
-    suspend fun recognize(context: Context, bitmap: Bitmap): DiaryOcrResult = withContext(Dispatchers.IO) {
+    internal suspend fun recognize(context: Context, bitmap: Bitmap, diaryTable: Boolean = false): DiaryOcrResult = withContext(Dispatchers.IO) {
         val apiKey = decryptKey(context) ?: error("Сначала сохраните ключ Cloud Vision в настройках сканирования.")
         reserveMonthlyUnit(context)
         val started = System.currentTimeMillis()
@@ -55,7 +55,7 @@ object CloudVisionOcr {
             JSONObject()
                 .put("image", JSONObject().put("content", image))
                 .put("features", JSONArray().put(JSONObject().put("type", "DOCUMENT_TEXT_DETECTION")))
-                .put("imageContext", JSONObject().put("languageHints", JSONArray().put("ru")))
+                .put("imageContext", JSONObject().put("languageHints", JSONArray().put("ru").apply { if (diaryTable) put("ro") }))
         )).toString()
         val address = "https://vision.googleapis.com/v1/images:annotate?key=${Uri.encode(apiKey)}"
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
@@ -77,24 +77,27 @@ object CloudVisionOcr {
             }
             val first = root.optJSONArray("responses")?.optJSONObject(0) ?: error("Cloud Vision вернул пустой ответ.")
             first.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }?.let { throw IOException("Cloud Vision: ${it.take(180)}") }
-            val annotation = first.optJSONObject("fullTextAnnotation") ?: error("Текст на снимке не найден. Попробуйте переснять страницу ровно и при хорошем освещении.")
+            val annotation = first.optJSONObject("fullTextAnnotation") ?: throw VisionImageException(VisionImageIssue.NO_TEXT)
             val recognized = annotation.optString("text").trim()
-            if (recognized.isBlank()) error("Текст на снимке не найден.")
+            if (recognized.isBlank()) throw VisionImageException(VisionImageIssue.NO_TEXT)
             val confidences = mutableListOf<Double>()
+            val cells = mutableListOf<OcrCandidate>()
             val pages = annotation.optJSONArray("pages")
             for (pageIndex in 0 until (pages?.length() ?: 0)) {
                 val blocks = pages!!.optJSONObject(pageIndex)?.optJSONArray("blocks")
                 for (blockIndex in 0 until (blocks?.length() ?: 0)) {
                     val paragraphs = blocks!!.optJSONObject(blockIndex)?.optJSONArray("paragraphs")
                     for (paragraphIndex in 0 until (paragraphs?.length() ?: 0)) {
-                        val confidence = paragraphs!!.optJSONObject(paragraphIndex)?.optDouble("confidence", -1.0) ?: -1.0
+                        val paragraph = paragraphs!!.optJSONObject(paragraphIndex) ?: continue
+                        val confidence = paragraph.optDouble("confidence", -1.0)
                         if (confidence in 0.0..1.0) confidences += confidence
+                        if (diaryTable) cells += paragraphCells(paragraph)
                     }
                 }
             }
             val confidence = confidences.takeIf { it.isNotEmpty() }?.average()?.toFloat() ?: .5f
             DiaryOcrResult(
-                cyrillic = listOf(OcrCandidate(recognized, confidence)),
+                cyrillic = cells.ifEmpty { listOf(OcrCandidate(recognized, confidence)) },
                 latin = emptyList(),
                 elapsedMs = System.currentTimeMillis() - started,
                 source = "Google Cloud Vision · DOCUMENT_TEXT_DETECTION"
@@ -102,6 +105,45 @@ object CloudVisionOcr {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun paragraphCells(paragraph: JSONObject): List<OcrCandidate> {
+        val words = paragraph.optJSONArray("words") ?: return emptyList()
+        val cells = mutableListOf<OcrCandidate>()
+        val line = mutableListOf<OcrCandidate>()
+        fun flush() {
+            if (line.isEmpty()) return
+            val boxes = line.mapNotNull { it.box }
+            cells += OcrCandidate(line.joinToString(" ") { it.text }, line.minOf { it.confidence }, DiaryBox(
+                boxes.minOf { it.left }, boxes.minOf { it.top }, boxes.maxOf { it.right }, boxes.maxOf { it.bottom },
+            ))
+            line.clear()
+        }
+        for (index in 0 until words.length()) {
+            val word = words.optJSONObject(index) ?: continue
+            val vertices = word.optJSONObject("boundingBox")?.optJSONArray("vertices") ?: continue
+            val points = (0 until vertices.length()).mapNotNull { vertices.optJSONObject(it) }
+            if (points.size != 4) continue
+            val box = DiaryBox(points.minOf { it.optInt("x").toFloat() }, points.minOf { it.optInt("y").toFloat() },
+                points.maxOf { it.optInt("x").toFloat() }, points.maxOf { it.optInt("y").toFloat() })
+            val symbols = word.optJSONArray("symbols") ?: continue
+            val text = (0 until symbols.length()).joinToString("") { symbols.optJSONObject(it)?.optString("text").orEmpty() }
+            if (text.isBlank()) continue
+            val last = line.lastOrNull()?.box
+            if (last != null && (box.vertical != last.vertical ||
+                    if (box.vertical) kotlin.math.abs(box.x - last.x) > (box.right - box.left) * .65f ||
+                        box.top - last.bottom > (box.right - box.left) * .75f
+                    else kotlin.math.abs(box.y - last.y) > box.height * .65f ||
+                        box.left - last.right > box.height * .75f)
+            ) flush()
+            val confidence = word.optDouble("confidence", paragraph.optDouble("confidence", .5)).toFloat().coerceIn(0f, 1f)
+            line += OcrCandidate(text, confidence, box)
+            val end = symbols.optJSONObject(symbols.length() - 1)?.optJSONObject("property")
+                ?.optJSONObject("detectedBreak")?.optString("type")
+            if (end == "EOL_SURE_SPACE" || end == "LINE_BREAK") flush()
+        }
+        flush()
+        return cells
     }
 
     fun monthlyUsage(context: Context): Int {

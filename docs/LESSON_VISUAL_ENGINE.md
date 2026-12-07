@@ -6,7 +6,7 @@ A scene is stored as validated data. Its kind selects a local constructor, contr
 
 | Area | Supported in v1 |
 | --- | --- |
-| Plane geometry | Point, line, segment, angle, triangle, circle, regular polygon and the Pythagorean theorem. |
+| Plane geometry | Point, line, segment, angle, triangle, circle, regular polygon, square, rectangle and the Pythagorean theorem. Squares and rectangles have editable side lengths, computed area and perimeter, and a switch for both diagonals. |
 | Solid geometry | Cube, rectangular prism, regular prism and pyramid, cylinder, cone and sphere. Rotation and zoom, horizontal cross-sections, exposed hidden edges and face selection on polyhedra. Diagonals on boxes and regular polygons. |
 | Functions | Existing LessCalc polynomial graph engine, through degree two, with optional editable coefficients. Pan and zoom use the existing coordinate renderer. |
 | Scene interaction | Parameters have local bounds. The renderer computes areas, volume and the geometry. Optional VISUAL controls select supported tools. Up to three captions describe local construction stages. |
@@ -17,6 +17,8 @@ The parser enforces a version, an allowed scene kind, parameter ranges and file-
 ## Use in Lesson
 
 Open AI Chat, choose a configured model, and ask a visual question. The Visualize chip also routes the next question to the visual prompt. Select a solid face or show a section and choose Ask about this to attach the current scene to a follow-up. Save keeps the scene and its controls in AI Chat → Saved visuals, available after restarting offline.
+
+For a square with a 5 cm side, the response spec is `{"version":1,"kind":"SQUARE","parameters":{"a":5},"unit":"cm"}`. A `RECTANGLE` uses `a` and `b` for side lengths and can set `"diagonals":true` to display both diagonals when the card opens. Either kind accepts `mm`, `cm`, `dm`, or `m` as an optional unit. Lesson recalculates the measurements when a side changes.
 
 ## Rendering choices
 

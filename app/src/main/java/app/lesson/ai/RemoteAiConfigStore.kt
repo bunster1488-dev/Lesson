@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import app.lesson.system.WearChatPhone
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -22,6 +23,8 @@ object RemoteAiConfigStore {
 
     fun isConfigured(context: Context): Boolean = runCatching { load(context) != null }.getOrDefault(false)
     fun isEnabled(context: Context) = preferences(context).getBoolean("enabled", false)
+    internal fun hasSavedChatProvider(context: Context) =
+        loadPublic(context) != null || namedProviders(context).isNotEmpty()
 
     fun load(context: Context, diary: Boolean = false): RemoteAiConfig? {
         val prefs = preferences(context, diary)
@@ -108,12 +111,19 @@ object RemoteAiConfigStore {
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        check(!enabled || isConfigured(context)) { "Сначала укажите адрес, модель и API-ключ." }
+        check(!enabled || isConfigured(context) ||
+            namedProviders(context).any { loadNamed(context, it.name) != null }) {
+            "Сначала укажите адрес, модель и API-ключ."
+        }
+        if (isEnabled(context) == enabled) return
         preferences(context).edit().putBoolean("enabled", enabled).apply()
+        WearChatPhone.globalCloudChanged(context)
     }
 
     fun clear(context: Context) {
+        val wasEnabled = isEnabled(context)
         preferences(context).edit().remove("endpoint").remove("model").remove("secret").putBoolean("enabled", false).apply()
+        if (wasEnabled) WearChatPhone.globalCloudChanged(context)
     }
 
     fun hasSearchKey(context: Context): Boolean = searchPreferences(context).contains("tavily")

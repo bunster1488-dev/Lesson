@@ -1,0 +1,6 @@
+Russian HTR Model (Puigcerver CRNN), curated by Achim Rabus, University of Freiburg.
+Source weights and character map: https://huggingface.co/achimrabus/crnn-ctc-russian/tree/ebb5fc91eb44f40f049bafd74bc95f7c0e2b1ee8
+License: Apache License 2.0. The attribution above identifies the source model.
+Lesson converts the published weights to ONNX (opset 17) and applies ONNX Runtime dynamic signed INT8 quantization to the LSTM and MatMul weights.
+Source checkpoint SHA-256: 74482bd0eb8e33b25a197d0452559b888809dd0ae4e014274301a513f553dd32
+Bundled ONNX SHA-256: 3de0fc4ca2d2ff6846ed906cee28c8959374e7dd934d2fb31c90cf5abf319e68

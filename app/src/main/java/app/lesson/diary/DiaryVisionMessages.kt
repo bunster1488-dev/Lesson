@@ -64,6 +64,11 @@ internal fun describeVisionError(w: Words, error: Exception): String {
     }
     if (error is VisionImageException) return when (error.issue) {
         VisionImageIssue.NO_TEXT -> w.t("No text found on the photo.", "На снимке не найден текст.", "Nu s-a găsit text în fotografie.")
+        VisionImageIssue.DIARY_FORMAT -> w.t(
+            "The model returned a response Lesson could not turn into diary entries.",
+            "Модель вернула ответ, из которого Lesson не смог собрать записи дневника.",
+            "Răspunsul modelului nu a putut fi prelucrat în înregistrări de agendă.",
+        )
         VisionImageIssue.TEST_CODE -> w.t(
             "The model responded but could not read the code in the test image.",
             "Модель ответила, но не прочитала код на тестовой картинке.",

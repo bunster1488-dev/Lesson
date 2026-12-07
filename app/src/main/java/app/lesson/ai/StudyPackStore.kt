@@ -64,7 +64,7 @@ internal object StudyPackCodec {
                 .put("indices", JSONArray(it.indices)).put("attemptStart", it.attemptStart)
         })
 
-    private fun encodeBlock(block: AiBlock) = JSONObject()
+    fun encodeBlock(block: AiBlock) = JSONObject()
         .put("kind", block.kind.name).put("sourceId", block.sourceId).put("imageSourceId", block.imageSourceId).apply {
             if (block.topicId.isNotBlank()) put("topicId", block.topicId)
             block.difficulty?.let { put("difficulty", it.name) }
@@ -82,7 +82,8 @@ internal object StudyPackCodec {
                 is AiBlockContent.Visual -> put("spec", content.scene.json())
                 is AiBlockContent.Chart -> put("labels", JSONArray(content.labels)).put("values", JSONArray(content.values))
                 is AiBlockContent.Evaluation -> put("status", content.status).put("feedback", content.feedback)
-                is AiBlockContent.PlanStep, is AiBlockContent.Recognition, is AiBlockContent.MathComment ->
+                is AiBlockContent.PlanStep, is AiBlockContent.Recognition, is AiBlockContent.MathComment,
+                is AiBlockContent.HomeworkAction, is AiBlockContent.DeckSuggestion ->
                     error("This result mode is not a Study Pack block")
             }
         }

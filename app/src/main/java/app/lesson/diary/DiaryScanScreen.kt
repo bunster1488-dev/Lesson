@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -50,13 +51,24 @@ import java.util.UUID
 enum class DiaryScanPurpose { DIARY, SCHEDULE_CHANGES }
 private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
 
-@Composable fun DiaryScanScreen(onBack: () -> Unit, onAnalyze: (String) -> Unit, purpose: DiaryScanPurpose = DiaryScanPurpose.DIARY) {
+@Composable internal fun DiaryScanScreen(
+    onBack: () -> Unit,
+    onAnalyze: (String) -> Unit = {},
+    purpose: DiaryScanPurpose = DiaryScanPurpose.DIARY,
+    onDraft: ((List<DiaryRow>) -> Unit)? = null,
+    knownSubjects: List<String> = emptyList(),
+) {
     val context = LocalContext.current
     val w = LocalWords.current
     val scope = rememberCoroutineScope()
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var result by remember { mutableStateOf<DiaryOcrResult?>(null) }
     var text by remember { mutableStateOf("") }
+    var diaryRows by remember { mutableStateOf<List<DiaryRow>?>(null) }
+    val showDraft by rememberUpdatedState(onDraft)
+    var corrections by remember {
+        mutableStateOf(if (purpose == DiaryScanPurpose.DIARY) runCatching { DiaryHandwriting.load(context) }.getOrDefault(emptyMap()) else emptyMap())
+    }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var hasCloudKey by remember { mutableStateOf(CloudVisionOcr.hasKey(context)) }
@@ -134,37 +146,66 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
 
     suspend fun scan(image: Bitmap) {
         val ocr = when (mode) {
-            ScanMode.LOCAL -> DiaryOcr.recognize(context, image)
-            ScanMode.GOOGLE -> CloudVisionOcr.recognize(context, image)
+            ScanMode.LOCAL -> DiaryOcr.recognize(context, image, purpose == DiaryScanPurpose.DIARY, w.locale.language == "ru")
+            ScanMode.GOOGLE -> CloudVisionOcr.recognize(context, image, purpose == DiaryScanPurpose.DIARY)
             ScanMode.PROVIDER -> {
                 val config = loadSelectedProvider()
                 if (config == null || (config.endpoint to config.model) != providerIdentity || providerKey.isNotBlank()) {
                     throw VisionConfigurationException()
                 }
-                RemoteDiaryOcr.recognize(config, image) { waitMillis = it }
+                RemoteDiaryOcr.recognize(config, image, purpose == DiaryScanPurpose.DIARY) { waitMillis = it }
             }
         }
-        result = ocr
-        text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
+        if (purpose == DiaryScanPurpose.DIARY) {
+            val rows = ocr.diaryRows ?: run {
+                val candidates = DiaryOcr.choose(ocr.cyrillic, ocr.latin, preferCyrillic = w.locale.language == "ru")
+                if (candidates.any { it.box != null }) DiaryLayout.rows(candidates)
+                else DiaryLayout.delimitedRows(candidates.joinToString("\n") { it.text })
+            }
+            diaryRows = rows.map {
+                val subject = DiaryHandwriting.apply(it.subject, corrections)
+                it.copy(
+                    subject = if (mode == ScanMode.LOCAL) matchDiarySubject(subject, knownSubjects) else subject,
+                    homework = DiaryHandwriting.apply(it.homework, corrections),
+                )
+            }
+            result = ocr
+            diaryRows?.takeIf { it.isNotEmpty() }?.let { showDraft?.invoke(it) }
+        } else {
+            result = ocr
+            text = DiaryOcr.merge(ocr.cyrillic, ocr.latin)
+        }
     }
 
-    fun startScan(uri: Uri? = null, cameraCapture: Boolean = false) {
+    fun startScan(uri: Uri? = null, cameraCapture: Boolean = false, rotate: Boolean = false) {
         if (busy || connecting) return
         busy = true
         problem = null
-        result = null
-        text = ""
+        if (purpose == DiaryScanPurpose.DIARY) {
+            diaryRows = null
+            result = null
+            if (uri != null) bitmap = null
+        }
         operation = scope.launch {
             try {
                 val image = if (uri == null) {
                     bitmap ?: return@launch
                 } else {
-                    bitmap = null
-                    withContext(Dispatchers.IO) { decodeBounded(context, uri) }.also { bitmap = it }
+                    val maxSide = if (mode == ScanMode.PROVIDER && purpose == DiaryScanPurpose.DIARY) 3000 else 2200
+                    withContext(Dispatchers.IO) { decodeBounded(context, uri, maxSide) }
                 }
-                scan(image)
+                val prepared = if (rotate) withContext(Dispatchers.Default) {
+                    val rotation = android.graphics.Matrix().apply { postRotate(90f) }
+                    Bitmap.createBitmap(image, 0, 0, image.width, image.height, rotation, true)
+                } else image
+                bitmap = prepared
+                scan(prepared)
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (error: VisionImageException) {
+                if (purpose == DiaryScanPurpose.DIARY && error.issue == VisionImageIssue.NO_TEXT)
+                    diaryRows = emptyList()
+                else problem = visionError(error)
             } catch (error: Exception) {
                 problem = if (mode == ScanMode.PROVIDER) visionError(error)
                     else error.message ?: w.t("Could not recognize the photo.", "Не удалось распознать снимок.", "Fotografia nu a putut fi recunoscută.")
@@ -212,11 +253,11 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                 val selected = choice == mode
                 val textColor by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    tween(if (reduced) 100 else 180), label = "scan-source-ink",
+                    if (reduced) snap() else tween(180), label = "scan-source-ink",
                 )
                 val fill by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                    tween(if (reduced) 100 else 180), label = "scan-source-fill",
+                    if (reduced) snap() else tween(180), label = "scan-source-fill",
                 )
                 Surface(shape = MaterialTheme.shapes.medium, color = fill) {
                     Row(
@@ -231,7 +272,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                 }
             }
         }
-        Crossfade(mode, animationSpec = tween(if (reduced) 110 else 180), label = "scan-source-fields") { source ->
+        Crossfade(mode, animationSpec = if (reduced) snap() else tween(180), label = "scan-source-fields") { source ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (source) {
                     ScanMode.LOCAL -> Text(w.t("Photos stay on this phone.", "Фотографии остаются на телефоне.", "Fotografiile rămân pe telefon."), style = MaterialTheme.typography.bodySmall)
@@ -260,7 +301,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                         Text(w.t(
                             "Use a vision model with an OpenAI-compatible API. The connection check sends a test image. Scans go to the saved provider.",
                             "Нужна модель с поддержкой изображений и API, совместимым с OpenAI. Проверка отправляет тестовую картинку. Фото при сканировании получит сохранённый провайдер.",
-                            "Alege un model cu suport pentru imagini și API compatibil OpenAI. Verificarea trimite o imagine de test.",
+                            "Alege un model cu suport pentru imagini și API compatibil OpenAI. Verificarea trimite o imagine de test. Fotografiile scanate sunt trimise furnizorului salvat.",
                         ), style = MaterialTheme.typography.bodySmall)
                         Box {
                             OutlinedButton(onClick = { namedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = editable) {
@@ -339,7 +380,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy && !connecting && configured && !cooldownActive) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
             LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy && !connecting && configured && !cooldownActive) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
         }
@@ -355,7 +396,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
             LessonTextButton(onClick = { operation?.cancel() }) { Text(w.cancel) }
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (bitmap != null && result == null && !busy && !connecting) {
+        if (bitmap != null && result == null && diaryRows == null && !busy && !connecting) {
             val retryLabel = when (mode) {
                 ScanMode.LOCAL -> w.t("Read this photo on device", "Распознать это фото на устройстве", "Recunoaște fotografia pe dispozitiv")
                 ScanMode.GOOGLE -> w.t("Send this photo to Google Cloud Vision", "Отправить это фото в Google Cloud Vision", "Trimite fotografia la Google Cloud Vision")
@@ -366,7 +407,19 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
             }
             LessonOutlinedButton(onClick = { startScan() }, enabled = configured && !cooldownActive) { Text(retryLabel) }
         }
-        result?.let { ocr ->
+        if (purpose == DiaryScanPurpose.DIARY) {
+            diaryRows?.let { rows ->
+                if (rows.isEmpty()) Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Text(
+                        w.t("No filled entries found.", "Заполненные записи не найдены.", "Nu s-au găsit înregistrări completate."),
+                        Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else LessonButton(
+                    onClick = { onDraft?.invoke(rows) },
+                    enabled = !busy && !connecting, modifier = Modifier.fillMaxWidth(),
+                ) { Text(w.t("Review diary entries", "Посмотреть записи дневника", "Vezi înregistrările din agendă")) }
+            }
+        } else result?.let { ocr ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${ocr.source} · ${ocr.elapsedMs} ms", style = MaterialTheme.typography.titleMedium)
@@ -383,18 +436,25 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                     }
                 }
             }
-            LessonTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })
+            LessonTextField(value = text, onValueChange = { text = it }, enabled = !busy && !connecting, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text(w.t("Review and correct recognized text", "Проверьте и исправьте распознанный текст", "Verifică și corectează textul recunoscut")) })
             LessonButton(onClick = { onAnalyze(text) }, enabled = text.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Create diary records automatically", "Автоматически создать записи", "Creează automat înregistrări") else w.t("Review substitution suggestions", "Проверить черновики замен", "Verifică sugestiile de înlocuire"))
+                Text(w.t("Review substitution suggestions", "Проверить черновики замен", "Verifică sugestiile de înlocuire"))
             }
-            Text(if(purpose==DiaryScanPurpose.DIARY)w.t("AI suggestions are not saved automatically. Check the proposed dates, subjects, timetable, homework and grades before adding them.", "Предложения ИИ не сохраняются автоматически. Проверьте даты, предметы, расписание, задания и оценки перед добавлением.", "Sugestiile AI nu sunt salvate automat. Verifică datele, disciplinele, orarul, temele și notele înainte de a le adăuga.") else w.t("OCR is only a starting point. Nothing is written to your timetable until you review and save each suggestion.", "OCR — только черновик. В расписание ничего не попадёт, пока вы не проверите и не сохраните замену.", "OCR este doar un punct de pornire. Orarul nu se schimbă până nu verifici și salvezi fiecare sugestie."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (purpose == DiaryScanPurpose.DIARY && bitmap != null && configured && !busy && !connecting && !cooldownActive) {
+            val label = if (mode == ScanMode.LOCAL) w.t("Rotate 90° and scan", "Повернуть на 90° и распознать", "Rotește cu 90° și scanează")
+                else w.t("Rotate 90° and resend photo", "Повернуть на 90° и отправить фото снова", "Rotește cu 90° și retrimite fotografia")
+            LessonTextButton(onClick = { startScan(rotate = true) }) { Text(label) }
+        }
+        if (corrections.isNotEmpty()) LessonTextButton(onClick = {
+            DiaryHandwriting.clear(context)
+            corrections = emptyMap()
+        }) { Text(w.t("Clear remembered handwriting corrections", "Удалить запомненные исправления почерка", "Șterge corecturile memorate")) }
         LessonTextButton(onClick = onBack) { Text(w.t("Back", "Назад", "Înapoi")) }
     }
 }
 
-private fun decodeBounded(context: android.content.Context, uri: Uri): Bitmap {
-    val maxSide = 2200
+private fun decodeBounded(context: android.content.Context, uri: Uri, maxSide: Int): Bitmap {
     if (Build.VERSION.SDK_INT >= 28) {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -410,5 +470,5 @@ private fun decodeBounded(context: android.content.Context, uri: Uri): Bitmap {
     val image = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: error("Decode failed")
     val orientation = context.contentResolver.openInputStream(uri)?.use { androidx.exifinterface.media.ExifInterface(it).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL) } ?: 1
     val matrix = android.graphics.Matrix().apply { when (orientation) { 3 -> postRotate(180f); 6 -> postRotate(90f); 8 -> postRotate(270f) } }
-    return if (orientation == 1) image else Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true).also { image.recycle() }
+    return if (orientation == 1) image else Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true).also { if (it !== image) image.recycle() }
 }

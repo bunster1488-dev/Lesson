@@ -1,0 +1,414 @@
+<template>
+  <div class="screen" style="background-color: {{ theme.background }}">
+    <text class="title" style="color: {{ theme.text }}">{{ labels[view] || labels.title }}</text>
+    <scroll class="content" scroll-y="true">
+      <text class="hint" if="{{ feedback }}" style="color: {{ theme.accent }}">{{ feedback }}</text>
+      <div class="panel" if="{{ view === 'menu' }}">
+        <text class="subject" style="color: {{ theme.text }}">{{ subject }}</text>
+        <text class="hint" style="color: {{ theme.muted }}">{{ lessonSlot }}</text>
+        <div class="button" style="background-color: {{ theme.surface }}" onclick="startDetails">
+          <text class="text" style="color: {{ theme.text }}">{{ labels.details }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.surface }}" if="{{ choices.length }}" onclick="showPositions">
+          <text class="text" style="color: {{ theme.text }}">{{ labels.positions }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.surface }}" if="{{ lesson && !lesson.extra }}" onclick="showColors">
+          <text class="text" style="color: {{ theme.text }}">{{ labels.colors }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.surface }}" onclick="remove">
+          <text class="text" style="color: {{ theme.text }}">{{ lesson && lesson.extra ? labels.removeExtra : labels.remove }}</text>
+        </div>
+      </div>
+      <div class="panel" if="{{ view === 'details' }}">
+        <div class="field" style="background-color: {{ theme.surface }}" onclick="showName">
+          <text class="hint" style="color: {{ theme.muted }}">{{ lesson && lesson.extra ? labels.extraName : labels.name }}</text>
+          <text class="text" style="color: {{ theme.text }}">{{ subject || labels.enterName }}</text>
+        </div>
+        <div class="keys">
+          <div class="field time-field" style="background-color: {{ theme.surface }}" onclick="showTime('start')">
+            <text class="hint" style="color: {{ theme.muted }}">{{ labels.start }}</text>
+            <text class="text" style="color: {{ theme.text }}">{{ startLabel }}</text>
+          </div>
+          <div class="field time-field" style="background-color: {{ theme.surface }}" onclick="showTime('end')">
+            <text class="hint" style="color: {{ theme.muted }}">{{ labels.end }}</text>
+            <text class="text" style="color: {{ theme.text }}">{{ endLabel }}</text>
+          </div>
+        </div>
+        <div class="button" style="background-color: {{ theme.accent }}" onclick="review">
+          <text class="text" style="color: {{ theme.accentText }}">{{ labels.review }}</text>
+        </div>
+      </div>
+      <div class="panel" if="{{ view === 'name' }}">
+        <text class="subject" style="color: {{ theme.text }}">{{ nameInput || labels.enterName }}</text>
+        <div class="keys">
+          <div class="key" for="{{ tiles }}" tid="value" style="background-color: {{ theme.surface }}" onclick="key($item.value)">
+            <text class="text" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          </div>
+        </div>
+        <div class="keys">
+          <div class="key" style="background-color: {{ theme.raised }}" onclick="space"><text class="text" style="color: {{ theme.text }}">{{ labels.space }}</text></div>
+          <div class="key" style="background-color: {{ theme.raised }}" onclick="erase"><text class="text" style="color: {{ theme.text }}">⌫</text></div>
+          <div class="key" style="background-color: {{ theme.raised }}" onclick="changeKeyboard"><text class="text" style="color: {{ theme.text }}">{{ keyboardLabel }}</text></div>
+          <div class="key" style="background-color: {{ upper ? theme.tint : theme.raised }}" onclick="toggleCase"><text class="text" style="color: {{ theme.text }}">Aa</text></div>
+          <div class="key" style="background-color: {{ symbols ? theme.tint : theme.raised }}" onclick="toggleSymbols"><text class="text" style="color: {{ theme.text }}">123</text></div>
+          <div class="key" style="background-color: {{ theme.accent }}" onclick="applyName"><text class="text" style="color: {{ theme.accentText }}">{{ labels.done }}</text></div>
+        </div>
+      </div>
+      <div class="panel" if="{{ view === 'time' }}">
+        <text class="subject" style="color: {{ theme.text }}">{{ labels[timeField] }} · {{ timeLabel }}</text>
+        <div class="keys">
+          <div class="key" style="background-color: {{ theme.raised }}" onclick="minus"><text class="text" style="color: {{ theme.text }}">−</text></div>
+          <div class="key" style="background-color: {{ theme.surface }}" onclick="toggleStep"><text class="text" style="color: {{ theme.text }}">{{ step }} {{ labels.minute }}</text></div>
+          <div class="key" style="background-color: {{ theme.raised }}" onclick="plus"><text class="text" style="color: {{ theme.text }}">+</text></div>
+        </div>
+        <div class="button" style="background-color: {{ theme.accent }}" onclick="applyTime">
+          <text class="text" style="color: {{ theme.accentText }}">{{ labels.done }}</text>
+        </div>
+      </div>
+      <div class="panel" if="{{ view === 'positions' }}">
+        <text class="hint" style="color: {{ theme.muted }}">{{ choices.length ? labels.positionHint : labels.noPositions }}</text>
+        <div class="field" for="{{ choices }}" tid="editId" style="background-color: {{ theme.surface }}" onclick="move($item.editId)">
+          <text class="text" style="color: {{ theme.text }}">{{ $item.slot }}</text>
+          <text class="hint" style="color: {{ theme.muted }}">{{ $item.subject }}</text>
+        </div>
+      </div>
+      <div class="panel" if="{{ view === 'colors' }}">
+        <text class="hint" style="color: {{ theme.muted }}">{{ labels.colorScope }}</text>
+        <div class="keys">
+          <div class="color-choice" for="{{ palette }}" tid="color" style="background-color: {{ theme.surface }}" onclick="chooseColor($item.color)">
+            <div class="swatch" style="background-color: {{ $item.color }}"></div>
+            <text class="color-name" style="color: {{ theme.text }}">{{ $item.label }}{{ $item.current ? ' ✓' : '' }}</text>
+          </div>
+        </div>
+      </div>
+      <div class="panel" if="{{ view === 'confirm' }}">
+        <text class="subject" style="color: {{ theme.text }}">{{ confirmationTitle }}</text>
+        <text class="hint" style="color: {{ theme.muted }}">{{ confirmationLabel }}</text>
+        <text class="hint" style="color: {{ theme.muted }}">{{ repeatLabel }}</text>
+        <div class="button" style="background-color: {{ theme.accent }}" onclick="send">
+          <text class="text" style="color: {{ theme.accentText }}">{{ confirmation && (confirmation.action === 'DELETE' || confirmation.action === 'DELETE_EXTRA') ? labels.deleteConfirm : labels.save }}</text>
+        </div>
+      </div>
+    </scroll>
+    <div class="footer" style="background-color: {{ theme.background }}">
+      <div class="button" style="background-color: {{ theme.raised }}" onclick="back">
+        <text class="text" style="color: {{ theme.text }}">{{ labels.back }}</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import storage from '@system.storage'
+import { keyboardTiles, nextLanguage } from '../../common/chat-keyboard'
+import { openScheduleLink, readSavedSchedule } from '../../common/schedule-link'
+import { SUBJECT_COLORS, canEditExtras, createEdit, newEditId, decodeEditResult, extraEditRef, schoolPositions, editLock, suggestedTime } from '../../common/schedule-edit'
+import { sharedInterconnect } from '../../common/interconnect-hub'
+import { resolveWearTheme, wearMinute } from '../../common/wear-theme'
+
+const words = {
+  ru: { title: 'Правка расписания', details: 'Название и время', name: 'Предмет', time: 'Время', positions: 'Изменить порядок',
+    extraName: 'Название', extraOnce: 'Разовое допзанятие.', extraRepeat: 'Время изменится для этого дня недели. Название — для всей серии.',
+    colors: 'Цвет предмета', colorScope: 'Цвет изменится во всех уроках этого предмета.',
+    colorNames: ['Исходный', 'Зелёный', 'Голубой', 'Персиковый', 'Лиловый', 'Розовый', 'Бирюзовый'],
+    enterName: 'Введите название', space: 'Пробел', start: 'Начало', end: 'Конец', minute: 'мин', done: 'Готово',
+    review: 'Проверить правку', remove: 'Удалить урок', confirm: 'Подтверждение', save: 'Сохранить в Lesson', back: 'Назад',
+    waiting: 'Сохраняем в Lesson…', saved: 'Сохранено в Lesson', stale: 'Расписание изменилось. Откройте его заново.',
+    conflict: 'Это время или место занято в повторяющемся расписании.',
+    failed: 'Нет подтверждения. Проверьте расписание перед новой попыткой.',
+    disabled: 'Включите правки в LessWear на телефоне.', protected: 'Этот день защищён. Правки доступны на телефоне.',
+    invalid: 'Проверьте название и время.', positionHint: 'Выберите номер и его время. Уроки между позициями сдвинутся.',
+    noPositions: 'В этот день нет других позиций.', removeQuestion: 'Удалить повторяющийся урок?',
+    removeExtra: 'Удалить допзанятие', deleteConfirm: 'Удалить',
+    removeOnce: 'Удалить это допзанятие?', removeSeries: 'Удалить всю серию допзанятий?', updatePhone: 'Обновите Lesson на телефоне, затем синхронизируйте расписание.',
+    repeats: { WEEKLY: 'Каждую неделю', WEEK_A: 'Неделя A', WEEK_B: 'Неделя B' }, recurring: 'Меняется повторяющееся расписание.' },
+  en: { title: 'Edit timetable', details: 'Name and time', name: 'Subject', time: 'Time', positions: 'Change order',
+    extraName: 'Name', extraOnce: 'One-time extra class.', extraRepeat: 'Time changes for this weekday. Name changes for the whole series.',
+    colors: 'Subject color', colorScope: 'The color changes for every lesson of this subject.',
+    colorNames: ['Default', 'Green', 'Blue', 'Peach', 'Lavender', 'Pink', 'Teal'],
+    enterName: 'Enter a name', space: 'Space', start: 'Start', end: 'End', minute: 'min', done: 'Done',
+    review: 'Review change', remove: 'Delete lesson', confirm: 'Confirm change', save: 'Save to Lesson', back: 'Back',
+    waiting: 'Saving in Lesson…', saved: 'Saved in Lesson', stale: 'The timetable changed. Open it again.',
+    conflict: 'This time or position clashes with the recurring timetable.',
+    failed: 'No confirmation. Check the timetable before trying again.',
+    disabled: 'Enable editing in LessWear on your phone.', protected: 'This day is protected. Edit on your phone.',
+    invalid: 'Check the name and times.', positionHint: 'Choose a number and its time. Lessons in between will shift.',
+    noPositions: 'This day has no other positions.', removeQuestion: 'Delete this recurring lesson?',
+    removeExtra: 'Delete extra class', deleteConfirm: 'Delete',
+    removeOnce: 'Delete this extra class?', removeSeries: 'Delete the entire extra class series?', updatePhone: 'Update Lesson on your phone, then sync the timetable.',
+    repeats: { WEEKLY: 'Every week', WEEK_A: 'Week A', WEEK_B: 'Week B' }, recurring: 'Changes the recurring timetable.' },
+  ro: { title: 'Editează orarul', details: 'Nume și oră', name: 'Materie', time: 'Oră', positions: 'Schimbă ordinea',
+    extraName: 'Nume', extraOnce: 'Lecție suplimentară unică.', extraRepeat: 'Ora se schimbă pentru această zi. Numele se schimbă în toată seria.',
+    colors: 'Culoarea materiei', colorScope: 'Culoarea se schimbă pentru toate lecțiile acestei materii.',
+    colorNames: ['Implicită', 'Verde', 'Albastru', 'Piersică', 'Liliachiu', 'Roz', 'Turcoaz'],
+    enterName: 'Introdu numele', space: 'Spațiu', start: 'Început', end: 'Sfârșit', minute: 'min', done: 'Gata',
+    review: 'Verifică', remove: 'Șterge lecția', confirm: 'Confirmă', save: 'Salvează în Lesson', back: 'Înapoi',
+    waiting: 'Se salvează în Lesson…', saved: 'Salvat în Lesson', stale: 'Orarul s-a schimbat. Redeschide-l.',
+    conflict: 'Ora sau poziția se suprapune cu orarul recurent.',
+    failed: 'Lipsește confirmarea. Verifică orarul înainte să încerci din nou.',
+    disabled: 'Permite editarea în LessWear pe telefon.', protected: 'Această zi este protejată. Editează pe telefon.',
+    invalid: 'Verifică numele și orele.', positionHint: 'Alege un număr și ora lui. Lecțiile dintre poziții se deplasează.',
+    noPositions: 'Această zi nu are alte poziții.', removeQuestion: 'Ștergi această lecție recurentă?',
+    removeExtra: 'Șterge lecția suplimentară', deleteConfirm: 'Șterge',
+    removeOnce: 'Ștergi această lecție suplimentară?', removeSeries: 'Ștergi toată seria de lecții suplimentare?', updatePhone: 'Actualizează Lesson pe telefon, apoi sincronizează orarul.',
+    repeats: { WEEKLY: 'În fiecare săptămână', WEEK_A: 'Săptămâna A', WEEK_B: 'Săptămâna B' }, recurring: 'Modifică orarul recurent.' }
+}
+
+function slot(lesson) {
+  return '№' + lesson.position + ' · ' + wearMinute(lesson.start) + '–' + wearMinute(lesson.end)
+}
+
+export default {
+  public: { date: '', row: '', kind: 'lesson' },
+  private: {
+    theme: resolveWearTheme(null), labels: words.ru, snapshot: null, day: null, lesson: null, choices: [], palette: [],
+    view: 'loading', subject: '', lessonSlot: '', start: 480, end: 525, startLabel: '', endLabel: '', extraRepeat: '',
+    nameInput: '', keyboard: 'ru', keyboardLabel: 'RU', group: '', tiles: [], upper: false, symbols: false,
+    timeField: 'start', timeInput: 480, timeLabel: '', step: 5,
+    confirmation: null, confirmationTitle: '', confirmationLabel: '', repeatLabel: '', returnView: '',
+    pending: null, feedback: '', connection: null, scheduleLink: null, timer: null, generation: 0
+  },
+  onShow() {
+    const generation = ++this.generation
+    const load = () => sharedInterconnect(() => require('@system.interconnect'))
+    this.scheduleLink = openScheduleLink(storage, load, () => {})
+    if (this.view !== 'loading') return
+    readSavedSchedule(storage, snapshot => {
+      if (generation !== this.generation || this.view !== 'loading') return
+      this.snapshot = snapshot
+      this.theme = resolveWearTheme(snapshot && snapshot.value)
+      this.labels = words[this.theme.language]
+      this.keyboard = this.theme.language
+      this.day = snapshot && snapshot.value.days.find(day => day.date === this.date)
+      if (!this.day) { this.showResult('stale'); return }
+      const extra = this.kind === 'extra'
+      if (!(extra ? canEditExtras(this.day) : this.day.editable)) {
+        this.showResult(editLock(this.day) === 'permission' ? 'disabled' : 'protected')
+        return
+      }
+      const positions = schoolPositions(this.day.lessons)
+      this.lesson = extra
+        ? this.day.lessons.find(item => {
+          const ref = extraEditRef(item)
+          return ref && ref.id === this.row
+        }) || null
+        : positions.find(item => item.editId && item.editId === this.row) || null
+      if ((this.row || extra) && !this.lesson) { this.showResult('stale'); return }
+      if (extra) {
+        this.extraRepeat = extraEditRef(this.lesson).repeat
+        this.subject = this.lesson.subject
+        this.lessonSlot = wearMinute(this.lesson.start) + '–' + wearMinute(this.lesson.end)
+        this.show('menu')
+        return
+      }
+      if (this.lesson) {
+        this.lessonSlot = slot(this.lesson) + ' · ' + this.labels.repeats[this.lesson.repeat]
+        this.choices = positions.filter(item => item.editId && item.editId !== this.row)
+          .map(item => ({ ...item, slot: slot(item) }))
+        this.startDetails()
+        this.show('menu')
+      } else {
+        const time = suggestedTime(this.day.lessons)
+        this.start = time.start
+        this.end = time.end
+        this.updateLabels()
+        this.show('details')
+      }
+    })
+  },
+  onHide() { this.stop() },
+  onDestroy() { this.stop() },
+  stop() {
+    this.generation++
+    if (this.scheduleLink) this.scheduleLink.stop()
+    this.scheduleLink = null
+    this.closeRequest()
+    if (this.pending) {
+      this.pending = null
+      this.showResult('failed')
+    }
+  },
+  closeRequest() {
+    if (this.timer !== null) clearTimeout(this.timer)
+    this.timer = null
+    if (this.connection) this.connection.onmessage = null
+    this.connection = null
+  },
+  show(view) {
+    this.feedback = ''
+    this.view = view
+  },
+  showResult(status) {
+    this.view = 'result'
+    this.feedback = this.labels[status] || this.labels.failed
+  },
+  startDetails() {
+    this.subject = this.lesson.subject
+    this.start = this.lesson.start
+    this.end = this.lesson.end
+    this.updateLabels()
+    this.show('details')
+  },
+  showName() {
+    this.nameInput = this.subject
+    this.group = ''
+    this.symbols = false
+    this.upper = !this.nameInput
+    this.refreshKeys()
+    this.show('name')
+  },
+  refreshKeys() {
+    this.tiles = keyboardTiles(this.keyboard, this.symbols, this.upper, this.group)
+    this.keyboardLabel = this.keyboard.toUpperCase()
+  },
+  key(value) {
+    if (this.group || this.symbols) {
+      if (this.nameInput.length + value.length <= 40) this.nameInput += value
+      this.group = ''
+      this.upper = false
+    } else this.group = value
+    this.refreshKeys()
+  },
+  erase() {
+    this.nameInput = Array.from(this.nameInput).slice(0, -1).join('')
+    this.group = ''
+    this.refreshKeys()
+  },
+  space() {
+    if (this.nameInput.length < 40) this.nameInput += ' '
+    this.group = ''
+    this.refreshKeys()
+  },
+  changeKeyboard() { this.keyboard = nextLanguage(this.keyboard); this.group = ''; this.refreshKeys() },
+  toggleCase() { this.upper = !this.upper; this.symbols = false; this.refreshKeys() },
+  toggleSymbols() { this.symbols = !this.symbols; this.group = ''; this.refreshKeys() },
+  applyName() { this.subject = this.nameInput.trim(); this.show('details') },
+  showTime(field) {
+    this.timeField = field
+    this.timeInput = field === 'start' ? this.start : this.end
+    this.timeLabel = wearMinute(this.timeInput)
+    this.show('time')
+  },
+  toggleStep() { this.step = this.step === 5 ? 15 : this.step === 15 ? 1 : 5 },
+  minus() { this.shift(-this.step) },
+  plus() { this.shift(this.step) },
+  shift(delta) {
+    const minimum = this.timeField === 'start' ? 0 : 1
+    const maximum = this.timeField === 'start' ? 1439 : 1440
+    this.timeInput = Math.max(minimum, Math.min(maximum, this.timeInput + delta))
+    this.timeLabel = wearMinute(this.timeInput)
+  },
+  applyTime() {
+    if (this.timeField === 'start') this.start = this.timeInput
+    else this.end = this.timeInput
+    this.updateLabels()
+    this.show('details')
+  },
+  updateLabels() {
+    this.startLabel = (this.lesson && this.lesson.approxStart ? '≈' : '') + wearMinute(this.start)
+    this.endLabel = (this.lesson && this.lesson.approxEnd ? '≈' : '') + wearMinute(this.end)
+  },
+  review() {
+    const subject = this.subject.trim()
+    const fields = { start: this.start, end: this.end }
+    if (!this.lesson || subject !== this.lesson.subject) fields.subject = subject
+    const action = this.lesson ? (this.lesson.extra ? 'UPDATE_EXTRA' : 'UPDATE') : 'ADD'
+    this.prepare(action, subject, this.startLabel + '–' + this.endLabel, fields)
+  },
+  showPositions() { this.show('positions') },
+  showColors() {
+    const current = (this.lesson.color || SUBJECT_COLORS[0]).toUpperCase()
+    this.palette = SUBJECT_COLORS.map((color, index) => ({
+      color, label: this.labels.colorNames[index], current: color === current
+    }))
+    this.show('colors')
+  },
+  chooseColor(color) {
+    const choice = this.palette.find(item => item.color === color)
+    if (choice) this.prepare('COLOR', this.lesson.subject, choice.label, { color })
+  },
+  move(editId) {
+    const target = this.choices.find(item => item.editId === editId)
+    if (!target) return
+    this.prepare('MOVE', this.lesson.subject, '№' + this.lesson.position + ' → ' + target.slot, { other: editId })
+  },
+  remove() {
+    const extra = this.lesson.extra
+    if (extra && this.snapshot.value.extraDelete !== true) {
+      this.feedback = this.labels.updatePhone
+      return
+    }
+    const warning = extra ? (this.extraRepeat === 'ONCE' ? this.labels.removeOnce : this.labels.removeSeries) :
+      this.labels.removeQuestion
+    this.prepare(extra ? 'DELETE_EXTRA' : 'DELETE', this.lesson.subject, warning, {})
+  },
+  prepare(action, title, label, fields) {
+    const request = createEdit(this.snapshot, this.day, action, { ...fields, row: this.row }, newEditId())
+    if (!request) { this.feedback = this.labels.invalid; return }
+    this.returnView = this.view
+    this.confirmation = request
+    this.confirmationTitle = title
+    this.confirmationLabel = label
+    this.repeatLabel = action === 'UPDATE_EXTRA' ? (this.extraRepeat === 'ONCE' ? this.labels.extraOnce : this.labels.extraRepeat) :
+      action === 'DELETE_EXTRA' ? '' : action === 'MOVE' ? this.labels.positionHint :
+      action === 'COLOR' ? this.labels.colorScope : this.labels.recurring
+    this.show('confirm')
+  },
+  send() {
+    if (!this.confirmation || this.pending) return
+    const request = this.confirmation
+    this.pending = request.messageId
+    this.confirmation = null
+    this.showResult('waiting')
+    const generation = this.generation
+    const finish = status => {
+      if (generation !== this.generation || this.pending !== request.messageId) return
+      this.closeRequest()
+      this.pending = null
+      const result = status.toLowerCase()
+      if (result === 'conflict') this.view = this.returnView
+      this.feedback = this.labels[result] || this.labels.failed
+    }
+    try {
+      this.connection = sharedInterconnect(() => require('@system.interconnect')).instance()
+      if (!this.connection) { finish('FAILED'); return }
+      this.connection.onmessage = event => {
+        const result = decodeEditResult(event && event.data, request.messageId)
+        if (result) finish(result)
+      }
+      this.timer = setTimeout(() => finish('FAILED'), 17000)
+      this.connection.send({ data: JSON.stringify(request), fail: () => finish('FAILED') })
+    } catch (_) { finish('FAILED') }
+  },
+  back() {
+    if (this.pending) return
+    if (this.view === 'confirm') {
+      this.confirmation = null
+      this.show(this.returnView)
+    } else if (this.view === 'name' || this.view === 'time') this.show('details')
+    else if (this.view === 'positions' || this.view === 'colors' ||
+      (this.view === 'details' && this.lesson)) this.show('menu')
+    else router.back()
+  }
+}
+</script>
+
+<style>
+.screen { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
+.title { width: 100%; font-size: 14px; font-weight: bold; margin-bottom: 5px; flex-shrink: 0; }
+.content { flex: 1; width: 100%; height: 0px; flex-direction: column; }
+.panel { width: 100%; flex-direction: column; flex-shrink: 0; }
+.subject { width: 100%; font-size: 13px; font-weight: bold; margin-bottom: 4px; flex-shrink: 0; }
+.hint { width: 100%; font-size: 10px; margin-bottom: 4px; flex-shrink: 0; }
+.button { width: 100%; min-height: 34px; padding: 4px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
+.field { width: 100%; min-height: 36px; padding: 5px 7px; margin-bottom: 4px; border-radius: 8px; flex-direction: column; justify-content: center; flex-shrink: 0; }
+.time-field { width: 48%; }
+.keys { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.key { width: 32%; height: 34px; margin-bottom: 4px; border-radius: 7px; align-items: center; justify-content: center; flex-shrink: 0; }
+.color-choice { width: 48%; min-height: 34px; padding: 4px; margin-bottom: 4px; border-radius: 7px; align-items: center; flex-shrink: 0; }
+.swatch { width: 13px; height: 13px; margin-right: 3px; border-radius: 6px; flex-shrink: 0; }
+.color-name { flex: 1; min-width: 0px; font-size: 10px; }
+.text { font-size: 12px; }
+.footer { width: 100%; padding-top: 4px; flex-direction: column; flex-shrink: 0; }
+</style>

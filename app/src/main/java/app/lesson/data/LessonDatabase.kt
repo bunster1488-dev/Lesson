@@ -11,6 +11,11 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import app.lesson.alarmless.AlarmDeckSubjectEntity
+import app.lesson.alarmless.AlarmLessDao
+import app.lesson.alarmless.AlarmLessEntity
+import app.lesson.alarmless.AlarmOccurrenceEntity
+import app.lesson.alarmless.AlarmReviewEntity
 import app.lesson.lesscards.LessCardsCardEntity
 import app.lesson.lesscards.LessCardsDao
 import app.lesson.lesscards.LessCardsDeckEntity
@@ -55,6 +60,16 @@ interface LessonDao {
     suspend fun deleteTemporaryBellOverride(epochDay: Long)
     @Query("DELETE FROM temporary_bell_overrides")
     suspend fun clearTemporaryBellOverrides()
+    @Query("SELECT MAX(epochDay) FROM study_schedule_history")
+    suspend fun latestStudyScheduleDay(): Long?
+    @Query("SELECT * FROM study_schedule_history WHERE epochDay = :epochDay")
+    suspend fun studyScheduleForDay(epochDay: Long): StudyScheduleHistoryEntity?
+    @Query("SELECT * FROM study_schedule_history WHERE epochDay BETWEEN :first AND :last ORDER BY epochDay")
+    suspend fun studySchedules(first: Long, last: Long): List<StudyScheduleHistoryEntity>
+    @Upsert suspend fun saveStudySchedule(snapshot: StudyScheduleHistoryEntity)
+    @Upsert suspend fun restoreStudySchedules(snapshots: List<StudyScheduleHistoryEntity>)
+    @Query("DELETE FROM study_schedule_history")
+    suspend fun clearStudyScheduleHistory()
 
     @Query("SELECT EXISTS(SELECT 1 FROM lesson_day_closures WHERE epochDay = :epochDay)")
     suspend fun isLessonDayClosed(epochDay: Long): Boolean
@@ -204,18 +219,22 @@ interface LessonDao {
 @Database(entities = [SubjectEntity::class, LessonEntity::class, HomeworkEntity::class,
     GradeEntity::class, NoteEntity::class, BookEntity::class, LessonDayClosureEntity::class,
     LessCardsDeckEntity::class, LessCardsCardEntity::class, BookTextIndexEntity::class, BookTextPageEntity::class,
-    LessonAiSessionEntity::class, TemporaryBellOverrideEntity::class, ScheduleChangeEntity::class],
-    version = 12, exportSchema = true,
+    LessonAiSessionEntity::class, TemporaryBellOverrideEntity::class, ScheduleChangeEntity::class,
+    StudyScheduleHistoryEntity::class, AlarmLessEntity::class, AlarmOccurrenceEntity::class,
+    AlarmReviewEntity::class, AlarmDeckSubjectEntity::class],
+    version = 14, exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10),
-        AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)
+        AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12),
+        AutoMigration(from = 12, to = 13), AutoMigration(from = 13, to = 14)
     ])
 abstract class LessonDatabase : RoomDatabase() {
     abstract fun dao(): LessonDao
     abstract fun lessCardsDao(): LessCardsDao
+    abstract fun alarmLessDao(): AlarmLessDao
 
     companion object {
         @Volatile private var instance: LessonDatabase? = null

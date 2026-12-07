@@ -94,7 +94,7 @@ internal fun MathAiExplanation(input: String, result: MathResult, schoolClass: S
             "Комментарии ИИ · вычисление выше проверено отдельно", "Comentarii AI · calculul de mai sus a fost verificat separat"),
             style = MaterialTheme.typography.labelMedium)
         comments.toSortedMap().forEach { (index, text) ->
-            Text("${index + 1}. $text", style = MaterialTheme.typography.bodyMedium)
+            LessonMarkdown("${index + 1}. $text", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

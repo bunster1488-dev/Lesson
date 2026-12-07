@@ -25,7 +25,12 @@ class LessonViewModel(application:Application):AndroidViewModel(application) {
         }
     }
     private fun <T> safe(flow:Flow<T>)=flow.catch{error->if(error is CancellationException)throw error;errors.tryEmit(Unit)}
-    val preferences = safe(prefs.flow).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Preferences())
+    // The initial null prevents a screen composed with default colors and language on a cold start.
+    val preferences = prefs.flow.catch { error ->
+        if (error is CancellationException) throw error
+        errors.tryEmit(Unit)
+        emit(Preferences())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val subjects = safe(dao.observeSubjects()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val lessons = safe(dao.observeLessons()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val closedLessonDays = safe(dao.observeClosedLessonDays()).map { it.toSet() }

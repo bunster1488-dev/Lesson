@@ -65,18 +65,21 @@ internal object AiContextEngine {
 
     fun userMessage(
         question: String, context: AiStudyContext, history: List<Pair<String, String>>, attachmentText: String,
-        studentAnswer: String? = null,
+        studentAnswer: String? = null, historyLimit: Int = 3, smartToday: SmartTodayTutorInput? = null,
+        compactSmartToday: Boolean = false,
     ): String {
-        val payload = AiContextCodec.details(context)
+        val payload = AiContextCodec.details(if (compactSmartToday) context.copy(topic = context.topic.take(80)) else context)
             // UI drafts are capped separately. The existing diary entry point also passes bounded OCR.
             .put("question", question.trim().take(24_000))
         studentAnswer?.let { payload.put("studentAnswer", it.trim().take(4000)) }
+        smartToday?.let { payload.put("smartToday", it.data(compactSmartToday)) }
         if (history.isNotEmpty()) payload.put("recentExchanges", JSONArray().apply {
-            history.takeLast(3).forEach { (q, a) ->
-                put(JSONObject().put("question", q.take(400)).put("answer", a.take(600)))
+            history.takeLast(historyLimit).forEach { (q, a) ->
+                put(JSONObject().put("question", q.take(if (compactSmartToday) 140 else 400))
+                    .put("answer", a.take(if (compactSmartToday) 160 else 600)))
             }
         })
-        if (attachmentText.isNotBlank()) payload.put("attachmentData", attachmentText.take(6_000))
+        if (attachmentText.isNotBlank()) payload.put("attachmentData", attachmentText.take(if (compactSmartToday) 900 else 6_000))
         return payload.toString()
     }
 

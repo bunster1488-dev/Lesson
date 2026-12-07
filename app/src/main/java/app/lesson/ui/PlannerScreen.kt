@@ -157,6 +157,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onAddAssignmentStep: (HomeworkEntity, String) -> Unit = { _, _ -> },
     onAssignmentStudyPack: ((HomeworkEntity) -> Unit)? = null,
     onAssignmentMath: ((HomeworkEntity) -> Unit)? = null,
+    homeworkPageAction: @Composable (HomeworkEntity) -> Unit = {},
     onTodayStudyPack: ((SubjectEntity?) -> Unit)? = null,
     smartToday: (@Composable () -> Unit)? = null,
 ) {
@@ -341,6 +342,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                             }
                         }
                     }
+                    if (!todayMode && task.kind == "HOMEWORK") homeworkPageAction(task)
                     ItemMenu({ onEdit(EditRequest("homework", task)) }, { onDelete(task) },
                         w.t("Suggest subtasks with AI", "Предложить подзадачи с ИИ", "Sugerează subsarcini cu AI") to { onSuggestSteps(task) },
                         modifier = Modifier.testTag("assignment-actions-${task.id}"),

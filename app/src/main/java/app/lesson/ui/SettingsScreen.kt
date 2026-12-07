@@ -46,7 +46,8 @@ import java.time.LocalDate
     onOpenAiProvider: () -> Unit = {},
     onReplayGuide: () -> Unit = {},
     onOpenUpdates: () -> Unit = {},
-    onSaveProfile: (String, String) -> Unit = { name, schoolClass -> onChange(p.copy(studentName = name, schoolClass = schoolClass)) }
+    onSaveProfile: (String, String) -> Unit = { name, schoolClass -> onChange(p.copy(studentName = name, schoolClass = schoolClass)) },
+    onOpenTimetable: (() -> Unit)? = null,
 ) {
     val w=LocalWords.current
     var shortStartDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
@@ -72,6 +73,7 @@ import java.time.LocalDate
         SettingsCategory(w.t("Data and backups", "Данные и резервные копии", "Date și copii"), w.t("Backup, export, import, restore", "Резервная копия, экспорт, импорт, восстановление", "Copie de siguranță, export, import, restaurare"), SettingsSymbol.Backup),
         SettingsCategory(w.t("System access", "Системные разрешения", "Acces sistem"), w.t("Battery, reminders, notification permissions", "Батарея, напоминания, разрешения, уведомления, фон", "Baterie, mementouri, notificări, permisiuni"), SettingsSymbol.Access),
         SettingsCategory(w.t("Updates", "Обновления", "Actualizări"), w.t("Version, GitHub, release notes", "Версия, GitHub, что нового", "Versiune, GitHub, noutăți"), SettingsSymbol.Backup),
+        SettingsCategory("Lesson Wear", w.t("Band, Bluetooth, timetable", "Браслет, Bluetooth, расписание", "Brățară, Bluetooth, orar"), SettingsSymbol.Access),
     )
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -353,6 +355,7 @@ import java.time.LocalDate
         SettingsGroup(sections[9], query) {
             app.lesson.system.SystemSettings(hasTimetableData)
         }
+        SettingsGroup(sections[11], query) { WearScheduleSettings(onOpenTimetable = onOpenTimetable) }
         SettingsGroup(sections[10], query) {
             Text("Lesson ${app.lesson.BuildConfig.VERSION_NAME}")
             LessonOutlinedButton(onClick = onOpenUpdates, modifier = Modifier.fillMaxWidth()) {

@@ -66,18 +66,30 @@ function dateKey(now) {
 }
 
 function getScheduleState(schedule, now) {
-  const secondsOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
   const dated = Array.isArray(schedule) && schedule.some(item => item && typeof item.date === 'string')
   const datedDay = dated ? validateDatedSchedule(schedule).find(item => item.date === dateKey(now)) : null
   const lessons = dated
     ? (datedDay ? datedDay.lessons : [])
     : (schedule === DEFAULT_WEEKLY_SCHEDULE ? schedule : validateSchedule(schedule))
       .filter(item => item.day === now.getDay())
+  return getLessonState(lessons, now)
+}
+
+function getLessonState(lessons, now) {
+  const secondsOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
   const active = lessons.find(item => secondsOfDay >= item.start * 60 && secondsOfDay < item.end * 60) || null
   const next = active
     ? lessons.find(item => item.start >= active.end) || null
     : lessons.find(item => item.start * 60 > secondsOfDay) || null
-  const previous = active ? null : [...lessons].reverse().find(item => item.end * 60 <= secondsOfDay) || null
+  let previous = null
+  if (!active) {
+    for (let index = lessons.length - 1; index >= 0; index--) {
+      if (lessons[index].end * 60 <= secondsOfDay) {
+        previous = lessons[index]
+        break
+      }
+    }
+  }
   const isBreak = !active && !!previous && !!next
   const isUpcoming = !active && !isBreak && !!next
   const remainingSeconds = active
@@ -100,8 +112,6 @@ function getScheduleState(schedule, now) {
 }
 
 const EDITED_WEEK_KEY = 'lesson-edited-week-v1'
-const SUBJECTS = Array.from(new Set(DEFAULT_WEEKLY_SCHEDULE.map(item => item.subject))).sort()
-
 function orderDay(rows) {
   return rows.slice().sort((a, b) => a.start - b.start).map((item, index) => ({
     ...item, number: index + 1
@@ -127,4 +137,4 @@ function editedDay(week, day) {
   return week[day] || DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === day)
 }
 
-module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, EDITED_WEEK_KEY, SUBJECTS, orderDay, readEditedWeek, editedDay }
+module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, getLessonState, dateKey, EDITED_WEEK_KEY, readEditedWeek, editedDay }

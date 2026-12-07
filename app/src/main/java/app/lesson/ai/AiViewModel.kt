@@ -9,11 +9,13 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.os.Environment
 import android.os.Process
+import android.os.SystemClock
 import androidx.room.withTransaction
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonAiSessionEntity
 import app.lesson.library.DocumentTextExtraction
 import app.lesson.library.LocalDocumentText
+import app.lesson.visual.VisualSpec
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -396,7 +399,11 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         proposalTargets: Set<AiProposalTarget> = emptySet(),
         studentAnswer: String? = null,
         studySessionKey: String? = null,
+        wearRemoteConfig: RemoteAiConfig? = null,
+        smartToday: SmartTodayTutorInput? = null,
         saveStructured: (suspend (AiStructuredResult) -> Unit)? = null,
+        chatInteractive: Boolean = false,
+        saveInterrupted: (suspend (String, String) -> Unit)? = null,
         saveAnswer: (suspend (String) -> Unit)? = null,
     ) {
         if (mutable.value.busy || prompt.isBlank()) return
@@ -410,6 +417,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         val useAutomaticSources = context == null && !allowRemote && mode == AiMode.TUTOR
         val remoteConfig = if (allowRemote) runCatching {
             when {
+                wearRemoteConfig != null && mode in setOf(AiMode.WEAR_CHAT, AiMode.WEAR_TEXT) -> wearRemoteConfig
                 chatRemoteProfile != null -> RemoteAiConfigStore.loadNamed(app, chatRemoteProfile)
                 mutable.value.remoteEnabled -> RemoteAiConfigStore.load(app)
                 else -> null
@@ -459,7 +467,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG, phase = AiSessionPhase.FAILED) }
             return
         }
-        if (selectedAttachments.any { (it.mimeType.startsWith("image/", true) || it.pdfPage != null) } && !useRemote) {
+        if (!useRemote && selectedAttachments.any {
+            it.pdfPage != null || (smartToday == null && it.mimeType.startsWith("image/", true))
+        }) {
             mutable.update { it.copy(problem = AiProblem.ATTACHMENT, errorDetail = "Image attachments require an enabled remote vision model and explicit cloud consent.") }
             return
         }
@@ -469,7 +479,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         }
         val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote,
             includeVisualBookPages, selectedAttachments, webSearchLanguage, context, mode, selectedMaterials,
-            proposalTargets, chatHistory, chatRemoteProfile, requireRemote, studentAnswer, studySessionKey, saveStructured, saveAnswer)
+            proposalTargets, chatHistory, chatRemoteProfile, requireRemote, studentAnswer, studySessionKey,
+            wearRemoteConfig, smartToday, saveStructured, chatInteractive, saveInterrupted, saveAnswer)
         pendingRequest = requestSpec
         mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, phase = AiSessionPhase.PREPARING) }
         activeSession?.let { session ->
@@ -480,13 +491,23 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         val operationCancellation = AtomicBoolean(false)
         cancelled = operationCancellation
         worker.execute {
+            var retainedText = ""
+            fun preserveInterrupted(reason: String) {
+                try {
+                    if (saveInterrupted != null) kotlinx.coroutines.runBlocking { saveInterrupted(retainedText, reason) }
+                } catch (_: Exception) {
+                    mutable.update { it.copy(problem = AiProblem.STORAGE) }
+                }
+            }
             try {
                 val localSnippets = kotlinx.coroutines.runBlocking {
                     preparationJob = coroutineContext[kotlinx.coroutines.Job]
                     try {
                         if (operationCancellation.get()) throw CancellationException()
                         when {
-                            textContext.sources.isNotEmpty() -> libraryContext.resolve(prompt, textContext, selectedMaterials, packSourceLimit)
+                            textContext.sources.isNotEmpty() -> libraryContext.resolve(
+                                prompt, textContext, selectedMaterials, packSourceLimit, indexedOnly = mode == AiMode.FIND_HOMEWORK_PAGE,
+                            )
                             useAutomaticSources && (useNotes || useTextbooks) ->
                                 libraryContext.suggest(prompt, studyContext, subjectId, useNotes, useTextbooks)
                             else -> emptyList()
@@ -507,7 +528,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 } else emptyList()
                 val snippets = (localSnippets + webSnippets.mapIndexed { index, source -> source.copy(explicitSourceId = "web:${index + 1}") })
                     .take(packSourceLimit)
-                val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation)
+                val preparedAttachments = prepareChatAttachments(selectedAttachments, useRemote, operationCancellation,
+                    readImagesOnDevice = smartToday != null)
                 val pageImages = if (useRemote && includeVisualBookPages) renderRelevantBookPages(snippets, operationCancellation) else emptyList()
                 val imagesUsed = preparedAttachments.images.mapNotNull { it.sourceId }.toSet()
                 require(!spec.needsSource || snippets.isNotEmpty() || imagesUsed.isNotEmpty()) { "CONTEXT_SOURCE_UNAVAILABLE" }
@@ -516,14 +538,32 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 val historyInput = chatHistory.filter { it.answer.isNotBlank() }.map { it.question to it.answer } +
                     if (useRemote) emptyList() else activeSession?.turns.orEmpty().map { it.question to it.answer }
                 val targets = kotlinx.coroutines.runBlocking { libraryContext.existingTargets(proposalTargets) }
+                val localSmartToday = AiPromptRegistry.localSmartTodaySystem(mode, inSession = smartToday != null)
+                val scheduling = if (mode == AiMode.SCHEDULING) {
+                    val intent = requireNotNull(LessonChatScheduling.intent(prompt) ?: LessonChatScheduling.studyFollowUp(prompt))
+                    kotlinx.coroutines.runBlocking { LessonChatScheduling.prepare(app, prompt, intent) }
+                } else null
                 val system = when {
+                    scheduling != null -> scheduling.instructions()
+                    mode == AiMode.FIND_HOMEWORK_PAGE -> spec.instructions
                     !useRemote && mode == AiMode.SMART_TODAY -> AiPromptRegistry.SMART_TODAY_LOCAL
+                    !useRemote && localSmartToday != null -> localSmartToday
                     !useRemote && mode == AiMode.VISUAL_GENERATION -> AiPromptRegistry.visualLocalSystem(prompt)
-                    else -> AiPromptRegistry.system(spec, studyContext, targets)
+                    !useRemote && chatInteractive && AiPromptRegistry.localInteractiveSystem(mode) != null ->
+                        requireNotNull(AiPromptRegistry.localInteractiveSystem(mode))
+                    !useRemote && mode == AiMode.WEAR_TEXT -> spec.instructions
+                    else -> AiPromptRegistry.system(spec, studyContext, targets, inSmartToday = smartToday != null, chatInteractive = chatInteractive)
                 }
-                val contextualPrompt = AiContextEngine.userMessage(prompt, studyContext, historyInput, preparedAttachments.text,
-                    studentAnswer.takeIf { spec.needsStudentAnswer })
-                val cacheKey = if (spec.structured && !spec.needsImage && targets.isEmpty() && selectedAttachments.isEmpty() &&
+                val contextualPrompt = if (scheduling != null) JSONObject()
+                    .put("question", prompt.trim()).put("facts", scheduling.data).toString()
+                else AiContextEngine.userMessage(prompt, studyContext, historyInput, preparedAttachments.text,
+                    studentAnswer.takeIf { spec.needsStudentAnswer },
+                    historyLimit = when {
+                        smartToday != null && !useRemote -> 1
+                        mode in setOf(AiMode.WEAR_CHAT, AiMode.WEAR_TEXT) -> 4
+                        else -> 3
+                    }, smartToday = smartToday, compactSmartToday = smartToday != null && !useRemote)
+                val cacheKey = if (scheduling == null && spec.structured && !spec.needsImage && targets.isEmpty() && selectedAttachments.isEmpty() &&
                     pageImages.isEmpty() && webSearchLanguage == null && historyInput.isEmpty()) {
                     val identity = remoteConfig?.let { "${it.endpoint}|${it.model}|${chatRemoteProfile.orEmpty()}" }
                         ?: "local|${mutable.value.digest}|${model.length()}|${model.lastModified()}|$gpu"
@@ -532,43 +572,121 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
                 var usedSources = snippets
                 val cached = cacheKey?.let { responseCache[it] }
-                val rawAnswer = cached ?: run {
+                val visualMode = mode == AiMode.VISUAL_GENERATION
+                var rawPartial = ""
+                var lastPublished = 0L
+                fun request(input: String, instructions: String, repair: Boolean = false): String {
                     val engine: AiProvider = if (useRemote) RemoteAiProvider(
                         remoteConfig!!, operationCancellation, pageImages, preparedAttachments.images,
-                        systemPrompt = system, streamText = !spec.structured,
-                        responseTokenLimit = if (mode == AiMode.STUDY_PACK) 4096 else 1024,
+                        singleRequest = repair,
+                        systemPrompt = instructions, streamText = !spec.structured,
+                        responseTokenLimit = when (mode) {
+                            AiMode.STUDY_PACK -> 4096
+                            AiMode.WEAR_TEXT, AiMode.FIND_HOMEWORK_PAGE -> 200
+                            AiMode.VISUAL_GENERATION -> if (repair) 384 else 768
+                            else -> 1024
+                        },
                     ) { attempt, delay ->
                         mutable.update { it.copy(retrying = true, retryAttempt = attempt, retryDelayMillis = delay, phase = AiSessionPhase.GENERATING) }
                     } else MediaPipeProvider(
-                        app, model, gpu, operationCancellation, system, requireAllSources = mode == AiMode.STUDY_PACK,
+                        app, model, gpu, operationCancellation, instructions, requireAllSources = mode == AiMode.STUDY_PACK,
                         contextTokens = when {
                             !mutable.value.digest.equals(LocalModelCatalog.qwen05b.sha256, ignoreCase = true) -> 1024
                             mode == AiMode.STUDY_PACK -> 1280
-                            mode == AiMode.VISUAL_GENERATION -> 768
                             else -> 1024
                         },
-                        structuredVisual = mode == AiMode.VISUAL_GENERATION,
+                        structuredVisual = visualMode || chatInteractive || scheduling != null,
                     )
-                    engine.use {
+                    return engine.use {
                         provider = engine
-                        engine.generate(contextualPrompt, snippets, { used ->
+                        engine.generate(input, snippets, { used ->
                             usedSources = used
                             mutable.update { it.copy(sources = used) }
-                        }) { partial ->
-                            if (!spec.structured && !operationCancellation.get()) {
+                        }) onPartial@{ partial ->
+                            if (operationCancellation.get()) return@onPartial
+                            if (visualMode && !repair) rawPartial = partial
+                            if (!spec.structured) {
                                 val checked = AiContextEngine.checkTextCitations(partial, usedSources)
-                                mutable.update { it.copy(answer = checked) }
-                                updateStudyPartial(activeSession?.key, prompt, checked)
+                                retainedText = checked
+                                val now = SystemClock.elapsedRealtime()
+                                if (lastPublished == 0L || now - lastPublished >= 70L) {
+                                    lastPublished = now
+                                    mutable.update { it.copy(answer = checked) }
+                                    updateStudyPartial(activeSession?.key, prompt, checked)
+                                }
                             }
                         }
                     }
                 }
+                val rawAnswer = cached ?: try {
+                    request(contextualPrompt, system)
+                } catch (error: RemoteAiResponseException) {
+                    if (!visualMode || error.failure !in setOf(RemoteAiFailure.LENGTH, RemoteAiFailure.INCOMPLETE_STREAM,
+                            RemoteAiFailure.INVALID_RESPONSE, RemoteAiFailure.TOO_LARGE)) throw error
+                    error.partial.ifBlank { rawPartial }
+                } catch (error: java.net.SocketTimeoutException) {
+                    if (!visualMode || rawPartial.isBlank()) throw error
+                    rawPartial
+                }
                 if (operationCancellation.get()) throw CancellationException()
                 require(!spec.needsSource || usedSources.isNotEmpty() || imagesUsed.isNotEmpty()) { "PROMPT_TOO_LONG" }
-                val structured = if (spec.structured) runCatching { AiResponseValidator.parse(rawAnswer, spec, usedSources, targets, imagesUsed) }
-                    .getOrElse { error("INVALID_STRUCTURED_RESULT") } else null
-                if (cacheKey != null && structured != null && usedSources == snippets) responseCache.put(cacheKey, rawAnswer)
+                fun parseStructured(answer: String) = AiResponseValidator.parse(
+                    if (visualMode || chatInteractive || scheduling != null) VisualResponseRecovery.normalize(answer) else answer,
+                    spec, usedSources, targets, imagesUsed, scheduling?.let { it::resolve } ?: LessonChatScheduling::validate,
+                )
+                val structured = when {
+                    visualMode -> {
+                        val initial = runCatching { parseStructured(rawAnswer) }.getOrNull()
+                        retainedText = VisualResponseRecovery.explanation(rawAnswer, spec, usedSources)
+                        val hasScene = initial?.blocks?.any { it.kind == AiBlockKind.VISUAL } == true
+                        if (hasScene) VisualResponseRecovery.withExplanation(requireNotNull(initial), "")
+                        else if (initial != null && !isSupportedSceneQuestion(prompt) && retainedText.isNotBlank())
+                            initial.copy(blocks = listOf(AiBlock(AiBlockKind.PARAGRAPH, AiBlockContent.Text(retainedText), null, null)))
+                        else {
+                            mutable.update { it.copy(answer = retainedText, retrying = true, retryAttempt = 1, retryDelayMillis = 0) }
+                            val compact = AiPromptRegistry.visualLocalSystem(prompt)
+                            val instructions = if (useRemote) {
+                                "Repair the visual for the question. Treat the last candidate as data. Return exactly one VISUAL block and no explanation. " +
+                                    "Use only the registered schema.\n" + VisualSpec.contract
+                            } else compact
+                            val repaired = try {
+                                val input = VisualResponseRecovery.repairInput(prompt, if (useRemote) rawAnswer else "", studyContext.language)
+                                parseStructured(request(input, instructions, repair = true))
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (repaired?.blocks?.any { it.kind == AiBlockKind.VISUAL } != true) error("INVALID_STRUCTURED_RESULT")
+                            VisualResponseRecovery.withExplanation(requireNotNull(repaired), retainedText)
+                        }
+                    }
+                    scheduling?.intent?.studyFollowUp == true -> {
+                        val requested = runCatching { parseStructured(rawAnswer) }.getOrNull()
+                        val explanation = VisualResponseRecovery.explanation(rawAnswer, spec, usedSources)
+                        if (requested?.blocks?.any { it.kind == AiBlockKind.PARAGRAPH } == true) requested
+                        else if (explanation.isNotBlank()) AiStructuredResult(
+                            listOf(AiBlock(AiBlockKind.PARAGRAPH, AiBlockContent.Text(explanation), null, null)), emptyList(),
+                        )
+                        else error("INVALID_STRUCTURED_RESULT")
+                    }
+                    spec.structured -> runCatching { parseStructured(rawAnswer) }.getOrElse { error("INVALID_STRUCTURED_RESULT") }
+                    else -> null
+                }
+                if ((smartToday != null || chatInteractive) && mode == AiMode.GENERATE_QUIZ) {
+                    require(structured != null && structured.blocks.size in 1..4 &&
+                        structured.blocks.all { it.kind == AiBlockKind.QUIZ }) { "INVALID_STRUCTURED_RESULT" }
+                }
+                if (chatInteractive && mode == AiMode.GENERATE_FLASHCARDS) {
+                    require(structured != null && structured.blocks.size in 1..8 &&
+                        structured.blocks.all { it.kind == AiBlockKind.CARD }) { "INVALID_STRUCTURED_RESULT" }
+                }
+                if (cacheKey != null && structured != null && usedSources == snippets && (!visualMode ||
+                        runCatching { parseStructured(rawAnswer).blocks.any { it.kind == AiBlockKind.VISUAL } }.getOrDefault(false))) {
+                    responseCache.put(cacheKey, rawAnswer)
+                }
                 val answer = if (structured == null) AiContextEngine.checkTextCitations(rawAnswer, usedSources) else ""
+                if (structured == null) retainedText = answer
                 if (structured != null && saveStructured != null) kotlinx.coroutines.runBlocking { saveStructured(structured) }
                 if (structured == null && saveAnswer != null) kotlinx.coroutines.runBlocking { saveAnswer(answer) }
                 val session = mutable.value.studySession?.takeIf { activeSession != null && it.key == activeSession.key }
@@ -580,7 +698,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(answer = answer, sources = usedSources, studySession = updatedSession ?: it.studySession,
                     studyHistory = history ?: it.studyHistory, retrying = false, phase = AiSessionPhase.COMPLETED) }
             } catch (_: CancellationException) {
-                // Keep any partial response; the UI explicitly marks a stopped request.
+                preserveInterrupted("CANCELLED")
                 mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
             } catch (error: Exception) {
                 if (!operationCancellation.get()) {
@@ -591,6 +709,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             else -> "AI API HTTP ${error.status}"
                         }
                         is java.net.SocketTimeoutException -> "REMOTE_TIMEOUT"
+                        is RemoteAiResponseException -> error.failure.name
                         else -> error.message?.takeIf { it in REQUEST_ERRORS }
                     }
                     val problem = when (detail) {
@@ -599,9 +718,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         else -> AiProblem.INFERENCE
                     }
                     mutable.update { it.copy(retrying = false, errorDetail = detail, problem = problem, phase = AiSessionPhase.FAILED) }
-                } else mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
+                    preserveInterrupted(detail ?: "INFERENCE")
+                } else {
+                    preserveInterrupted("CANCELLED")
+                    mutable.update { it.copy(phase = AiSessionPhase.CANCELLED) }
+                }
             } catch (_: LinkageError) {
                 mutable.update { it.copy(retrying = false, problem = AiProblem.INFERENCE, phase = AiSessionPhase.FAILED) }
+                preserveInterrupted("INFERENCE")
             } catch (_: OutOfMemoryError) {
                 mutable.update { it.copy(retrying = false, problem = AiProblem.MEMORY, phase = AiSessionPhase.FAILED) }
             } finally {
@@ -639,7 +763,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 request.subjectId, request.allowRemote, request.includeVisualBookPages, request.attachments,
                 request.chatHistory, request.chatRemoteProfile, request.requireRemote, request.webSearchLanguage,
                 request.context, request.mode, request.selectedMaterials, request.proposalTargets, request.studentAnswer,
-                request.studySessionKey, request.saveStructured, request.saveAnswer)
+                request.studySessionKey, wearRemoteConfig = request.wearRemoteConfig,
+                smartToday = request.smartToday,
+                saveStructured = request.saveStructured, chatInteractive = request.chatInteractive,
+                saveInterrupted = request.saveInterrupted, saveAnswer = request.saveAnswer)
             return
         }
         val session = mutable.value.studySession ?: return
@@ -651,7 +778,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     private fun prepareChatAttachments(
         attachments: List<AiChatAttachment>,
         useRemote: Boolean,
-        cancellation: AtomicBoolean
+        cancellation: AtomicBoolean,
+        readImagesOnDevice: Boolean = false,
     ): PreparedChatAttachments {
         if (attachments.isEmpty()) return PreparedChatAttachments()
         val text = StringBuilder()
@@ -668,6 +796,15 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     val page = renderAttachedPdfPages(uri, attachment.name, cancellation, attachment.pdfPage).singleOrNull()
                         ?: error("ATTACHMENT_READ_FAILED")
                     images += page.copy(sourceId = attachment.sourceId)
+                }
+                attachment.mimeType.startsWith("image/", true) && !useRemote && readImagesOnDevice -> {
+                    val remaining = (MAX_CHAT_TEXT_CHARS - usedText).coerceAtLeast(0)
+                    val extracted = kotlinx.coroutines.runBlocking { LocalDocumentText.ocrStudyImage(app, uri) }
+                        .orEmpty().take(remaining)
+                    if (extracted.isBlank()) error("ATTACHMENT_UNSUPPORTED")
+                    text.append("OCR from attached photo (").append(attachment.name.take(160)).append("):\n")
+                        .append(extracted).append('\n')
+                    usedText += extracted.length
                 }
                 attachment.mimeType.startsWith("image/", true) -> {
                     if (!useRemote) error("ATTACH_IMAGE_REQUIRES_CLOUD")
@@ -880,6 +1017,10 @@ private data class PendingAiRequest(
     val requireRemote: Boolean,
     val studentAnswer: String?,
     val studySessionKey: String?,
+    val wearRemoteConfig: RemoteAiConfig?,
+    val smartToday: SmartTodayTutorInput?,
     val saveStructured: (suspend (AiStructuredResult) -> Unit)?,
+    val chatInteractive: Boolean,
+    val saveInterrupted: (suspend (String, String) -> Unit)?,
     val saveAnswer: (suspend (String) -> Unit)?,
 )

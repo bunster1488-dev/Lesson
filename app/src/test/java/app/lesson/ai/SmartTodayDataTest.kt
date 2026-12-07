@@ -64,7 +64,7 @@ class SmartTodayDataTest {
                 val providerInput = SmartTodayRules.input(SmartOptions(subjectId = 1), 15, scoped)
                 assertFalse(providerInput.contains("Local appendix."))
                 assertFalse(providerInput.contains(card.back))
-                assertEquals(SmartOutcome.DONE, data.complete(assignment, null, null))
+                assertEquals(SmartOutcome.PENDING, data.complete(assignment, null, null))
                 assertFalse(requireNotNull(dao.homeworkForContext(homework.id)).completed)
                 dao.upsertHomework(homework.copy(importance = 3))
                 assertEquals(SmartOutcome.UNAVAILABLE, data.complete(assignment, null, null, markHomework = true))

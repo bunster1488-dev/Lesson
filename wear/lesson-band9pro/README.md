@@ -1,16 +1,62 @@
-# Lesson Wear · Xiaomi Smart Band 9 Pro
+# Lesson Wear · Xiaomi Smart Band 9 Pro CN
 
-Compact Vela quick app for the CN Smart Band 9 Pro. The phone sends a dated timetable through Xiaomi interconnect; the band keeps the latest schedule locally and shows current/next lesson, break time, and a second-accurate countdown while offline.
+## LessWear 0.2.42
 
-Open **Расписание** on the band to browse the seven lessons for any weekday. This view uses the 35-lesson timetable shipped with the app and works on first launch without a phone. The main clock uses the synced daily schedule when available and the built-in week otherwise.
+The timetable opens on the current day and preserves the selected date during sync. The day selector and bottom actions sit outside the lesson list. Hold a school lesson to change its order or delete it, and hold an extra class to delete it. The confirmation identifies whether the whole repeating series will be removed. Extra-class deletion requires Lesson 8.108 or later on Android and a fresh timetable synced with editing enabled.
 
-In 0.2.9, the watch opens offline and initializes Xiaomi interconnect when you tap **Проверить связь**. If you are updating from 0.2.8 after a reboot, remove the older package before sideloading the new one.
+The clock and date share the screen background. The countdown recalculates from the current time on each tick and after returning to the clock. A cached timetable can be shown before the connection opens.
 
-## Редактор на браслете
+## LessWear 0.2.41
 
-Откройте «Расписание» и выберите день. Нажмите существующий урок или «+ Урок». Стрелки выбирают предмет из встроенного списка, кнопки «−» и «+» меняют начало и конец, кнопка «Шаг» переключает 1 и 5 минут. Lesson проверяет порядок времени и пересечения, а удаление требует подтверждения. Изменённые дни сохраняются офлайн и имеют приоритет на браслете при отсчёте. В Android они автоматически не отправляются.
+The clock shows the time in the upper-right corner. The larger countdown sits above the current subject and room and shows the time left in class or before the next class. When the day is over or there are no classes, the card shows the day status. Hold the time or swipe up three times to open AI.
 
-## Build and checks
+## LessWear 0.2.40
+
+The clock uses the phone accent on the time and timetable button, with tinted panels and accented navigation. The time's long-press and the three upward swipes still open AI. The clock, lesson card, footer and press feedback use short animations. Progress animates only during consecutive ticks of the same lesson or break. Reduced Motion disables these effects.
+
+## LessWear 0.2.39
+
+The main clock uses the phone accent for the time and AI shortcut, with a mint fallback. Tap AI to open the chat or tap the next lesson to open the timetable. The next lesson shows a synced room when available and long countdowns show hours, minutes and seconds. A short reveal, press feedback and progress motion respect the phone's Reduced Motion setting.
+
+## LessWear 0.2.38
+
+Swipe from left to right on the main Lesson clock to close the app. The system Back action on that screen closes it too. In-app screens keep their back navigation. Three quick upward swipes on the clock still open the AI menu.
+
+## LessWear 0.2.37
+
+The direct build uses `app.lesson` and the ordinary Lesson APK. The compatible channel uses `app.lesson.wearxms` on both sides and needs the matching Android Wear XMS companion. Build the compatible channel from the same sources with its package set to `app.lesson.wearxms` and the display name set to `Lesson XMS`. Both channels require matching signing certificates across the APK and RPK.
+
+From **Signals**, the band can create one-time alarms and reminders. In **Notes → LessCards**, it can add a card to an existing or new deck when the corresponding phone permissions are enabled. The AI menu uses the current lesson and indexed homework paragraphs. Its source button can open the original PDF page on the band.
+
+In 0.2.33, hold a timetable row to edit an eligible lesson or extra class. For a recurring extra class, start and end change for the selected weekday. Editing the name changes the series. The separate Study shelf receives the last explicitly shared notes, TXT/Markdown text, or compressed photos. Android confirms a transfer after the band saves the shelf and returns its receipt. An explicit share requests the Study page through Xiaomi XMS. A pending shelf can be delivered again when the receiver becomes available.
+
+0.2.29 refreshes the clock, timetable, and AI chat for the Band 9 Pro, adds Study from the clock, and lets you request timetable edits through the phone. 0.2.28 fixes the symbols keyboard. 0.2.27 added separate wrist-created chats and on-band text entry. The 0.2.24 hardware run verified timetable and diagnostics. Lesson XMS uses `app.lesson.wearxms` on Android and Vela, while offline 0.2.18 uses `app.lesson`. Install the matching Android companion alongside standard Lesson. To receive the timetable, open **Расписание → Включить обмен** and stay on the timetable or clock while refreshing on Android. The timetable wraps long titles and shows the room on its own line. It shows whether the watch is waiting for the phone or has saved a timetable and displays the local XMS send result for the reply.
+
+**Расписание → Проверка связи → Начать** opens a separate manual diagnostic page. It expects a synthetic PING and the exact test text `Lesson link test` from the Android **Проверить связь (PING)** action. To resume timetable transfer, return to the timetable or clock.
+
+## Wrist layout
+
+The clock keeps time, the current class, its remaining time, and the next class above the navigation buttons. The dated timetable shows room names, extra lessons, approximate times, and school-day changes. If edits are enabled in LessWear on the phone, hold an editable lesson to open it or tap **+ Class** to add a lesson. The phone validates recurring timetable edits before saving them.
+
+Timetable sync carries the phone's light, dark or AMOLED theme, accent, language and reduced-motion setting. The watch adjusts accent contrast on its local surfaces and uses the native system font. An isolated AIoT Toolkit 2.0.5 build packaged a local TTF and emitted a font-face record. Xiaomi's public text-component reference leaves font family undocumented, and custom-font rendering on Band 9 Pro firmware awaits physical verification. [Xiaomi Vela text component](https://iot.mi.com/vela/quickapp/en/components/basic/text.html)
+
+## Wear AI Chat
+
+Enable Wear AI Chat once in **Settings → Lesson Wear** in the matching Android build. On the band, open **AI** and tap an AI command. Lesson starts its receiver automatically, and the band connects without opening a conversation. Lesson reads school data and runs AI on the phone. Cloud AI requires its own Wear opt-in and a configured phone provider.
+
+The band saves one pending command for up to two hours and retries the same request when the phone becomes available while Chat, Clock, or Timetable is visible. It also resumes on reopening Lesson Wear after the band app was closed. The phone replays a completed request for up to 24 hours without repeating generation. The band saves a received answer for two minutes and restores it only after confirming the same Wear chat on the phone. Disabling or resetting Wear chat revokes replies in the previous context. Timetable sync can continue while Chat is open.
+
+**New chat** creates a separate conversation on the band. Use the grouped keyboard, the nine-key keypad or an editable starter. The nine-key keypad opens the letter chooser just above the selected row. Both keyboards support English, Russian (including ё) and Romanian (including ă, â, î, ș and ț). You can switch languages and layouts while typing. Review the text before sending. The band accepts up to 120 UTF-16 units and 360 UTF-8 bytes of text in one question.
+
+Once a new chat is active, **Write a question** and the quick commands continue it. The watch resumes the last active chat after reopening. Use **Daily chat** to return to the original conversation. Earlier independent chats are available in **AI Chat → Watch chats** on Android.
+
+Use the current RPK with matching Android Lesson and XMS companion builds. For physical acceptance, generate a real answer with the phone screen off, send questions with both layouts, and verify that two chats appear separately on Android. Queue a question with Bluetooth unavailable, and check that the same request and chat resume after reconnect. Repeat with the band app closed and reopened, then sync a new timetable revision while Chat is visible. An Android Force Stop or a fully closed band app needs the owner to reopen the app.
+
+The keyboards use Vela's application components. Xiaomi documents [an app-rendered input method](https://iot.mi.com/vela/quickapp/en/guide/developer-materials/extension-components.html) and lists the Band 9 Pro as unsupported for [Vela audio recording](https://iot.mi.com/vela/quickapp/en/features/system/record.html).
+
+The [physical test procedure](../../docs/Wear/README.md) records the installation pair, the logs to collect, the hardware status and the earlier reboot observations. 0.2.18 remains the offline diagnostic for comparison.
+
+## Local checks
 
 ```sh
 npm ci
@@ -18,17 +64,4 @@ npm test
 npm run build
 ```
 
-The build creates a development `.rpk` under `dist/`. A successful build verifies packaging and JavaScript compilation, not installation or runtime on a physical band.
-
-## Pairing and sync
-
-1. Install the matching Lesson RPK with a Vela-capable app manager. Keep only one companion app connected to the band; for the user's setup, that is Mi Fitness.
-2. Open Lesson on the band and tap **Check connection**. The band reports whether the XMS channel responds or times out.
-3. Open Lesson on the phone, approve its interconnect permission if shown, then use **Settings → Sync watch**. Lesson retries after app resume and timetable changes once an XMS node is available.
-4. The band can also run **Check connection**/**Sync now**. Its clock refreshes each second and the last dated timetable is cached for offline use.
-
-### Important: Mi Fitness pairing is not enough by itself
-
-The Android app uses Xiaomi's XMS `system.interconnect` channel. Xiaomi's [Vela interconnect guide](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html) requires matching companion/RPK package and signing identity; its [troubleshooting guide](https://iot.mi.com/vela/quickapp/en/guide/other/faq.html) routes third-party Vela connectivity through Xiaomi's business-group onboarding. Therefore Mi Fitness can show the band as connected while Lesson still has no XMS node. The phone now reports this separately instead of saying only “can't connect.” Official access requires Xiaomi authorization. On a rooted phone, [MiWearBridge](https://github.com/batareya16/MiWearBridge) is an unofficial LSPosed workaround that hooks Mi Fitness; it is external, optional, and not bundled in Lesson.
-
-Android and RPK package identities/signatures must match for interconnect. The development RPK must be installed alongside the APK built with the same local debug key. No physical band was available here, so end-to-end pairing remains unverified.
+The package and JavaScript tests verify the local build and its finite-state logic. A successful physical test requires matching PONG and ACK results on the phone and the received test text on the band.

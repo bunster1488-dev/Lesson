@@ -3,6 +3,9 @@ package app.lesson.data
 import android.content.Context
 import android.util.Base64
 import app.lesson.ai.LessonChatStore
+import app.lesson.alarmless.AlarmLessBackup
+import app.lesson.lessupdate.LessUpdateStore
+import app.lesson.lessupdate.StudyReminder
 import app.lesson.ai.RemoteAiConfig
 import app.lesson.ai.RemoteAiConfigStore
 import app.lesson.diary.CloudVisionOcr
@@ -29,6 +32,8 @@ internal object PortableLessonBackup {
         val providers: List<Provider>,
         val cloudVision: String?,
         val remoteEnabled: Boolean,
+        val alarmLess: AlarmLessBackup.Snapshot? = null,
+        val lessUpdate: List<StudyReminder>? = null,
     )
 
     fun isEncrypted(text: String) = JSONObject(text).optString("format") == FORMAT
@@ -52,6 +57,8 @@ internal object PortableLessonBackup {
             .put("school", school)
             .put("settings", settings)
             .put("chats", chats)
+            .put("alarmLess", AlarmLessBackup.encode(context, LessonRepository.parseBackup(school)))
+            .put("lessUpdate", LessUpdateStore.get(context).backup())
             .put("studySessions", JSONArray().apply {
                 studySessions.forEach {
                     put(JSONObject().put("id", it.sessionKey).put("subject", it.subjectId)
@@ -110,7 +117,18 @@ internal object PortableLessonBackup {
         }
         val cloudVision = if (payload.isNull("cloudVision")) null else payload.getString("cloudVision")
         require(cloudVision == null || cloudVision.trim().length in 20..512)
-        return Snapshot(school, settings, chats, studySessions, providers, cloudVision, payload.getBoolean("remoteEnabled"))
+        val schoolData = if (payload.has("alarmLess") || payload.has("lessUpdate")) LessonRepository.parseBackup(school) else null
+        val alarms = payload.takeIf { it.has("alarmLess") }?.getJSONObject("alarmLess")
+            ?.let { AlarmLessBackup.decode(it, requireNotNull(schoolData)) }
+        val reminders = payload.takeIf { it.has("lessUpdate") }?.getJSONArray("lessUpdate")?.let { list ->
+            require(list.length() <= 128)
+            val decks = requireNotNull(schoolData).lessCardsDecks.mapTo(hashSetOf()) { it.id }
+            List(list.length()) { index ->
+                StudyReminder.read(list.getJSONObject(index)).also { require(it.deckId == null || it.deckId in decks) }
+            }.also { items -> require(items.distinctBy { it.id }.size == items.size) }
+        }
+        return Snapshot(school, settings, chats, studySessions, providers, cloudVision, payload.getBoolean("remoteEnabled"),
+            alarmLess = alarms, lessUpdate = reminders)
     }
 
     suspend fun restore(context: Context, snapshot: Snapshot) {
@@ -122,8 +140,12 @@ internal object PortableLessonBackup {
             if (slot == "named") RemoteAiConfigStore.saveNamed(context, name, config.endpoint, config.model, config.apiKey)
             else RemoteAiConfigStore.save(context, config.endpoint, config.model, config.apiKey, diary = slot == "diary")
         }
-        if (snapshot.providers.any { it.slot == "main" }) RemoteAiConfigStore.setEnabled(context, snapshot.remoteEnabled)
+        if (snapshot.providers.any { it.slot == "main" || it.slot == "named" }) {
+            RemoteAiConfigStore.setEnabled(context, snapshot.remoteEnabled)
+        }
         snapshot.cloudVision?.let { CloudVisionOcr.saveKey(context, it) }
+        snapshot.alarmLess?.let { AlarmLessBackup.restore(context, it) }
+        snapshot.lessUpdate?.let { LessUpdateStore.get(context).restore(it) }
     }
 
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)

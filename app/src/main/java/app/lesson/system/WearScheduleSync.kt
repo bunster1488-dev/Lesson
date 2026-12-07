@@ -1,242 +1,193 @@
 package app.lesson.system
 
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.toArgb
+import app.lesson.ui.Preferences
+import app.lesson.ui.SubjectColors
+import androidx.room.withTransaction
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonTimetable
+import app.lesson.data.ScheduleChangeEntity
 import app.lesson.data.ScheduleChangeResolver
 import app.lesson.ui.PreferencesStore
-import com.xiaomi.xms.wearable.Wearable
-import com.xiaomi.xms.wearable.auth.Permission
-import com.xiaomi.xms.wearable.message.OnMessageReceivedListener
-import com.xiaomi.xms.wearable.node.Node
-import com.xiaomi.xms.wearable.tasks.Task
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
-/** Small, offline-first schedule bridge for the Xiaomi Vela companion app. */
+/** The normal Lesson database is the only source for the seven dated days. */
 object WearScheduleSync {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val listeners = ConcurrentHashMap<String, OnMessageReceivedListener>()
-    @Volatile private var automaticSyncJob: Job? = null
-    private const val STATE_PREFS = "lesson-wear-link"
-    private const val KEY_ENABLED = "sync-enabled"
-    private const val KEY_PERMISSION_REQUESTED = "device-permission-requested"
-    private const val WEAR_APP_ENTRY = "/pages/index"
-
-    /** User's explicit first connection; after permission, timetable edits sync automatically. */
-    fun sync(context: Context, onResult: (WatchSyncResult) -> Unit = {}) {
+    fun syncIfEnabled(context: Context, force: Boolean = false) {
         val app = context.applicationContext
-        app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, true).apply()
-        syncConnectedNodes(
-            app,
-            requestPermission = true,
-            forcePermissionPrompt = true,
-            launchWearApp = true,
-            onResult = onResult
-        )
-    }
-
-    fun syncIfEnabled(context: Context) {
-        val app = context.applicationContext
-        val prefs = app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_ENABLED, true).apply()
-        synchronized(this) {
-            if (automaticSyncJob?.isActive == true) return
-            automaticSyncJob = scope.launch {
-                try {
-                    // Mi Fitness may expose the connected band a few seconds after Lesson resumes.
-                    // Retry briefly with backoff, then stop to avoid background battery drain.
-                    var waitMillis = 5_000L
-                    repeat(6) { attempt ->
-                        val result = syncConnectedNodesOnce(app, requestPermission = true)
-                        if (result == WatchSyncResult.SENT) return@launch
-                        if (result == WatchSyncResult.PERMISSION_REQUIRED) {
-                            // Let the next foreground entry ask again if the user dismissed
-                            // the first prompt; they should not need to hunt through Settings.
-                            prefs.edit().putBoolean(KEY_PERMISSION_REQUESTED, false).apply()
-                            return@launch
-                        }
-                        if (attempt < 5) {
-                            delay(waitMillis)
-                            waitMillis = (waitMillis * 2).coerceAtMost(30_000L)
-                        }
-                    }
-                } finally {
-                    synchronized(this@WearScheduleSync) { automaticSyncJob = null }
-                }
-            }
+        if (app.packageName == WearBridgeProvider.MAIN && WearBridgeProvider.enabled(app)) {
+            WearBridgeProvider.refreshCompanion(app, force)
+        } else if (app.packageName == WearBridgeProvider.COMPANION) {
+            WearScheduleWorker.refresh(app, force)
         }
     }
 
-    private fun syncConnectedNodes(
-        app: Context,
-        requestPermission: Boolean,
-        forcePermissionPrompt: Boolean = false,
-        launchWearApp: Boolean = false,
-        onResult: ((WatchSyncResult) -> Unit)? = null
+    internal suspend fun snapshot(context: Context, preferences: Preferences? = null): String {
+        val db = LessonDatabase.get(context)
+        val prefs = preferences ?: PreferencesStore(context).flow.first()
+        val allowEdits = WearScheduleEdit.enabled(context)
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        return db.withTransaction {
+            val dao = db.dao()
+            val lessons = dao.allLessons()
+            val subjects = dao.allSubjects()
+            val closures = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }
+            closures.addAll(prefs.awayDays)
+            val overrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
+            val changes = dao.allScheduleChanges()
+            val protectedDays = protectedEditWeekdays(today, prefs.schoolClass, changes)
+            val days = JSONArray()
+            repeat(7) { offset ->
+                val date = today.plusDays(offset.toLong())
+                val day = date.toEpochDay()
+                val editLock = when {
+                    day in closures -> "closed"
+                    day in overrides -> "bells"
+                    date.dayOfWeek.value in protectedDays -> "changes"
+                    else -> null
+                }
+                val editable = allowEdits && editLock == null
+                val extraEditable = allowEdits && day !in closures
+                val independentExtraEdits = extraEditable && !editable
+                val base = LessonTimetable.lessonsOn(lessons, date, day in closures, overrides[day])
+                val effective = ScheduleChangeResolver.effective(base, subjects, date, prefs.schoolClass, changes)
+                val school = effective.lessons.map { lesson ->
+                    val subject = effective.replacementSubjectsByLessonId[lesson.id]
+                        ?: subjects.firstOrNull { it.id == lesson.subjectId }
+                    Entry(subject?.name.orEmpty(), lesson.room, lesson.startMinute,
+                        lesson.startMinute + lesson.durationMinutes, color = subject?.color,
+                        change = when {
+                            lesson.id in effective.replacementSubjectsByLessonId -> "replacement"
+                            lesson.id in effective.changedLessonIds -> "room"
+                            else -> null
+                        }, editId = lesson.id.toString().takeIf { editable && lesson.id !in effective.changedLessonIds },
+                        repeat = lesson.recurrence.name)
+                }
+                val extra = prefs.extraClasses.mapNotNull { entry ->
+                    val time = entry.timeOn(day) ?: return@mapNotNull null
+                    Entry(entry.title, entry.location, time.startMinute, time.endMinute,
+                        extra = true, approximateStart = time.approximateStart, approximateEnd = time.approximateEnd,
+                        extraEditId = entry.id.toString().takeIf { extraEditable },
+                        extraRepeat = entry.repeat.name, independentExtraEdit = independentExtraEdits)
+                }
+                val entries = JSONArray()
+                val rows = (school + extra).sortedWith(compareBy<Entry> { it.start }.thenBy { it.extra })
+                check(rows.size <= 74)
+                rows.forEachIndexed { index, row -> entries.put(row.asJson(index + 1)) }
+                days.put(JSONObject().put("date", date.toString()).put("lessons", entries).apply {
+                    if (day in closures) put("closed", true)
+                    editLock?.let { put("editLock", it) }
+                    if (editable) put("editable", true)
+                    if (independentExtraEdits) put("extraEditable", true)
+                    val changesForWear = changeSummary(effective.appliedChanges, base.size)
+                    if (changesForWear.length() > 0) put("changes", changesForWear)
+                })
+            }
+            val body = JSONObject().put("date", today.toString()).put("timezone", zone.id)
+                .put("accent", rgb(accent(context, prefs)))
+                .put("appearance", appearance(prefs, context.resources.configuration))
+                .put("scheduleEdit", allowEdits)
+                .put("extraDelete", allowEdits)
+                .put("days", days)
+            body.toString().also { check(it.length <= WearScheduleWire.MAX_SNAPSHOT_CHARS) }
+        }
+    }
+
+    /** Date-specific changes use original slot numbers; a recurring edit must not retarget them. */
+    internal fun protectedEditWeekdays(today: LocalDate, schoolClass: String, changes: List<ScheduleChangeEntity>): Set<Int> {
+        val selected = schoolClass.trim()
+        if (selected.isEmpty()) return emptySet()
+        return changes.asSequence().filter { it.epochDay >= today.toEpochDay() && it.className.trim().equals(selected, true) }
+            .map { LocalDate.ofEpochDay(it.epochDay).dayOfWeek.value }.toSet()
+    }
+
+
+    private data class Entry(
+        val subject: String, val room: String, val start: Int, val end: Int,
+        val color: Int? = null, val extra: Boolean = false,
+        val approximateStart: Boolean = false, val approximateEnd: Boolean = false, val change: String? = null,
+        val editId: String? = null, val repeat: String? = null,
+        val extraEditId: String? = null, val extraRepeat: String? = null, val independentExtraEdit: Boolean = false,
     ) {
-        scope.launch {
-            val result = syncConnectedNodesOnce(app, requestPermission, forcePermissionPrompt, launchWearApp)
-            onResult?.let { withContext(Dispatchers.Main) { it(result) } }
-        }
-    }
-
-    private suspend fun syncConnectedNodesOnce(
-        app: Context,
-        requestPermission: Boolean,
-        forcePermissionPrompt: Boolean = false,
-        launchWearApp: Boolean = false
-    ): WatchSyncResult {
-        var sent = 0
-        var missingApp = false
-        var missingPermission = false
-        try {
-            val bytes = buildSchedulePayload(app).toByteArray(Charsets.UTF_8)
-            if (bytes.size > MAX_MESSAGE_BYTES) return WatchSyncResult.FAILED
-            val nodeApi = Wearable.getNodeApi(app)
-            val messageApi = Wearable.getMessageApi(app)
-            val nodes = nodeApi.connectedNodes.await()
-            if (nodes.isEmpty()) {
-                // Mi Fitness being installed (or showing the band as paired) does not mean
-                // it has exposed an XMS interconnect node to this third-party app. Keep this
-                // distinct from “Mi Fitness missing” so we don't send the user in circles.
-                return if (hasMiFitness(app)) WatchSyncResult.XMS_NODE_UNAVAILABLE
-                else WatchSyncResult.MI_FITNESS_MISSING
-            }
-            nodes.forEach { node ->
-                if (!nodeApi.isWearAppInstalled(node.id).await()) {
-                    missingApp = true
-                    return@forEach
+        fun asJson(number: Int) = JSONObject()
+            .put("subject", WearScheduleWire.shortText(subject, 40).ifBlank { "—" })
+            .put("room", WearScheduleWire.shortText(room, 16))
+            .put("start", start).put("end", end).put("number", number)
+            .apply {
+                color?.let { put("color", rgb(it)) }
+                if (extra) put("extra", true)
+                if (approximateStart) put("approxStart", true)
+                if (approximateEnd) put("approxEnd", true)
+                change?.let { put("change", it) }
+                editId?.let {
+                    put("editId", it)
+                    put("repeat", repeat)
                 }
-                val statePrefs = app.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
-                val shouldPrompt = requestPermission && (forcePermissionPrompt || !statePrefs.getBoolean(KEY_PERMISSION_REQUESTED, false))
-                val auth = Wearable.getAuthApi(app)
-                val allowed = runCatching { auth.checkPermission(node.id, Permission.DEVICE_MANAGER).await() }.getOrDefault(false)
-                val granted = allowed || shouldPrompt && runCatching {
-                    statePrefs.edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
-                    auth.requestPermission(node.id, Permission.DEVICE_MANAGER).await()
-                        .any { it.name == Permission.DEVICE_MANAGER.name }
-                }.getOrDefault(false)
-                if (granted) {
-                    // Match the proven interconnect flow: on an explicit sync, open the
-                    // Vela page, await listener registration, and only then send data.
-                    if (launchWearApp) {
-                        runCatching { nodeApi.launchWearApp(node.id, WEAR_APP_ENTRY).await() }
+                extraEditId?.let {
+                    if (independentExtraEdit) {
+                        // Older RPKs reject the original edit handle on a day with school edits locked.
+                        put("extraEdit", JSONObject().put("id", it).put("repeat", extraRepeat))
+                    } else {
+                        put("extraEditId", it)
+                        put("extraRepeat", extraRepeat)
                     }
-                    installListener(app, node)
-                    messageApi.sendMessage(node.id, bytes).await()
-                    sent += 1
-                } else missingPermission = true
+                }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // The watch retains its last good schedule while the phone retries on resume.
-            return if (hasMiFitness(app)) WatchSyncResult.FAILED else WatchSyncResult.MI_FITNESS_MISSING
-        }
-        return when {
-            sent > 0 -> WatchSyncResult.SENT
-            missingApp -> WatchSyncResult.WATCH_APP_MISSING
-            missingPermission -> WatchSyncResult.PERMISSION_REQUIRED
-            else -> WatchSyncResult.NO_CONNECTED_DEVICE
-        }
     }
 
-    private fun hasMiFitness(context: Context): Boolean {
-        @Suppress("DEPRECATION")
-        return listOf("com.xiaomi.wearable", "com.mi.health").any { packageName ->
-            runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
-        }
-    }
-
-    private suspend fun installListener(context: Context, node: Node) {
-        if (listeners.containsKey(node.id)) return
-        val listener = OnMessageReceivedListener { nodeId, bytes ->
-            val request = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
-            if (request?.optString("type") == "lesson.request" && context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)) {
-                syncNode(context, nodeId, request.optLong("sentAt", 0L))
+    internal fun changeSummary(changes: List<ScheduleChangeEntity>, baseCount: Int): JSONArray = JSONArray().apply {
+        var cancelledThrough = 0
+        for (change in changes.associateBy { it.lessonNumber }.values.sortedBy { it.lessonNumber }) {
+            val from = change.lessonNumber
+            if (from > baseCount || from <= cancelledThrough) continue
+            val kind = when (change.kind) {
+                "REPLACEMENT" -> "replacement"
+                "ROOM_CHANGE" -> "room"
+                "CANCELLED" -> "cancelled"
+                "HOME" -> "home"
+                else -> continue
             }
-        }
-        if (listeners.putIfAbsent(node.id, listener) == null) {
-            try {
-                Wearable.getMessageApi(context).addListener(node.id, listener).await()
-            } catch (error: Exception) {
-                listeners.remove(node.id, listener)
-                throw error
-            }
+            val to = if (kind == "cancelled") change.throughLessonNumber.coerceAtMost(baseCount) else from
+            put(JSONObject().put("kind", kind).put("from", from).put("to", to))
+            if (kind == "cancelled") cancelledThrough = to
+            if (kind == "home") break
         }
     }
 
-    private fun syncNode(context: Context, nodeId: String, requestSentAt: Long) {
-        scope.launch {
-            runCatching {
-                if (!Wearable.getAuthApi(context).checkPermission(nodeId, Permission.DEVICE_MANAGER).await()) return@runCatching
-                val payload = buildSchedulePayload(context, requestSentAt).toByteArray(Charsets.UTF_8)
-                if (payload.size <= MAX_MESSAGE_BYTES) Wearable.getMessageApi(context).sendMessage(nodeId, payload).await()
-            }
+    internal fun appearance(prefs: Preferences, configuration: Configuration): JSONObject {
+        val dark = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val theme = when (prefs.theme) {
+            "amoled" -> "amoled"
+            "system" -> if (dark) "dark" else "light"
+            else -> "light"
         }
+        val language = prefs.language.takeUnless { it == "system" } ?: configuration.locales[0].language
+        return JSONObject().put("theme", theme).put("language", language.takeIf { it in setOf("ru", "ro", "en") } ?: "en")
+            .put("reducedMotion", prefs.reducedMotion)
     }
 
-    private suspend fun buildSchedulePayload(context: Context, requestSentAt: Long = 0L): String {
-        val dao = LessonDatabase.get(context).dao()
-        val lessons = dao.allLessons()
-        val subjects = dao.allSubjects()
-        val prefs = PreferencesStore(context).flow.first()
-        val closures = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }.apply { addAll(prefs.awayDays) }
-        val overrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
-        val changes = dao.allScheduleChanges()
-        val today = LocalDate.now()
-        val days = JSONArray()
-        for (offset in 0..13) {
-            val date = today.plusDays(offset.toLong())
-            val epochDay = date.toEpochDay()
-            val base = LessonTimetable.lessonsOn(lessons, date, epochDay in closures, overrides[epochDay])
-            val effective = ScheduleChangeResolver.effective(base, subjects, date, prefs.schoolClass, changes)
-            val entries = JSONArray()
-            if (epochDay !in prefs.awayDays) effective.lessons.forEachIndexed { index, lesson ->
-                val subject = effective.replacementSubjectsByLessonId[lesson.id]?.name
-                    ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
-                if (subject.isNotBlank()) entries.put(
-                    JSONObject()
-                        .put("subject", subject.take(80))
-                        .put("start", lesson.startMinute)
-                        .put("end", lesson.startMinute + lesson.durationMinutes)
-                        .put("number", index + 1)
-                )
-            }
-            days.put(JSONObject().put("date", date.toString()).put("lessons", entries))
+    private fun rgb(color: Int) = "#" + (color and 0xFFFFFF).toString(16).padStart(6, '0')
+
+    private fun accent(context: Context, prefs: Preferences): Int {
+        prefs.customAccentColor?.let { return it }
+        val dark = prefs.theme == "amoled" || prefs.theme == "system" &&
+            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        if (prefs.accent == 0 && Build.VERSION.SDK_INT >= 31) {
+            return (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary.toArgb()
         }
-        return JSONObject()
-            .put("type", "lesson.schedule")
-            .put("version", 1)
-            .put("generatedAt", System.currentTimeMillis())
-            .put("requestSentAt", requestSentAt)
-            .put("timezone", ZoneId.systemDefault().id)
-            .put("days", days)
-            .toString()
+        if (dark) return SubjectColors[prefs.accent.coerceIn(0, SubjectColors.lastIndex)].toArgb()
+        val light = intArrayOf(0xFF262628.toInt(), 0xFF385F22.toInt(), 0xFF315BA8.toInt(), 0xFF855000.toInt(),
+            0xFF7642AD.toInt(), 0xFF9E3858.toInt(), 0xFF006C60.toInt())
+        return light[prefs.accent.coerceIn(light.indices)]
     }
-
-    private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
-        addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value) }
-        addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(error) }
-    }
-
-    private const val MAX_MESSAGE_BYTES = 48 * 1024
 }
-
-enum class WatchSyncResult { SENT, MI_FITNESS_MISSING, XMS_NODE_UNAVAILABLE, NO_CONNECTED_DEVICE, WATCH_APP_MISSING, PERMISSION_REQUIRED, FAILED }

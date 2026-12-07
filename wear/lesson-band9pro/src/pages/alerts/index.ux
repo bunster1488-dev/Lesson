@@ -1,0 +1,247 @@
+<template>
+  <div class="page" style="background-color: {{ theme.background }}">
+    <scroll class="content" scroll-y="true">
+      <text class="heading" style="color: {{ theme.text }}">{{ labels.title }}</text>
+      <text class="meta" if="{{ message }}" style="color: {{ theme.muted }}">{{ message }}</text>
+      <div class="panel" if="{{ !selectedId }}">
+        <div class="button" onclick="createReminder" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ createLabels.reminder }}</text>
+        </div>
+        <div class="button" onclick="createAlarm" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ createLabels.alarm }}</text>
+        </div>
+        <text class="meta" if="{{ ready && !items.length }}" style="color: {{ theme.muted }}">{{ labels.empty }}</text>
+        <div class="item" for="{{ items }}" tid="key" onclick="open($item.key)" style="background-color: {{ theme.surface }}">
+          <text class="subheading" style="color: {{ theme.text }}">{{ $item.title }}</text>
+          <text class="meta" style="color: {{ theme.muted }}">{{ $item.label }}</text>
+        </div>
+      </div>
+      <div class="panel" if="{{ current }}">
+        <text class="subheading" style="color: {{ theme.text }}">{{ current.title }}</text>
+        <text class="meta" style="color: {{ theme.muted }}">{{ current.label }}</text>
+        <text class="body" if="{{ current.text }}" style="color: {{ theme.text }}">{{ current.text }}</text>
+        <div class="panel" if="{{ current.card && !pending }}">
+          <text class="body" style="color: {{ theme.text }}">{{ current.card.front }}</text>
+          <text class="meta" if="{{ current.requireCorrect && !current.card.fitsAnswer }}" style="color: {{ theme.muted }}">{{ labels.phoneAnswer }}</text>
+          <div class="panel" if="{{ current.requireCorrect && current.card.fitsAnswer && !revealed }}">
+            <text class="body" style="color: {{ theme.accent }}">{{ answer || labels.answer }}</text>
+            <div class="row">
+              <div class="button rating" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
+                <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+              </div>
+            </div>
+            <div class="row">
+              <div class="button rating" onclick="space" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">_</text></div>
+              <div class="button rating" onclick="erase" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">&lt;=</text></div>
+              <div class="button rating" onclick="changeLanguage" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text></div>
+              <div class="button rating" onclick="toggleSymbols" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">123</text></div>
+            </div>
+          </div>
+          <text class="body" if="{{ revealed }}" style="color: {{ theme.accent }}">{{ current.card.back }}</text>
+          <div class="button" if="{{ !revealed && (!current.requireCorrect || answer) }}" onclick="reveal" style="background-color: {{ theme.accent }}">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.reveal }}</text>
+          </div>
+          <div class="row" if="{{ revealed }}">
+            <div class="button rating" for="{{ ratings }}" tid="key" onclick="grade($item.key)" style="background-color: {{ theme.raised }}">
+              <text class="label" style="color: {{ theme.text }}">{{ $item.text }}</text>
+            </div>
+          </div>
+        </div>
+        <text class="meta" if="{{ pending }}" style="color: {{ theme.accent }}">{{ labels.pending }}</text>
+        <div class="button" if="{{ (current.occurrenceId || current.actionable) && !pending && !confirm }}" onclick="snooze" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.snooze }}</text>
+        </div>
+        <div class="button" if="{{ (current.occurrenceId || current.actionable) && !pending && confirm !== 'disable' }}" onclick="dismiss" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ confirm ? labels.confirm : current.actionable ? labels.complete : labels.dismiss }}</text>
+        </div>
+        <div class="button" if="{{ current.actionable && current.repeating && !pending && confirm !== 'dismiss' }}" onclick="disableRepeat" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ confirm ? labels.confirmDisable : labels.disableRepeat }}</text>
+        </div>
+      </div>
+    </scroll>
+    <div class="button footer" onclick="back" style="background-color: {{ theme.raised }}">
+      <text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import storage from '@system.storage'
+import vibrator from '@system.vibrator'
+import { keyboardTiles, nextLanguage } from '../../common/chat-keyboard'
+import { openQueuedChat } from '../../common/chat-link'
+import { sharedInterconnect } from '../../common/interconnect-hub'
+import { readWearAppearance } from '../../common/wear-appearance'
+import { resolveWearTheme } from '../../common/wear-theme'
+import { actionMatchesAlert, openWearAlerts } from '../../common/wear-alerts'
+
+const LABELS = {
+  en: { title: 'Alerts', empty: 'No alarms or reminders', offline: 'Waiting for your phone', back: 'Back',
+    alarm: 'Alarm', upcoming: 'Scheduled alarm', reminder: 'Reminder', triggered: 'Due reminder', disabled: 'Enable alerts in LessWear on your phone.',
+    pending: 'Waiting for phone confirmation', reveal: 'Show answer', snooze: 'Snooze on phone',
+    dismiss: 'Dismiss on phone', complete: 'Complete reminder', confirm: 'Confirm', error: 'Could not save.',
+    disableRepeat: 'Turn off repeats', confirmDisable: 'Confirm turn off',
+    expired: 'This alert has ended or changed.', full: 'Action queue is full.',
+    answer: 'Type the answer', phoneAnswer: 'Enter this answer on your phone.', incorrect: 'Answer did not match.',
+    ratings: ['Again', 'Hard', 'Good', 'Easy'] },
+  ru: { title: 'Сигналы', empty: 'Нет будильников и напоминаний', offline: 'Ждём телефон', back: 'Назад',
+    alarm: 'Будильник', upcoming: 'Будильник по расписанию', reminder: 'Напоминание', triggered: 'Время напоминания', disabled: 'Включите сигналы в LessWear на телефоне.',
+    pending: 'Ждём подтверждения телефона', reveal: 'Показать ответ', snooze: 'Отложить на телефоне',
+    dismiss: 'Выключить на телефоне', complete: 'Завершить напоминание', confirm: 'Подтвердить', error: 'Не удалось сохранить.',
+    disableRepeat: 'Отключить повторы', confirmDisable: 'Подтвердить отключение',
+    expired: 'Сигнал завершён или изменён.', full: 'Очередь действий заполнена.',
+    answer: 'Введите ответ', phoneAnswer: 'Введите этот ответ на телефоне.', incorrect: 'Ответ не совпал.',
+    ratings: ['Снова', 'Трудно', 'Хорошо', 'Легко'] },
+  ro: { title: 'Alerte', empty: 'Nicio alarmă sau memento', offline: 'Se așteaptă telefonul', back: 'Înapoi',
+    alarm: 'Alarmă', upcoming: 'Alarmă programată', reminder: 'Memento', triggered: 'Memento scadent', disabled: 'Activează alertele în LessWear pe telefon.',
+    pending: 'Se așteaptă confirmarea telefonului', reveal: 'Arată răspunsul', snooze: 'Amână pe telefon',
+    dismiss: 'Oprește pe telefon', complete: 'Finalizează mementoul', confirm: 'Confirmă', error: 'Salvarea a eșuat.',
+    disableRepeat: 'Oprește repetarea', confirmDisable: 'Confirmă oprirea',
+    expired: 'Alerta s-a încheiat sau s-a schimbat.', full: 'Coada este plină.',
+    answer: 'Introdu răspunsul', phoneAnswer: 'Introdu răspunsul pe telefon.', incorrect: 'Răspunsul nu corespunde.',
+    ratings: ['Din nou', 'Greu', 'Bine', 'Ușor'] }
+}
+
+function dateLabel(time) {
+  const date = new Date(time)
+  const pad = value => String(value).padStart(2, '0')
+  return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + ' · ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+}
+
+const CREATE = {
+  ru: { reminder: '+ Напоминание', alarm: '+ Будильник' },
+  ro: { reminder: '+ Memento', alarm: '+ Alarmă' },
+  en: { reminder: '+ Reminder', alarm: '+ Alarm' }
+}
+
+export default {
+  private: {
+    theme: resolveWearTheme(null), labels: LABELS.ru, createLabels: CREATE.ru, items: [], ready: false, message: '', selectedId: '',
+    current: null, revealed: false, confirm: '', pending: false, ratings: [],
+    answer: '', keys: [], group: '', symbols: false, language: 'ru', languageLabel: 'RU',
+    state: null, lastStatus: '', connected: false, alerts: null, chat: null, appearance: null
+  },
+  onShow() {
+    this.refreshKeys()
+    const load = () => sharedInterconnect(() => require('@system.interconnect'))
+    this.appearance = readWearAppearance(storage, value => {
+      this.theme = resolveWearTheme(value)
+      this.labels = LABELS[this.theme.language]
+      this.createLabels = CREATE[this.theme.language]
+      this.language = this.theme.language
+      this.refreshKeys()
+      this.render()
+    })
+    this.alerts = openWearAlerts(storage, load, (state, ready, connected, status) => {
+      this.state = state
+      this.ready = ready
+      this.connected = connected
+      this.lastStatus = status
+      this.render()
+    }, () => { try { vibrator.vibrate({ mode: 'short' }) } catch (_) {} })
+    this.chat = openQueuedChat(load, storage)
+  },
+  onHide() { this.stop() },
+  createReminder() { router.push({ uri: 'pages/create', params: { kind: 'REMINDER_CREATE' } }) },
+  createAlarm() { router.push({ uri: 'pages/create', params: { kind: 'ALARM_CREATE' } }) },
+  onDestroy() { this.stop() },
+  onBackPress() { this.back(); return true },
+  stop() {
+    if (this.appearance) this.appearance()
+    if (this.alerts) this.alerts.stop()
+    if (this.chat) this.chat.stop()
+    this.appearance = this.alerts = this.chat = null
+  },
+  render() {
+    this.ratings = ['AGAIN', 'HARD', 'GOOD', 'EASY'].map((key, index) => ({ key, text: this.labels.ratings[index] }))
+    this.message = this.labels[this.lastStatus || (this.connected ? '' : 'offline')] || ''
+    if (!this.state) return
+    const row = (item, key, kind, label) => ({
+      ...item, key, kind, title: item.title || label, label: label + ' · ' + dateLabel(item.time)
+    })
+    this.items = this.state.alarms.map(item => row(item, item.occurrenceId || item.id, 'ALARM', item.upcoming ? this.labels.upcoming : this.labels.alarm))
+      .concat(this.state.reminders.map(item => row(item, 'reminder:' + item.id + ':' + item.time, 'REMINDER',
+        item.triggered ? this.labels.triggered : this.labels.reminder)))
+    const next = this.items.find(item => item.key === this.selectedId)
+    this.pending = !!next && this.state.actions.some(action => actionMatchesAlert(action, next, next.kind))
+    if (!next || (this.confirm === 'disable' && (!next.actionable || !next.repeating))) this.confirm = ''
+    if (!next || !this.current || (next.card && this.current.card && (next.card.id !== this.current.card.id ||
+        next.card.expectedReviews !== this.current.card.expectedReviews))) {
+      this.revealed = false
+      this.answer = ''
+    }
+    if (this.lastStatus === 'incorrect') this.revealed = false
+    if (!next) this.selectedId = ''
+    this.current = next || null
+  },
+  open(key) {
+    this.selectedId = key
+    this.confirm = ''
+    this.revealed = false
+    this.answer = ''
+    this.render()
+  },
+  reveal() { this.revealed = true },
+  snooze() {
+    if (this.alerts && this.current) {
+      this.alerts.action(this.current.kind === 'REMINDER' ? 'REMINDER_SNOOZE' : 'ALARM_SNOOZE', this.current)
+    }
+  },
+  dismiss() {
+    if (this.confirm !== 'dismiss') { this.confirm = 'dismiss'; return }
+    if (this.alerts && this.current) {
+      this.alerts.action(this.current.kind === 'REMINDER' ? 'REMINDER_COMPLETE' : 'ALARM_DISMISS', this.current)
+    }
+    this.confirm = ''
+  },
+  disableRepeat() {
+    if (!this.alerts || !this.current || !this.current.actionable || !this.current.repeating || this.pending) return
+    if (this.confirm !== 'disable') { this.confirm = 'disable'; return }
+    this.alerts.action('REMINDER_DISABLE', this.current)
+    this.confirm = ''
+  },
+  grade(rating) {
+    if (this.alerts && this.current && this.revealed) {
+      this.alerts.action('FLASHCARD_REVIEW', this.current, rating, this.answer.trim())
+    }
+  },
+  refreshKeys() {
+    this.languageLabel = this.language.toUpperCase()
+    this.keys = keyboardTiles(this.language, this.symbols, false, this.group)
+  },
+  type(value) {
+    if (!this.symbols && !this.group) { this.group = value; this.refreshKeys(); return }
+    if (this.answer.length + value.length <= 60) this.answer += value
+    this.group = ''
+    this.refreshKeys()
+  },
+  space() { if (this.answer.length < 60) this.answer += ' ' },
+  erase() { this.answer = Array.from(this.answer).slice(0, -1).join('') },
+  changeLanguage() { this.language = nextLanguage(this.language); this.group = ''; this.symbols = false; this.refreshKeys() },
+  toggleSymbols() { this.symbols = !this.symbols; this.group = ''; this.refreshKeys() },
+  back() {
+    if (this.group || this.symbols) { this.group = ''; this.symbols = false; this.refreshKeys() }
+    else if (this.revealed && this.current && this.current.requireCorrect) this.revealed = false
+    else if (this.confirm) this.confirm = ''
+    else if (this.selectedId) { this.selectedId = ''; this.render() }
+    else router.back()
+  }
+}
+</script>
+
+<style>
+.page { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
+.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
+.panel, .item { width: 100%; flex-direction: column; flex-shrink: 0; }
+.heading { font-size: 21px; font-weight: bold; margin-bottom: 5px; }
+.item { padding: 7px; margin-bottom: 4px; border-radius: 9px; }
+.subheading { width: 100%; font-size: 15px; font-weight: bold; }
+.meta { width: 100%; font-size: 10px; margin: 2px 0; }
+.body { width: 100%; font-size: 13px; margin: 4px 0; }
+.row { width: 100%; flex-wrap: wrap; }
+.button { width: 100%; height: 30px; border-radius: 8px; margin: 3px 0; justify-content: center; align-items: center; }
+.rating { width: 64px; margin-right: 3px; }
+.label { font-size: 10px; font-weight: bold; lines: 1; }
+.footer { flex-shrink: 0; }
+</style>

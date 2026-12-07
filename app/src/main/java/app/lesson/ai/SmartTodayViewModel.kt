@@ -1,6 +1,8 @@
 package app.lesson.ai
 
 import android.app.Application
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.lesson.data.LessonDatabase
@@ -15,12 +17,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.time.LocalDate
 
 internal class SmartTodayViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SmartTodayStore(application)
     private val data = SmartTodayData(application, LessonDatabase.get(application))
+    private val persistence = Mutex()
     private val current = MutableStateFlow(SmartTodayState())
     val state = current.asStateFlow()
     private val notice = MutableStateFlow<String?>(null)
@@ -28,20 +33,26 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
     private var cached: SmartPlan? = null
     private var date = LocalDate.now()
     private var freeMinutes: Int? = null
+    private var schedule = JSONObject()
     private var language = application.resources.configuration.locales[0].language
     private var factsJob: Job? = null
-    private var clockJob: Job? = null
     private var snoozeJob: Job? = null
+    private val bootCount by lazy {
+        runCatching { Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1) }
+            .getOrDefault(-1).takeIf { it >= 0 }
+    }
 
     init {
         viewModelScope.launch {
             val restored = try { store.load() }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { report("STORAGE"); SmartTodayState() }
+            val restoredRun = restored.run
+            val run = restoredRun?.copy(timing = restoredRun.timing?.restore(clockReading()))
             cached = restored.plan
-            current.value = restored.copy(plan = null, freeMinutes = freeMinutes, subjects = current.value.subjects)
+            current.value = restored.copy(run = run, plan = null, freeMinutes = freeMinutes, subjects = current.value.subjects)
+            if (run != restoredRun) save()
             observeFacts()
-            watchClock()
             watchSnooze()
         }
         viewModelScope.launch {
@@ -49,27 +60,25 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    fun setEnvironment(day: LocalDate, available: Int?, locale: String) {
+    fun setEnvironment(day: LocalDate, available: Int?, locale: String, timetable: List<Pair<Int, Int>> = emptyList()) {
         val changedDay = day != date || language != locale
         date = day
         language = locale
         freeMinutes = available?.coerceIn(0, 1440)
+        schedule = JSONObject().put("date", day.toString())
+            .put("busy", org.json.JSONArray(timetable.take(24).map { (start, end) ->
+                JSONObject().put("startMinute", start).put("endMinute", end)
+            }))
         current.update { it.copy(freeMinutes = freeMinutes) }
         if (changedDay && factsJob != null) observeFacts() else replan()
-        val run = current.value.run?.takeUnless { it.finished }
-        if (run != null && freeMinutes != null) {
-            val cap = now() + freeMinutes!! * 60_000L
-            if (cap < run.expiresAt) updateRun(run.copy(expiresAt = cap))
-        }
     }
 
     fun setOptions(options: SmartOptions) {
         if (!current.value.ready || current.value.options == options) return
         notice.value = null
         val bounded = options.copy(minutes = options.minutes.coerceIn(1, 120))
-        val changedSubject = bounded.subjectId != current.value.options.subjectId
-        current.update { it.copy(options = bounded) }
-        if (changedSubject) observeFacts() else replan()
+        current.update { it.copy(options = bounded, candidates = recommendations(it.catalog, bounded)) }
+        replan()
         save()
     }
 
@@ -78,8 +87,8 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         current.update { it.copy(ready = false, plan = null) }
         factsJob = viewModelScope.launch {
             try {
-                data.candidates(current.value.options.subjectId, date, language).collectLatest { candidates ->
-                    current.update { it.copy(candidates = candidates, ready = true) }
+                data.candidates(null, date, language, limit = 96).collectLatest { catalog ->
+                    current.update { it.copy(catalog = catalog, candidates = recommendations(catalog, it.options), ready = true) }
                     replan()
                 }
             } catch (cancel: CancellationException) { throw cancel }
@@ -87,9 +96,20 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         }
     }
 
+    private fun recommendations(catalog: List<SmartCandidate>, options: SmartOptions) =
+        catalog.asSequence().filter { options.subjectId == null || it.subjectId == options.subjectId }
+            .take(SmartTodayData.MAX_CANDIDATES).toList()
+
+    private fun plannerInput(s: SmartTodayState, candidates: List<SmartCandidate>, compact: Boolean = false): String {
+        val agenda = if (compact) JSONObject().put("date", schedule.optString("date"))
+            .put("busyCount", schedule.optJSONArray("busy")?.length()) else schedule
+        return SmartTodayRules.input(s.options, s.budget, candidates, agenda,
+            studyMemory(s.history, compact).takeIf { s.useStudyMemory })
+    }
+
     private fun key(s: SmartTodayState): String {
         val revisions = s.candidates.joinToString("|") { "${it.id}:${it.revision ?: it.card?.reviewCount ?: it.block?.hashCode() ?: 0}" }
-        return SmartTodayRules.fingerprint(SmartTodayRules.input(s.options, s.budget, s.candidates),
+        return SmartTodayRules.fingerprint(plannerInput(s, s.candidates),
             "$date|$language|${s.options.subjectId}|$revisions")
     }
 
@@ -116,13 +136,13 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         val key = key(s)
         if (!force && cached?.fingerprint == key) return
         if (!remote && ai.state.value.modelBytes <= 0L || remote && !ai.state.value.remoteEnabled) return report("NO_MODEL")
-        val sent = if (remote) s.candidates else s.candidates.take(5).map {
-            it.copy(title = it.title.take(65), detail = it.detail.take(85))
+        val sent = if (remote) s.candidates else s.candidates.take(4).map {
+            it.copy(title = it.title.take(50), detail = it.detail.take(60))
         }
-        val input = SmartTodayRules.input(s.options, s.budget, sent)
+        val input = plannerInput(s, sent, compact = !remote)
         val request = if (force) JSONObject(input).put("refresh", java.util.UUID.randomUUID().toString()).toString() else input
         ai.generate(
-            request, gpu = false, mode = AiMode.SMART_TODAY,
+            request, gpu = false, mode = AiMode.SMART_TODAY_PLANNER,
             allowRemote = remote, requireRemote = remote, context = AiStudyContext(language = language, minutes = s.budget),
             saveStructured = { result ->
                 val plan = runCatching { SmartTodayRules.aiPlan(result, sent, s.budget, key) }.getOrNull()
@@ -139,29 +159,68 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         )
     }
 
-    fun start() {
+    fun start(editedPlan: SmartPlan? = null) {
         val s = current.value
         if (!s.ready || s.run?.finished == false) return
-        val plan = s.plan ?: return report(if (s.budget <= 0) "NO_TIME" else "NO_ACTIONS")
-        if (!SmartTodayRules.valid(plan, s.candidates, s.budget)) return report("PLAN_CHANGED")
+        val plan = editedPlan ?: s.plan ?: return report(if (s.budget <= 0) "NO_TIME" else "NO_ACTIONS")
+        if (editedPlan == null && !SmartTodayRules.valid(plan, s.candidates, s.budget)) return report("PLAN_CHANGED")
+        if (!SmartTodayRules.startable(plan, s.catalog, s.subjects)) return report("PLAN_CHANGED")
         notice.value = null
-        val start = now()
-        updateRun(SmartRun(plan, start + plan.steps.sumOf { it.minutes } * 60_000L, startedAt = start))
+        val at = clockReading()
+        val start = at.wallTimeMillis
+        val candidates = s.catalog.associateBy { it.id }
+        val steps = plan.steps.map { step ->
+            val candidate = candidates[step.targetId]
+            if (candidate == null) step else step.copy(
+                subjectId = candidate.subjectId, title = candidate.title, kind = candidate.kind,
+                detail = candidate.instructions.ifBlank { candidate.detail }.take(2_000),
+                subjectName = candidate.subjectName ?: step.subjectName,
+            )
+        }
+        val minutes = steps.sumOf { it.minutes }
+        val snapshot = plan.copy(steps = steps, budget = maxOf(plan.budget.coerceIn(1, SmartTodayRules.MAX_PLAN_MINUTES), minutes))
+        val kind = if (steps.first().kind == SmartKind.BREAK) SmartIntervalKind.BREAK else SmartIntervalKind.ACTIVE
+        val timing = SmartRunTiming(open = SmartOpenInterval(0, kind, at))
+        updateRun(SmartRun(snapshot, start + minutes * 60_000L, startedAt = start, timing = timing))
     }
 
     fun submit(answer: List<String>? = null, rating: LessCardsRating? = null, markHomework: Boolean = false) {
         val s = current.value
         val run = active() ?: return
         if (s.working) return
-        val target = run.plan.steps.getOrNull(run.position)?.targetId ?: return
-        val candidate = s.candidates.firstOrNull { it.id == target }
+        val step = run.step ?: return
+        val candidate = s.catalog.firstOrNull { it.id == step.targetId }
         current.update { it.copy(working = true) }
         viewModelScope.launch {
             try {
-                val result = if (candidate == null) SmartOutcome.UNAVAILABLE else data.complete(candidate, answer, rating, markHomework)
+                val result = when {
+                    step.kind == SmartKind.MANUAL -> SmartOutcome.DONE
+                    candidate != null -> data.complete(candidate, answer, rating, markHomework)
+                    step.isHomework() && run.events.any {
+                        it.kind == SmartEventKind.HOMEWORK_COMPLETED && it.objectId == step.assignmentId()
+                    } -> SmartOutcome.DONE
+                    else -> SmartOutcome.UNAVAILABLE
+                }
                 val latest = current.value.run
-                if (latest != null && latest.startedAt == run.startedAt && latest.position == run.position)
-                    SmartTodayRules.advance(latest, result)?.let(::updateRun)
+                if (latest != null && latest.startedAt == run.startedAt && latest.position == run.position) {
+                    val homeworkId = step.assignmentId()
+                    val recorded = when {
+                        markHomework && homeworkId != null && step.isHomework() &&
+                            candidate != null && result == SmartOutcome.DONE -> latest.withEvent(
+                            SmartStudyEvent("complete:$homeworkId", SmartEventKind.HOMEWORK_COMPLETED,
+                                step.title.orEmpty(), run.position, homeworkId))
+                        candidate?.block?.let(StudyPackRules::isQuestion) == true &&
+                            result in setOf(SmartOutcome.CORRECT, SmartOutcome.INCORRECT, SmartOutcome.PARTIAL, SmartOutcome.PENDING) ->
+                            latest.withEvent(SmartStudyEvent("quiz:${step.targetId}", SmartEventKind.QUIZ_COMPLETED,
+                                step.title.orEmpty(), run.position,
+                                correct = if (result == SmartOutcome.CORRECT) 1 else if (result == SmartOutcome.INCORRECT) 0 else null))
+                        else -> latest
+                    }
+                    val outcome = if (result == SmartOutcome.PENDING && step.isHomework() && recorded.events.any {
+                            it.kind == SmartEventKind.HOMEWORK_PARTIAL && it.objectId == homeworkId
+                        }) SmartOutcome.PARTIAL else result
+                    advance(recorded, outcome)
+                }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: IllegalArgumentException) { report("INVALID_ANSWER") }
             catch (_: Exception) { report("STORAGE") }
@@ -169,8 +228,85 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    fun skip() { if (!current.value.working) active()?.let { SmartTodayRules.advance(it, SmartOutcome.SKIPPED)?.let(::updateRun) } }
-    fun finish() { if (!current.value.working) current.value.run?.takeUnless { it.finished }?.let { updateRun(it.copy(finished = true)) } }
+    fun skip() {
+        if (!current.value.working) current.value.run?.takeUnless { it.finished || it.awaitingNext }
+            ?.let { advance(it, SmartOutcome.SKIPPED) }
+    }
+
+    fun finish() {
+        if (current.value.working) return
+        val run = current.value.run?.takeUnless { it.finished } ?: return
+        updateRun(run.copy(finished = true, awaitingNext = false, timing = run.timing?.transition(run.position, null, clockReading())))
+    }
+
+    fun pause() {
+        if (current.value.working) return
+        val run = active() ?: return
+        val timing = run.timing ?: return
+        updateRun(run.copy(timing = timing.transition(run.position, SmartIntervalKind.BREAK, clockReading())))
+    }
+
+    fun resume() {
+        if (current.value.working) return
+        val run = current.value.run?.takeIf {
+            it.timingStatus in setOf(SmartTimingStatus.PAUSED, SmartTimingStatus.INTERRUPTED) && it.position in it.plan.steps.indices
+        } ?: return
+        val timing = run.timing ?: SmartRunTiming(firstTrackedStepIndex = run.position)
+        val kind = if (run.plannedBreak) SmartIntervalKind.BREAK else SmartIntervalKind.ACTIVE
+        updateRun(run.copy(awaitingNext = false, timing = timing.transition(run.position, kind, clockReading())))
+    }
+
+    fun endBreak() {
+        if (!current.value.working) current.value.run?.takeIf { it.plannedBreak && !it.finished && !it.awaitingNext }
+            ?.let { advance(it, SmartOutcome.DONE) }
+    }
+
+    fun adjustPlannedMinutes(startedAt: Long, stepIndex: Int, minutes: Int) {
+        if (current.value.working || minutes !in 1..SmartTodayRules.MAX_STEP_MINUTES) return
+        val run = current.value.run?.takeIf { it.startedAt == startedAt && !it.finished && it.position == stepIndex } ?: return
+        val step = run.plan.steps.getOrNull(stepIndex) ?: return
+        val steps = run.plan.steps.toMutableList()
+        steps[stepIndex] = step.copy(adjustedMinutes = minutes.takeUnless { it == step.minutes })
+        if (steps.sumOf { it.plannedMinutes } > SmartTodayRules.MAX_PLAN_MINUTES) return report("PLAN_CHANGED")
+        updateRun(run.copy(plan = run.plan.copy(steps = steps), timing = run.timing?.checkpoint(clockReading())))
+    }
+
+    fun correctActiveTime(startedAt: Long, stepIndex: Int, minutes: Int) {
+        if (minutes !in 0..9_999) return
+        val run = current.value.history.firstOrNull { it.startedAt == startedAt } ?: return
+        val timing = run.timing ?: return
+        if (stepIndex !in timing.firstTrackedStepIndex..run.position || stepIndex !in run.plan.steps.indices) return
+        val corrected = run.copy(report = null,
+            timing = timing.copy(correctionsMillis = timing.correctionsMillis + (stepIndex to minutes * 60_000L)))
+        current.update { state ->
+            val latest = state.run
+            state.copy(
+                run = if (latest != null && latest.startedAt == startedAt && latest.finished) corrected else latest,
+                history = state.history.map { if (it.startedAt == startedAt) corrected else it },
+            )
+        }
+        save()
+    }
+
+    fun checkpointTiming() {
+        val run = current.value.run?.takeUnless { it.finished } ?: return
+        val timing = run.timing?.takeIf { it.open != null } ?: return
+        val checked = timing.checkpoint(clockReading())
+        if (timing != checked) updateRun(run.copy(timing = checked))
+    }
+
+    private fun advance(run: SmartRun, outcome: SmartOutcome) {
+        val next = SmartTodayRules.advance(run, outcome) ?: return
+        val boundary = !next.finished && !next.plannedBreak && !run.plannedBreak &&
+            run.step?.subjectKey() != next.step?.subjectKey()
+        val kind = when {
+            next.finished || boundary -> null
+            next.plannedBreak -> SmartIntervalKind.BREAK
+            else -> SmartIntervalKind.ACTIVE
+        }
+        updateRun(next.copy(awaitingNext = boundary,
+            timing = run.timing?.transition(next.position, kind, clockReading())))
+    }
     fun hide() { current.update { it.copy(hidden = true) }; save() }
     fun show() { current.update { it.copy(hidden = false, snoozedUntil = 0) }; watchSnooze(); save() }
     fun postpone() { current.update { it.copy(snoozedUntil = now() + 60 * 60_000L) }; watchSnooze(); save() }
@@ -188,25 +324,30 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
     fun exercise(ai: AiViewModel, remote: Boolean) {
         val s = current.value
         val run = active() ?: return
-        if (ai.state.value.busy || s.working || run.exercise != null || run.expiresAt - now() < 60_000L) return
+        if (ai.state.value.busy || s.working || run.exercise != null) return
         if ((!remote && ai.state.value.modelBytes <= 0L) || (remote && !ai.state.value.remoteEnabled)) return report("NO_MODEL")
-        val target = run.plan.steps.getOrNull(run.position)?.targetId ?: return
-        val candidate = s.candidates.firstOrNull { it.id == target } ?: return report("NO_EXERCISE")
+        val step = run.step ?: return
+        val candidate = s.catalog.firstOrNull { it.id == step.targetId }
+        if (candidate == null && step.kind != SmartKind.MANUAL) return report("NO_EXERCISE")
         notice.value = null
         val input = JSONObject().put("instruction", "Generate one short multiple-choice exercise for this material. Return one QUIZ.")
-            .put("topic", candidate.title.take(150)).put("material", candidate.detail.take(350))
+            .put("topic", (candidate?.title ?: step.title.orEmpty()).take(150))
+            .put("material", (candidate?.instructions?.ifBlank { candidate.detail } ?: step.detail.orEmpty()).take(350))
             .put("previousOutcome", run.outcomes.lastOrNull()?.name)
         ai.generate(
             input.toString(), gpu = false, mode = AiMode.GENERATE_QUIZ, allowRemote = remote, requireRemote = remote,
             context = AiStudyContext(language = language, minutes = 1),
             saveStructured = { result ->
                 val quiz = result.blocks.singleOrNull()?.takeIf { it.kind == AiBlockKind.QUIZ }
-                if (quiz == null) report("NO_EXERCISE")
-                else current.update { state ->
-                    val currentRun = state.run
-                    if (currentRun != null && !currentRun.finished && currentRun.startedAt == run.startedAt &&
-                        currentRun.position == run.position && currentRun.expiresAt > now())
-                        state.copy(run = currentRun.copy(exercise = quiz)) else state
+                withContext(Dispatchers.Main.immediate) {
+                    if (quiz == null) report("NO_EXERCISE")
+                    else current.update { state ->
+                        val currentRun = state.run
+                        if (currentRun != null && !currentRun.finished && currentRun.startedAt == run.startedAt &&
+                            currentRun.position == run.position)
+                            state.copy(run = currentRun.copy(exercise = quiz)) else state
+                    }
+                    if (quiz != null) save()
                 }
             },
         )
@@ -218,42 +359,117 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
         if (run.exerciseOutcome != null) return
         val verdict = runCatching { StudyPackRules.grade(exercise, answer) }.getOrNull() ?: return report("INVALID_ANSWER")
         val outcome = if (verdict == StudyPackVerdict.CORRECT) SmartOutcome.CORRECT else SmartOutcome.INCORRECT
-        updateRun(run.copy(exerciseOutcome = outcome, extraOutcomes = (run.extraOutcomes + outcome).takeLast(12)))
+        updateRun(run.copy(exerciseOutcome = outcome,
+            extraOutcomes = (run.extraOutcomes + outcome).takeLast(SmartTodayRules.MAX_STEPS)))
     }
 
-    private fun active(): SmartRun? {
-        val run = current.value.run?.takeUnless { it.finished } ?: return null
-        if (run.expiresAt <= now()) { report("TIME_UP"); finish(); return null }
-        return run
+    suspend fun recordStudyEvent(sessionId: Long, event: SmartStudyEvent): Boolean {
+        if (!updateEventRun(sessionId) { it.withEvent(event) }) return false
+        return persist()
     }
 
-    private fun updateRun(run: SmartRun) {
-        current.update { s -> s.copy(run = run, history = if (run.finished)
-            (listOf(run) + s.history.filterNot { it.startedAt == run.startedAt }).take(30) else s.history) }
-        save()
-        watchClock()
-    }
-
-    private fun watchClock() {
-        clockJob?.cancel()
-        val expires = current.value.run?.takeUnless { it.finished }?.expiresAt ?: return
-        clockJob = viewModelScope.launch {
-            delay((expires - now()).coerceAtLeast(0))
-            if (current.value.working) delay(1_000)
-            if (!current.value.working) { report("TIME_UP"); finish() } else watchClock()
+    suspend fun removeStudyEvent(sessionId: Long, eventId: String) {
+        if (updateEventRun(sessionId) { it.copy(events = it.events.filterNot { event -> event.id == eventId }, report = null) }) {
+            persist()
         }
     }
 
-    private fun save() {
+    private fun updateEventRun(id: Long, edit: (SmartRun) -> SmartRun): Boolean {
+        val state = current.value
+        val match = state.run?.takeIf { it.startedAt == id } ?: state.history.firstOrNull { it.startedAt == id } ?: return false
+        val updated = edit(match)
+        current.update { s -> s.copy(
+            run = if (s.run?.startedAt == id) updated else s.run,
+            history = s.history.map { if (it.startedAt == id) updated else it },
+        ) }
+        return true
+    }
+
+    fun setStudyMemory(enabled: Boolean) {
+        if (enabled == current.value.useStudyMemory) return
+        current.update { it.copy(useStudyMemory = enabled) }
+        replan()
+        save()
+    }
+
+    fun editStudyNote(sessionId: Long, value: String) {
+        updateHistory(sessionId) { it.copy(learningNote = value.trim().take(500)) }
+    }
+
+    fun deleteStudyHistory(sessionId: Long? = null) {
+        current.update { state ->
+            state.copy(
+                run = state.run?.takeUnless { it.finished && (sessionId == null || it.startedAt == sessionId) },
+                history = if (sessionId == null) emptyList() else state.history.filterNot { it.startedAt == sessionId },
+            )
+        }
+        replan()
+        save()
+    }
+
+    fun generateReport(ai: AiViewModel, remote: Boolean, startedAt: Long) {
         val s = current.value
-        val plan = cached
-        viewModelScope.launch {
-            try { store.save(s, plan) }
-            catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { report("STORAGE") }
+        if (ai.state.value.busy) return
+        val run = s.run?.takeIf { it.finished && it.startedAt == startedAt }
+            ?: s.history.firstOrNull { it.startedAt == startedAt && it.finished } ?: return
+        if (!remote && ai.state.value.modelBytes <= 0L || remote && !ai.state.value.remoteEnabled) return report("NO_MODEL")
+        notice.value = null
+        val confirmed = run.facts().json()
+        val facts = confirmed.toString()
+        ai.generate(
+            SmartTodayReportInput(run.facts().json(compact = !remote)).toPrompt(), gpu = false, mode = AiMode.SMART_TODAY_REPORT,
+            allowRemote = remote, requireRemote = remote, context = AiStudyContext(language = language),
+            saveStructured = { result ->
+                val response = runCatching { AiPromptRegistry.smartTodayReport(result) }.getOrNull()
+                withContext(Dispatchers.Main.immediate) {
+                    if (response == null || result.proposals.isNotEmpty()) {
+                        report("INVALID_REPORT")
+                    } else updateHistory(startedAt) {
+                        if (it.facts().json().toString() != facts) it
+                        else it.copy(report = SmartReport(response.summary.take(1_300), response.recommendations.take(5)))
+                    }
+                }
+            },
+        )
+    }
+
+    private fun updateHistory(startedAt: Long, edit: (SmartRun) -> SmartRun) {
+        current.update { s ->
+            val entry = s.history.firstOrNull { it.startedAt == startedAt } ?: return@update s
+            val updated = edit(entry)
+            s.copy(
+                run = if (s.run?.startedAt == startedAt) updated else s.run,
+                history = s.history.map { if (it.startedAt == startedAt) updated else it },
+            )
+        }
+        save()
+    }
+
+    private fun active(): SmartRun? = current.value.run?.takeIf { it.timingStatus == SmartTimingStatus.ACTIVE && !it.awaitingNext }
+
+    private fun updateRun(run: SmartRun) {
+        current.update { s -> s.copy(run = run, history = if (run.finished)
+            (listOf(run) + s.history.filterNot { it.startedAt == run.startedAt }).take(SMART_TODAY_HISTORY_LIMIT) else s.history) }
+        save()
+    }
+
+    private fun save() {
+        viewModelScope.launch { persist() }
+    }
+
+    private suspend fun persist(): Boolean = persistence.withLock {
+        try {
+            store.save(current.value, cached)
+            true
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            report("STORAGE")
+            false
         }
     }
 
     private fun now() = System.currentTimeMillis()
+    private fun clockReading() = SmartClockReading(now(), SystemClock.elapsedRealtime(), bootCount)
     private fun report(code: String) { notice.value = code }
 }

@@ -1,0 +1,688 @@
+<template>
+  <div class="screen" style="background-color: {{ theme.background }}">
+    <text class="title page-title" if="{{ !editor }}" style="color: {{ theme.text }}">{{ utility === 'bookView' ? lessonLabels.page : utility ? labels[utility] : labels.title }}</text>
+    <text class="quick-notice" if="{{ quickNotice && !editor && !utility }}" style="color: {{ theme.accent }}">{{ quickNotice }}</text>
+    <div class="viewport">
+      <scroll class="content" scroll-y="true" if="{{ !editor && !utility }}">
+        <div class="status-card" if="{{ status }}" style="background-color: {{ theme.surface }}">
+          <div class="status-mark" style="background-color: {{ busy ? theme.accent : theme.line }}"></div>
+          <text class="connection-label" style="color: {{ theme.muted }}">{{ status }}</text>
+        </div>
+        <text class="answer" if="{{ text }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ text }}</text>
+        <div class="button" if="{{ bookToken && !busy }}" onclick="showBookPage" style="background-color: {{ theme.tint }}">
+          <text class="label" style="color: {{ theme.text }}">{{ lessonLabels.page }} {{ bookPage }}</text>
+        </div>
+        <div class="composer" if="{{ sourceUrl }}">
+          <text class="status" style="color: {{ theme.accent }}">{{ sourceTitle }}</text>
+          <text class="status" style="color: {{ theme.muted }}">{{ sourceUrl }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.tint }}" for="{{ choices }}" tid="index" onclick="choose($item.index)">
+          <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.tint }}" if="{{ hasCard }}" onclick="toggleCard">
+          <text class="label" style="color: {{ theme.text }}">{{ showCard ? labels.hide : labels.reveal }}</text>
+        </div>
+        <text class="answer" if="{{ showCard }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ cardBack }}</text>
+        <text class="status" style="color: {{ theme.muted }}" if="{{ more }}">{{ labels.more }}</text>
+        <div class="composer" if="{{ sharedText }}">
+          <text class="status" style="color: {{ theme.muted }}">{{ labels.shared }}</text>
+          <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ sharedText }}</text>
+          <text class="status" style="color: {{ theme.muted }}" if="{{ sharedMore }}">{{ labels.more }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.tint }}" if="{{ retryable }}" onclick="retry"><text class="label" style="color: {{ theme.text }}">{{ labels.retry }}</text></div>
+        <div class="button" style="background-color: {{ theme.tint }}" if="{{ queue.length || history.length }}" onclick="openQueue">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.queue }}{{ queue.length ? ' · ' + queue.length : '' }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.accent }}" if="{{ ready && (threaded || !busy) }}" onclick="compose">
+          <text class="label" style="color: {{ theme.accentText }}">{{ labels.ask }}</text>
+        </div>
+        <div class="command-panel" if="{{ ready && !busy && lessonQuestions.length }}">
+          <text class="section-title" style="color: {{ theme.muted }}">{{ lessonSubject || lessonLabels.questions }}</text>
+          <div class="button" for="{{ lessonQuestions }}" tid="index" onclick="askLesson($item.value)" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ $item.value }}</text>
+          </div>
+        </div>
+        <div class="button" if="{{ ready && !busy }}" onclick="newChat"
+             style="background-color: {{ threaded ? theme.tint : theme.accent }}">
+          <text class="label" style="color: {{ threaded ? theme.text : theme.accentText }}">{{ labels.newChat }}</text>
+        </div>
+        <div class="utility-links" if="{{ toolsAvailable && !busy }}">
+          <div class="button command utility-button" style="background-color: {{ theme.tint }}" onclick="openModels">
+            <text class="label command-label" style="color: {{ theme.text }}">{{ labels.model }}</text>
+          </div>
+          <div class="button command utility-button" style="background-color: {{ theme.tint }}" onclick="openNetworkHelp">
+            <text class="label command-label" style="color: {{ theme.text }}">{{ labels.networkAction }}</text>
+          </div>
+        </div>
+        <div class="button" style="background-color: {{ theme.raised }}" if="{{ ready && !busy && threaded }}" onclick="dailyChat">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.dailyChat }}</text>
+        </div>
+        <div class="scroll-end"></div>
+      </scroll>
+      <scroll class="content" scroll-y="true" if="{{ !editor && utility && utility !== 'queue' && utility !== 'bookView' }}">
+        <text class="title" if="{{ utility === 'model' }}" style="color: {{ theme.text }}">{{ labels.model }}</text>
+        <text class="status" style="color: {{ theme.muted }}" if="{{ status }}">{{ status }}</text>
+        <text class="answer" if="{{ text }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ text }}</text>
+        <div class="button" style="background-color: {{ theme.tint }}" for="{{ modelChoices }}" tid="index" onclick="chooseModel($item.index)">
+          <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.raised }}" if="{{ retryable }}" onclick="retry">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.retry }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.raised }}" if="{{ busy }}" onclick="cancel">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.cancel }}</text>
+        </div>
+        <div class="button" style="background-color: {{ theme.raised }}"
+             if="{{ utility === 'model' && toolsAvailable && !busy }}" onclick="openModels">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.modelsRefresh }}</text>
+        </div>
+        <div class="scroll-end"></div>
+      </scroll>
+      <scroll class="content" scroll-y="true" scroll-x="true" if="{{ utility === 'bookView' }}">
+        <text class="status" if="{{ photoMessage }}" style="color: {{ theme.muted }}">{{ photoMessage }}</text>
+        <image class="book-photo" if="{{ photoUri }}" src="{{ photoUri }}" onclick="zoomBookPage"
+          style="width: {{ photoZoom ? '296px' : '148px' }}; height: {{ photoZoom ? '336px' : '168px' }}" />
+      </scroll>
+      <scroll class="content" scroll-y="true" if="{{ !editor && utility === 'queue' }}">
+        <div class="composer" for="{{ queue }}" tid="id">
+          <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ $item.question }}</text>
+          <text class="status" style="color: {{ theme.muted }}">{{ $item.status }}</text>
+          <div class="button" if="{{ $item.editable }}" style="background-color: {{ theme.tint }}" onclick="editQueued($item.id)">
+            <text class="label" style="color: {{ theme.text }}">{{ labels.edit }}</text>
+          </div>
+          <div class="button" style="background-color: {{ theme.raised }}" onclick="cancelQueued($item.id)">
+            <text class="label" style="color: {{ theme.text }}">{{ labels.cancel }}</text>
+          </div>
+        </div>
+        <div class="composer" for="{{ history }}" tid="id">
+          <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ $item.question }}</text>
+          <text class="status" style="color: {{ theme.muted }}">{{ $item.status }}</text>
+          <text class="answer" if="{{ $item.answer }}" style="color: {{ theme.text }}">{{ $item.answer }}</text>
+          <text class="status" if="{{ $item.sourceUrl }}" style="color: {{ theme.muted }}">{{ $item.sourceUrl }}</text>
+        </div>
+        <div class="scroll-end"></div>
+      </scroll>
+      <scroll class="content" scroll-y="true" if="{{ editor }}">
+        <text class="title" if="{{ editor !== 'keys' }}" style="color: {{ theme.text }}">{{ editor === 'review' ? labels.review : labels.question }}</text>
+        <text class="status" style="color: {{ theme.muted }}" if="{{ composerError }}">{{ composerError }}</text>
+        <div class="composer" if="{{ editor === 'method' }}">
+          <div class="button" style="background-color: {{ theme.accent }}" onclick="openKeyboard"><text class="label" style="color: {{ theme.accentText }}">{{ labels.type }}</text></div>
+          <div class="button" style="background-color: {{ theme.tint }}" onclick="openNineKey"><text class="label" style="color: {{ theme.text }}">{{ labels.nineKey }}</text></div>
+          <div class="button" style="background-color: {{ theme.tint }}" onclick="openQwerty"><text class="label" style="color: {{ theme.text }}">{{ labels.qwerty }}</text></div>
+          <div class="button" style="background-color: {{ theme.tint }}" onclick="showStarters"><text class="label" style="color: {{ theme.text }}">{{ labels.starters }}</text></div>
+        </div>
+        <div class="composer" if="{{ editor === 'keys' }}">
+          <text class="draft" style="color: {{ theme.text }}; background-color: {{ theme.tint }}">{{ preview || labels.placeholder }}</text>
+          <div class="keyboard">
+            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}" onclick="insert('+')"><text class="keyLabel" style="color: {{ theme.text }}">+</text></div>
+            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}" onclick="insert('-')"><text class="keyLabel" style="color: {{ theme.text }}">-</text></div>
+            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}" onclick="switchSymbols">
+              <text class="keyLabel" style="color: {{ theme.text }}">{{ symbols ? (keyboardMode === 'qwerty' ? labels.letters : languageLabel) : '123+' }}</text>
+            </div>
+            <div class="key qwerty-operator" if="{{ keyboardMode === 'qwerty' }}" style="background-color: {{ theme.tint }}" onclick="switchLanguage">
+              <text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text>
+            </div>
+          </div>
+          <div class="keyboard" if="{{ keyboardMode === 'groups' || symbols }}">
+            <div class="{{ symbols ? 'key symbolKey' : 'key' }}" style="background-color: {{ theme.raised }}" for="{{ keyTiles }}" tid="value" onclick="key($item.value)">
+              <text class="keyLabel" style="color: {{ theme.text }}">{{ $item.label }}</text>
+            </div>
+          </div>
+          <div class="composer" if="{{ keyboardMode === 'dial' && !symbols }}">
+            <div class="composer" for="{{ (rowIndex, row) in dialRows }}" tid="index">
+              <div class="{{ row.chooserClass }}" if="{{ row.choices.length }}">
+                <div class="dialLetter" style="background-color: {{ theme.tint }}" for="{{ (letterIndex, letter) in row.choices }}" tid="value" onclick="dialLetter(letter.value)">
+                  <text class="keyLabel" style="color: {{ theme.text }}">{{ letter.value }}</text>
+                </div>
+              </div>
+              <div class="keyboard">
+                <div class="key dialKey"
+                     style="background-color: {{ dial.number === dialActive ? theme.tint : theme.raised }}"
+                     for="{{ (keyIndex, dial) in row.keys }}" tid="number" onclick="dialKey(dial.number)">
+                  <text class="keyLabel" style="color: {{ theme.text }}">{{ dial.number }}</text>
+                  <text class="dialHint" style="color: {{ theme.muted }}">{{ dial.letters }}</text>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="composer" if="{{ keyboardMode === 'qwerty' && !symbols }}">
+            <scroll id="qwertyKeyboard" class="qwerty-scroll" scroll-x="true">
+              <div class="qwerty-grid" style="width: {{ qwertyWidth }}px">
+                <div class="qwerty-row" for="{{ (rowIndex, row) in layoutRows }}" tid="index" style="padding-left: {{ row.offset }}px">
+                  <div class="qwerty-key" for="{{ (keyIndex, letter) in row.keys }}" tid="value"
+                       style="background-color: {{ theme.raised }}" onclick="insert(letter.value)">
+                    <text class="keyLabel" style="color: {{ theme.text }}">{{ letter.value }}</text>
+                  </div>
+                </div>
+              </div>
+            </scroll>
+            <div class="keyboard qwerty-controls">
+              <div class="qwerty-nav" style="background-color: {{ theme.tint }}" onclick="scrollQwerty(-1)">
+                <text class="keyLabel" style="color: {{ theme.text }}">‹</text>
+              </div>
+              <div class="qwerty-space" style="background-color: {{ theme.raised }}" onclick="space">
+                <text class="label" style="color: {{ theme.text }}">{{ labels.space }}</text>
+              </div>
+              <div class="qwerty-nav qwerty-delete" style="background-color: {{ theme.raised }}" onclick="erase">
+                <text class="keyLabel" style="color: {{ theme.text }}">{{ eraseLabel }}</text>
+              </div>
+              <div class="qwerty-nav" style="background-color: {{ theme.tint }}" onclick="scrollQwerty(1)">
+                <text class="keyLabel" style="color: {{ theme.text }}">›</text>
+              </div>
+            </div>
+          </div>
+          <div class="keyboard">
+            <div class="key" if="{{ keyboardMode !== 'qwerty' || symbols }}" style="background-color: {{ theme.raised }}" onclick="space"><text class="label" style="color: {{ theme.text }}">{{ labels.space }}</text></div>
+            <div class="key" if="{{ keyboardMode !== 'qwerty' || symbols }}" style="background-color: {{ theme.raised }}" onclick="erase"><text class="keyLabel" style="color: {{ theme.text }}">{{ eraseLabel }}</text></div>
+            <div class="key" style="background-color: {{ theme.raised }}" onclick="insert('?')"><text class="keyLabel" style="color: {{ theme.text }}">?</text></div>
+            <div class="key" if="{{ keyboardMode !== 'qwerty' }}" style="background-color: {{ theme.raised }}" onclick="switchLanguage"><text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text></div>
+            <div class="key" style="background-color: {{ theme.raised }}" onclick="switchCase"><text class="label" style="color: {{ theme.text }}">{{ upper ? 'ABC' : 'abc' }}</text></div>
+            <div class="key" style="background-color: {{ theme.raised }}" onclick="showInputMethods"><text class="label" style="color: {{ theme.text }}">{{ labels.input }}</text></div>
+          </div>
+        </div>
+        <div class="composer" if="{{ editor === 'starters' }}">
+          <div class="button" style="background-color: {{ theme.tint }}" for="{{ starters }}" tid="value" onclick="useStarter($item.value)">
+            <text class="label" style="color: {{ theme.text }}">{{ $item.value }}</text>
+          </div>
+        </div>
+        <div class="composer" if="{{ editor === 'review' }}">
+          <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ trimmedDraft }}</text>
+        </div>
+        <div class="scroll-end"></div>
+      </scroll>
+    </div>
+    <div class="footer-divider" style="background-color: {{ theme.line }}"></div>
+    <div class="footer" style="background-color: {{ theme.background }}">
+      <div class="button footerButton" style="background-color: {{ theme.raised }}" onclick="back"><text class="label" style="color: {{ theme.text }}">{{ editor || utility ? labels.editorBack : labels.back }}</text></div>
+      <div class="button footerButton footerPrimary" style="background-color: {{ theme.accent }}" if="{{ editor === 'keys' && canSend }}" onclick="review">
+        <text class="label" style="color: {{ theme.accentText }}">{{ labels.review }}</text>
+      </div>
+      <div class="button footerButton footerPrimary" style="background-color: {{ theme.accent }}" if="{{ editor === 'review' }}" onclick="sendQuestion">
+        <text class="label" style="color: {{ theme.accentText }}">{{ labels.send }}</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import configuration from '@system.configuration'
+import storage from '@system.storage'
+import file from '@system.file'
+import { sharedInterconnect } from '../../common/interconnect-hub'
+import { newRequestId, openDeviceLink } from '../../common/device-link'
+import { createStudyPhotoCache } from '../../common/wear-study'
+import { ACTIONS, createChatState, openChatLink, sharedChatStore, validQuestionDraft } from '../../common/chat-link'
+import { keyboardTiles, nextLanguage, nineKeyRows, qwertyRows } from '../../common/chat-keyboard'
+import { readSavedSchedule } from '../../common/schedule-link'
+import { resolveWearTheme } from '../../common/wear-theme'
+
+const session = createChatState()
+const chatStore = sharedChatStore(storage)
+const QWERTY_KEY_PITCH = 35
+const LESSON_LABELS = {
+  ru: { questions: 'Вопросы по уроку', page: 'Страница учебника', loading: 'Загружаем страницу…', failed: 'Страница недоступна. Повторите запрос.' },
+  ro: { questions: 'Întrebări pentru lecție', page: 'Pagina din manual', loading: 'Se încarcă pagina…', failed: 'Pagina nu este disponibilă. Reîncearcă.' },
+  en: { questions: 'Questions for this lesson', page: 'Textbook page', loading: 'Loading the page…', failed: 'Page unavailable. Try asking again.' }
+}
+const LOCALES = {
+  en: {
+    title: 'AI Chat', model: 'Model', network: 'Internet settings', networkAction: 'Internet', modelsRefresh: 'Refresh models', letters: 'ABC', qwerty: 'Scrollable QWERTY', quick: 'Quick actions', back: 'Clock', reveal: 'Show answer', hide: 'Hide answer', more: 'More on your phone',
+    queue: 'Queue & history', edit: 'Edit', cancel: 'Cancel', retry: 'Retry', shared: 'From your phone',
+    newChat: 'New chat', dailyChat: 'Daily chat', ask: 'Write a question', question: 'Question', placeholder: 'Type a question',
+    editorBack: 'Back', space: 'Space', review: 'Review', send: 'Send', input: 'Input', type: 'Letter groups', nineKey: 'Nine-key keypad',
+    starters: 'Start with a prompt', prompts: ['What is', 'Explain why', 'What should I review today?'],
+    actions: ['Explain', 'Definitions', 'Quick quiz', 'Flashcards', 'Summary', 'Continue'],
+    explainSent: 'Explain request sent', explainQueued: 'Explain request queued',
+    status: { QUEUE_FULL: 'Queue is full.', ANSWERED: 'Answered', DELIVERED: 'Received by phone', CONNECTING: 'Connecting to Lesson…', SENDING: 'Sending to phone…', QUEUED: 'Waiting for phone…',
+      RUNNING: 'Working on your phone…', NO_LINK: 'Waiting for Lesson on your phone',
+      WAIT_PHONE: 'Request saved. Waiting for phone.', STORAGE_ERROR: 'Could not save on the band.',
+      EXPIRED: 'The saved request expired.', CANCELLING: 'Cancelling…',
+      DISABLED: 'Enable Wear chat on your phone', BUSY: 'Phone is busy. Try again.',
+      CONTEXT_CHANGED: 'Wear chat was reset.', NEED_CONTEXT: 'Set a topic for Wear chat on your phone',
+      NO_MODEL: 'Set up a model on your phone', CANCELLED: 'Cancelled', TIMEOUT: 'The request timed out',
+      FAILED: 'Phone could not complete the request', INTERRUPTED: 'Request interrupted. Ask again.' }
+  },
+  ru: {
+    title: 'ИИ-чат', model: 'Модель', network: 'Настройки интернета', networkAction: 'Интернет', modelsRefresh: 'Обновить список', letters: 'АБВ', qwerty: 'ЙЦУКЕН / QWERTY', quick: 'Быстрые команды', back: 'Часы', reveal: 'Показать ответ', hide: 'Скрыть ответ', more: 'Подробнее на телефоне',
+    queue: 'Очередь и история', edit: 'Изменить', cancel: 'Отменить', retry: 'Повторить', shared: 'С телефона',
+    newChat: 'Новый чат', dailyChat: 'Чат за день', ask: 'Написать вопрос', question: 'Вопрос', placeholder: 'Введите вопрос',
+    editorBack: 'Назад', space: 'Пробел', review: 'Проверить', send: 'Отправить', input: 'Ввод', type: 'Группы букв', nineKey: 'Девять клавиш',
+    starters: 'Начать с подсказки', prompts: ['Что такое', 'Объясни, почему', 'Что мне повторить сегодня?'],
+    actions: ['Объяснить', 'Термины', 'Мини-тест', 'Карточки', 'Итог чата', 'Дальше'],
+    explainSent: 'Запрос «Объясни» отправлен', explainQueued: 'Запрос «Объясни» в очереди',
+    status: { QUEUE_FULL: 'Очередь заполнена.', ANSWERED: 'Получен ответ', DELIVERED: 'Телефон получил вопрос', CONNECTING: 'Подключаемся к Lesson…', SENDING: 'Отправляем на телефон…', QUEUED: 'Ждём телефон…',
+      RUNNING: 'Телефон готовит ответ…', NO_LINK: 'Ждём Lesson на телефоне',
+      WAIT_PHONE: 'Запрос сохранён. Ждём телефон.', STORAGE_ERROR: 'Не удалось сохранить на браслете.',
+      EXPIRED: 'Срок сохранённого запроса истёк.', CANCELLING: 'Отменяем…',
+      DISABLED: 'Включите чат браслета на телефоне', BUSY: 'Телефон занят. Повторите.',
+      CONTEXT_CHANGED: 'Чат браслета сброшен.', NEED_CONTEXT: 'Задайте тему чата браслета на телефоне',
+      NO_MODEL: 'Настройте модель на телефоне', CANCELLED: 'Отменено', TIMEOUT: 'Время ожидания вышло',
+      FAILED: 'Телефон не выполнил запрос', INTERRUPTED: 'Запрос прерван. Задайте его заново.' }
+  },
+  ro: {
+    title: 'Chat IA', model: 'Model', network: 'Setări internet', networkAction: 'Internet', modelsRefresh: 'Actualizează lista', letters: 'ABC', qwerty: 'QWERTY glisant', quick: 'Acțiuni rapide', back: 'Ceas', reveal: 'Arată răspunsul', hide: 'Ascunde răspunsul', more: 'Mai multe pe telefon',
+    queue: 'Coadă și istoric', edit: 'Editează', cancel: 'Anulează', retry: 'Reîncearcă', shared: 'De pe telefon',
+    newChat: 'Chat nou', dailyChat: 'Chatul zilei', ask: 'Scrie o întrebare', question: 'Întrebare', placeholder: 'Tastează o întrebare',
+    editorBack: 'Înapoi', space: 'Spațiu', review: 'Verifică', send: 'Trimite', input: 'Mod', type: 'Grupuri de litere', nineKey: 'Tastatură cu 9 taste',
+    starters: 'Începe cu o sugestie', prompts: ['Ce este', 'Explică de ce', 'Ce ar trebui să repet astăzi?'],
+    actions: ['Explică', 'Definiții', 'Test scurt', 'Fișe', 'Rezumat', 'Continuă'],
+    explainSent: 'Cererea „Explică” a fost trimisă', explainQueued: 'Cererea „Explică” este în coadă',
+    status: { QUEUE_FULL: 'Coada este plină.', ANSWERED: 'Răspuns primit', DELIVERED: 'Primit de telefon', CONNECTING: 'Se conectează la Lesson…', SENDING: 'Se trimite la telefon…', QUEUED: 'Se așteaptă telefonul…',
+      RUNNING: 'Telefonul pregătește răspunsul…', NO_LINK: 'Se așteaptă Lesson pe telefon',
+      WAIT_PHONE: 'Cerere salvată. Se așteaptă telefonul.', STORAGE_ERROR: 'Nu s-a putut salva pe brățară.',
+      EXPIRED: 'Cererea salvată a expirat.', CANCELLING: 'Se anulează…',
+      DISABLED: 'Activează chatul pe telefon', BUSY: 'Telefonul este ocupat. Reîncearcă.',
+      CONTEXT_CHANGED: 'Chatul brățării a fost resetat.', NEED_CONTEXT: 'Alege pe telefon un subiect pentru chatul brățării',
+      NO_MODEL: 'Configurează un model pe telefon', CANCELLED: 'Anulat', TIMEOUT: 'Cererea a expirat',
+      FAILED: 'Telefonul nu a putut finaliza cererea', INTERRUPTED: 'Cerere întreruptă. Întreabă din nou.' }
+  }
+}
+
+export default {
+  private: {
+    theme: resolveWearTheme(null, 'en'), appearanceRevision: 0, lastPhoneLanguage: '',
+    labels: LOCALES.en, commands: [], status: '', quickNotice: '', ready: false, busy: false, retryable: false, text: '', choices: [],
+    utility: '', modelChoices: [], toolsAvailable: false, queue: [], history: [], editRequestId: '',
+    hasCard: false, cardBack: '', showCard: false, more: false, link: null, startTimer: null, generation: 0, shown: '',
+    threaded: false, editor: '', methodFromKeyboard: false, eraseLabel: '<=',
+    draft: '', preview: '', trimmedDraft: '', canSend: false, composerError: '', sourceUrl: '', sourceTitle: '',
+    sharedText: '', sharedMore: false,
+    uiLanguage: '', manualKeyboardLanguage: false,
+    language: 'en', languageLabel: 'EN', upper: false, symbols: false, group: '', starters: [], keyTiles: [],
+    keyboardMode: 'groups', dialActive: '', dialRows: [], layoutRows: [], qwertyWidth: 0,
+    lessonLabels: LESSON_LABELS.en, lessonSubject: '', lessonQuestions: [], studyLink: null, questionTimer: null,
+    bookToken: '', bookPage: 0, photoLink: null, photoCache: null, photoUri: '', photoZoom: false,
+    photoMessage: '', photoLoading: false, photoRun: 0
+  },
+  onInit() {
+    let language
+    try { language = configuration.getLocale().language } catch (_) {}
+    const locale = String(language).toLowerCase().split(/[-_]/)[0]
+    this.applyInterfaceLanguage(['en', 'ru', 'ro'].includes(locale) ? locale : 'en')
+  },
+  applyInterfaceLanguage(language) {
+    if (this.uiLanguage === language || !['en', 'ru', 'ro'].includes(language)) return
+    this.uiLanguage = language
+    this.labels = LOCALES[language]
+    this.lessonLabels = LESSON_LABELS[language]
+    this.commands = ACTIONS.map((action, index) => ({ action, label: this.labels.actions[index] }))
+    this.starters = this.labels.prompts.map(value => ({ value }))
+    if (!this.manualKeyboardLanguage) {
+      this.language = language
+      this.leaveGroup()
+    }
+  },
+  onShow() {
+    this.stop()
+    this.connect()
+  },
+  onHide() { this.stop() },
+  onDestroy() { this.stop() },
+  connect() {
+    const generation = this.generation
+    this.startTimer = setTimeout(() => {
+      if (this.generation !== generation) return
+      this.startTimer = null
+      const applySnapshot = snapshot => {
+        if (!snapshot || generation !== this.generation || snapshot.revision <= this.appearanceRevision) return
+        this.appearanceRevision = snapshot.revision
+        this.theme = resolveWearTheme(snapshot.value, this.uiLanguage || 'en')
+        if (snapshot.value.appearance) this.applyInterfaceLanguage(this.theme.language)
+      }
+      readSavedSchedule(storage, applySnapshot)
+      this.link = openChatLink(() => sharedInterconnect(() => require('@system.interconnect')), session, state => this.render(state), {
+        storage, chatStore, scheduleSnapshot: applySnapshot
+      })
+      this.studyLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => this.loadLessonQuestions())
+      this.loadLessonQuestions()
+    }, 600)
+  },
+  stop() {
+    this.generation++
+    if (this.startTimer !== null) clearTimeout(this.startTimer)
+    if (this.link) this.link.stop()
+    if (this.studyLink) this.studyLink.stop()
+    if (this.questionTimer !== null) clearTimeout(this.questionTimer)
+    this.studyLink = null
+    this.questionTimer = null
+    this.lessonQuestions = []
+    this.lessonSubject = ''
+    this.closeBookPage()
+    this.startTimer = null
+    this.link = null
+    this.closeEditor()
+    this.utility = ''
+    this.render(session)
+  },
+  newChat() { if (this.link) this.link.newThread(() => this.openComposer()) },
+  dailyChat() { if (this.link) this.link.dailyThread() },
+  compose() { this.openComposer() },
+  openComposer() {
+    this.closeEditor()
+    this.upper = false
+    this.symbols = false
+    this.leaveGroup()
+    this.editor = 'method'
+  },
+  closeEditor() {
+    this.methodFromKeyboard = false
+    this.editRequestId = ''
+    this.editor = ''
+    this.setDraft('')
+  },
+  setDraft(value) {
+    if (!validQuestionDraft(value)) return
+    this.draft = value
+    this.trimmedDraft = value.trim()
+    this.canSend = !!this.trimmedDraft
+    const characters = Array.from(value)
+    this.preview = characters.length > 34 ? '…' + characters.slice(-34).join('') : value
+  },
+  refreshKeys() {
+    this.languageLabel = this.language.toUpperCase()
+    if (this.keyboardMode === 'qwerty' && !this.symbols) {
+      this.layoutRows = qwertyRows(this.language, this.upper)
+      this.qwertyWidth = Math.max(...this.layoutRows.map(row => row.keys.length * QWERTY_KEY_PITCH + row.offset))
+      return
+    }
+    this.keyTiles = keyboardTiles(this.language, this.symbols, this.upper, this.group)
+    this.dialRows = nineKeyRows(this.language, this.upper, this.dialActive)
+  },
+  leaveGroup() {
+    this.group = ''
+    this.dialActive = ''
+    this.refreshKeys()
+  },
+  key(value) {
+    if (!this.symbols && !this.group) {
+      this.group = value
+      this.refreshKeys()
+      return
+    }
+    this.insert(value)
+  },
+  switchLanguage() {
+    this.manualKeyboardLanguage = true
+    this.language = nextLanguage(this.language)
+    this.symbols = false
+    this.leaveGroup()
+  },
+  switchCase() {
+    this.upper = !this.upper
+    if (this.symbols) {
+      this.symbols = false
+      this.leaveGroup()
+      return
+    }
+    this.refreshKeys()
+  },
+  switchSymbols() {
+    this.symbols = !this.symbols
+    this.leaveGroup()
+  },
+  insert(value) {
+    this.setDraft(this.draft + value)
+    if (this.keyboardMode !== 'qwerty') this.leaveGroup()
+  },
+  space() { this.insert(' ') },
+  erase() {
+    this.setDraft(Array.from(this.draft).slice(0, -1).join(''))
+    if (this.keyboardMode !== 'qwerty') this.leaveGroup()
+  },
+  openKeyboard() { this.selectKeyboard('groups') },
+  openNineKey() { this.selectKeyboard('dial') },
+  openQwerty() { this.selectKeyboard('qwerty') },
+  scrollQwerty(direction) {
+    const keyboard = this.$element('qwertyKeyboard')
+    if (keyboard && keyboard.scrollBy) {
+      keyboard.scrollBy({ left: direction * QWERTY_KEY_PITCH * 3,
+        behavior: this.theme.reducedMotion ? 'instant' : 'smooth' })
+    }
+  },
+  showInputMethods() {
+    this.methodFromKeyboard = true
+    this.leaveGroup()
+    this.editor = 'method'
+  },
+  selectKeyboard(mode) {
+    this.methodFromKeyboard = false
+    this.keyboardMode = mode
+    this.symbols = false
+    this.leaveGroup()
+    this.editor = 'keys'
+  },
+  dialKey(number) {
+    this.dialActive = this.dialActive === number ? '' : number
+    this.refreshKeys()
+  },
+  dialLetter(value) { this.insert(value) },
+  showStarters() { this.editor = 'starters' },
+  useStarter(value) {
+    const prefix = this.draft && !this.draft.endsWith(' ') ? this.draft + ' ' : this.draft
+    this.setDraft(prefix + (value.endsWith('?') ? value : value + ' '))
+    this.selectKeyboard(this.keyboardMode)
+  },
+  review() { if (this.canSend) this.editor = 'review' },
+  openQueue() { this.utility = 'queue' },
+  editQueued(id) {
+    const item = this.queue.find(entry => entry.id === id && entry.editable)
+    if (!item) return
+    this.openComposer()
+    this.editRequestId = id
+    this.setDraft(item.question)
+    this.selectKeyboard(this.keyboardMode)
+  },
+  cancelQueued(id) { if (this.link) this.link.cancel(id) },
+  sendQuestion() {
+    if (!this.link) return
+    if (this.editRequestId) this.link.edit(this.editRequestId, this.trimmedDraft, () => this.closeEditor())
+    else this.link.askText(this.trimmedDraft, () => this.closeEditor())
+  },
+  askLesson(question) {
+    if (this.link && !this.busy) this.link.askText(question)
+  },
+  loadLessonQuestions() {
+    if (!this.studyLink) return
+    if (this.questionTimer !== null) clearTimeout(this.questionTimer)
+    this.questionTimer = setTimeout(() => this.loadLessonQuestions(), 45_000)
+    if (this.photoLoading || this.utility === 'bookView') return
+    this.studyLink.request('LESSON_PROMPTS', newRequestId(), {}, reply => {
+      if (!reply || reply.status !== 'OK' || !Array.isArray(reply.questions)) {
+        this.lessonQuestions = []
+        this.lessonSubject = ''
+        clearTimeout(this.questionTimer)
+        this.questionTimer = setTimeout(() => this.loadLessonQuestions(), 8_000)
+        return
+      }
+      this.lessonSubject = typeof reply.subject === 'string' ? reply.subject.slice(0, 40) : ''
+      this.lessonQuestions = reply.questions.slice(0, 4).filter(value => validQuestionDraft(value) && value.trim())
+        .map((value, index) => ({ value, index }))
+    })
+  },
+  showBookPage() {
+    if (!this.bookToken || !this.studyLink) return
+    this.closeBookPage()
+    this.utility = 'bookView'
+    this.photoLoading = true
+    this.photoMessage = this.lessonLabels.loading
+    this.photoLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => {})
+    const run = this.photoRun
+    const token = this.bookToken
+    let chunks = ''
+    let size = 0
+    const failed = () => { this.photoLoading = false; this.photoMessage = this.lessonLabels.failed }
+    const read = () => {
+      const offset = chunks.length
+      const accepted = this.photoLink.request('LESSON_PAGE', newRequestId(), { token, offset }, reply => {
+        if (run !== this.photoRun) return
+        if (!reply || reply.status !== 'OK' || reply.offset !== offset ||
+            !Number.isInteger(reply.total) || reply.total < 8 || reply.total > 14400 || reply.total % 4 ||
+            (size && reply.total !== size) || typeof reply.data !== 'string' ||
+            !/^[A-Za-z0-9+/]+={0,2}$/.test(reply.data) || reply.data.length !== Math.min(600, reply.total - offset)) {
+          failed()
+          return
+        }
+        size = reply.total
+        chunks += reply.data
+        if (chunks.length < size) { read(); return }
+        if (!this.photoCache) this.photoCache = createStudyPhotoCache(file, 'lesson-book-page')
+        this.photoCache.show(chunks, uri => {
+          if (run !== this.photoRun) return
+          if (!uri) { failed(); return }
+          this.photoUri = uri
+          this.photoMessage = ''
+          this.photoLoading = false
+        })
+      }, 12000)
+      if (!accepted) failed()
+    }
+    read()
+  },
+  closeBookPage() {
+    this.photoRun++
+    if (this.photoLink) this.photoLink.stop()
+    this.photoLink = null
+    if (this.photoCache) this.photoCache.clear()
+    this.photoUri = ''
+    this.photoZoom = false
+    this.photoLoading = false
+    this.photoMessage = ''
+  },
+  zoomBookPage() { this.photoZoom = !this.photoZoom },
+  request(action) { if (this.link) this.link.request(action) },
+  choose(choice) { if (this.link) this.link.answer(choice) },
+  openModels() { this.openUtility('model', 'MODEL_LIST') },
+  openNetworkHelp() { this.openUtility('network', 'NETWORK_HELP') },
+  openUtility(utility, action) {
+    if (!this.link || !this.toolsAvailable || this.busy) return
+    this.utility = utility
+    this.text = ''
+    this.modelChoices = []
+    this.link.request(action)
+  },
+  chooseModel(choice) { if (this.link) this.link.selectModel(choice) },
+  retry() { if (this.link) this.link.retry() },
+  cancel() { if (this.link) this.link.cancel() },
+  toggleCard() { this.showCard = !this.showCard },
+  onBackPress() { this.back(); return true },
+  back() {
+    if (this.editor === 'review') this.editor = 'keys'
+    else if (this.editor === 'starters') this.editor = 'method'
+    else if (this.editor === 'method' && this.methodFromKeyboard) {
+      this.methodFromKeyboard = false
+      this.editor = 'keys'
+    }
+    else if (this.editor === 'keys' && (this.group || this.dialActive)) this.leaveGroup()
+    else if (this.editor === 'keys' && this.symbols) this.switchSymbols()
+    else if (this.editor) this.closeEditor()
+    else if (this.utility) {
+      if (this.utility === 'bookView') this.closeBookPage()
+      this.utility = ''
+    }
+    else { this.stop(); router.back() }
+  },
+  render(state) {
+    if (state.phoneLanguage && state.phoneLanguage !== this.lastPhoneLanguage) {
+      this.lastPhoneLanguage = state.phoneLanguage
+      this.applyInterfaceLanguage(state.phoneLanguage)
+    }
+    const reply = state.reply
+    this.status = this.labels.status[state.status] || ''
+    const explain = state.pending && state.pending.fields.action === 'EXPLAIN' && !state.pending.cancel
+    this.quickNotice = explain ? (state.pending.deliveredAt ? this.labels.explainSent : this.labels.explainQueued) : ''
+    this.ready = state.ready
+    this.toolsAvailable = state.ready && state.status !== 'DISABLED'
+    this.busy = !!state.pending
+    this.threaded = !!state.threadId
+    this.composerError = ['STORAGE_ERROR', 'QUEUE_FULL'].includes(state.status) ? this.status : ''
+    const question = entry => entry.fields ? entry.fields.text || this.commands.find(command => command.action === entry.fields.action)?.label
+      : entry.question || this.commands.find(command => command.action === entry.action)?.label
+    const entries = [state.pending].concat(state.waiting || []).filter(Boolean)
+    this.queue = entries.map(entry => ({
+      id: entry.id, question: question(entry) || this.labels.question,
+      status: this.labels.status[entry.cancel ? 'CANCELLING' :
+        entry.deliveryStatus === 'RUNNING' ? 'RUNNING' :
+          entry.deliveredAt ? 'DELIVERED' : entry === state.pending && state.status === 'SENDING' ? 'SENDING' : 'WAIT_PHONE'],
+      editable: entry.fields.action === 'CUSTOM' && entry.selection === null && !entry.attempts && !entry.deliveredAt
+    }))
+    this.history = (state.history || []).map(entry => ({
+      ...entry, question: question(entry) || this.labels.question, status: this.labels.status[entry.status] || ''
+    }))
+    this.retryable = ['NO_LINK', 'WAIT_PHONE', 'STORAGE_ERROR'].includes(state.status)
+    this.text = reply ? reply.text : ''
+    this.sourceUrl = reply && reply.sourceUrl || ''
+    this.sourceTitle = reply && reply.sourceTitle || ''
+    this.bookToken = reply && reply.bookToken || ''
+    this.bookPage = reply && reply.bookPage || 0
+    this.more = !!(reply && reply.moreOnPhone)
+    this.sharedText = state.shared ? state.shared.text : ''
+    this.sharedMore = !!(state.shared && state.shared.moreOnPhone)
+    this.choices = reply && reply.kind === 'QUIZ' && !this.busy
+      ? reply.choices.map((label, index) => ({ label, index })) : []
+    this.modelChoices = reply && reply.kind === 'MODELS' && !this.busy
+      ? reply.choices.map((label, index) => ({ label, index })) : []
+    this.hasCard = !!(reply && reply.kind === 'CARD')
+    this.cardBack = this.hasCard ? reply.cardBack : ''
+    const id = reply ? reply.requestId : ''
+    if (id !== this.shown) {
+      if (this.modelChoices.length && !this.editor) this.utility = 'model'
+      this.shown = id
+      this.showCard = false
+    }
+  }
+}
+</script>
+
+<style>
+.screen { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
+/* The fixed footer leaves a finite height for the native vertical scroll. */
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
+.scroll-end { width: 100%; height: 4px; flex-shrink: 0; }
+.page-title { width: 100%; }
+.quick-notice { width: 100%; padding-bottom: 4px; font-size: 11px; lines: 2; flex-shrink: 0; }
+.book-photo { flex-shrink: 0; object-fit: contain; }
+.title { font-size: 20px; line-height: 24px; font-weight: bold; margin-bottom: 5px; flex-shrink: 0; }
+.status-card { width: 100%; padding: 5px 7px; margin-bottom: 5px; border-radius: 9px; align-items: center; flex-shrink: 0; }
+.status-mark { width: 5px; height: 5px; margin-right: 6px; border-radius: 2px; flex-shrink: 0; }
+.connection-label { flex: 1; min-width: 0px; font-size: 10px; }
+.status { width: 100%; font-size: 10px; margin: 2px 0 5px; }
+.answer { width: 100%; padding: 7px 8px; border-radius: 9px; font-size: 13px; margin-bottom: 5px; flex-shrink: 0; }
+.button { width: 100%; min-height: 32px; padding: 4px 6px; margin-bottom: 4px; border-radius: 9px; align-items: center; justify-content: center; flex-shrink: 0; }
+.label { font-size: 11px; font-weight: bold; text-align: center; }
+.command-panel { width: 100%; flex-direction: column; flex-shrink: 0; }
+.section-title { width: 100%; font-size: 10px; margin: 3px 0; }
+.utility-links, .commands { width: 100%; justify-content: space-between; }
+.commands { flex-wrap: wrap; }
+.command { width: 48%; padding-left: 1px; padding-right: 1px; }
+.command-label { width: 100%; }
+.utility-button { height: 32px; }
+.composer { width: 100%; flex-direction: column; flex-shrink: 0; }
+.draft { width: 100%; min-height: 28px; padding: 5px 7px; border-radius: 9px; font-size: 13px; lines: 2; text-overflow: ellipsis; margin-bottom: 5px; }
+.keyboard { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+.key { width: 32%; height: 30px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; }
+.qwerty-operator { width: 23%; height: 27px; }
+.qwerty-scroll { width: 100%; height: 90px; flex-shrink: 0; }
+.qwerty-grid { height: 90px; flex-shrink: 0; flex-direction: column; }
+.qwerty-row { width: 100%; height: 30px; flex-shrink: 0; }
+.qwerty-key { width: 32px; height: 27px; margin-right: 3px; flex-shrink: 0; }
+.qwerty-controls { margin: 3px 0 4px; }
+.qwerty-nav { width: 27px; height: 28px; flex-shrink: 0; }
+.qwerty-delete { width: 32px; margin-right: 3px; }
+.qwerty-space { height: 28px; flex: 1; margin: 0 3px; }
+.qwerty-key, .qwerty-nav, .qwerty-space { border-radius: 7px; align-items: center; justify-content: center; }
+.symbolKey { width: 23%; }
+.keyLabel { font-size: 13px; font-weight: bold; }
+.dialKey { flex-direction: column; height: 33px; }
+.dialHint { font-size: 9px; }
+.dialOptions { width: 100%; flex-direction: row; flex-wrap: wrap; margin-bottom: 3px; }
+.dialLeft { justify-content: flex-start; }
+.dialCenter { justify-content: center; }
+.dialRight { justify-content: flex-end; }
+.dialLetter { width: 30%; height: 33px; margin: 0 1px 3px; border-radius: 7px; align-items: center; justify-content: center; }
+.footer-divider { width: 100%; height: 1px; flex-shrink: 0; }
+.footer { width: 100%; height: 36px; padding-top: 4px; flex-shrink: 0; flex-direction: row; }
+.footerButton { flex: 1; width: 0; margin: 0; }
+.footerPrimary { margin-left: 4px; }
+</style>

@@ -24,6 +24,8 @@ import com.paddle.ocr.model.OCRResult
 import com.paddle.ocr.postprocess.BoxSorter
 import com.paddle.ocr.postprocess.QuadTextCrop
 import com.paddle.ocr.util.BitmapUtils
+import org.opencv.core.Core
+import org.opencv.core.Mat
 
 class OCREngine(
     context: Context,
@@ -135,6 +137,33 @@ class OCREngine(
                         perLineRecMs.add(batchResult.timeMs)
                     }
 
+                    val alternateResults = if (config.recAlternateVertical) {
+                        val vertical = batchBoxIndices.indices.filter { index ->
+                            val points = sortedBoxes[batchBoxIndices[index]].points
+                            val height = points.maxOf { it.y } - points.minOf { it.y }
+                            val width = points.maxOf { it.x } - points.minOf { it.x }
+                            height > width * 1.5f
+                        }
+                        if (vertical.isEmpty()) emptyMap() else {
+                            val flipped = mutableListOf<Mat>()
+                            try {
+                                vertical.forEach { index ->
+                                    val crop = Mat()
+                                    flipped += crop
+                                    Core.rotate(batchCrops[index], crop, Core.ROTATE_180)
+                                }
+                                val retry = recognitionEngine.recognize(flipped)
+                                totalRecPreMs += retry.preprocessMs
+                                totalRecInfMs += retry.inferenceMs
+                                totalRecPostMs += retry.postprocessMs
+                                totalRecMs += retry.timeMs
+                                vertical.zip(retry.texts).toMap()
+                            } finally {
+                                flipped.forEach { it.release() }
+                            }
+                        }
+                    } else emptyMap()
+
                     for (j in batchResult.texts.indices) {
                         val boxIdx = batchBoxIndices[j]
                         val (text, confidence) = batchResult.texts[j]
@@ -144,6 +173,7 @@ class OCREngine(
                                     box = sortedBoxes[boxIdx],
                                     text = text,
                                     confidence = confidence,
+                                    alternateVertical = alternateResults[j],
                                 )
                             )
                         }

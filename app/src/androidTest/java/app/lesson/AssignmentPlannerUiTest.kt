@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lesson.data.HomeworkEntity
 import app.lesson.data.SubjectEntity
+import app.lesson.ui.HomeworkPageControls
+import app.lesson.ui.HomeworkPageIcon
 import app.lesson.ui.LessonTheme
 import app.lesson.ui.LocalWords
 import app.lesson.ui.PlannerScreen
@@ -40,6 +42,7 @@ class AssignmentPlannerUiTest {
         val assignmentView = mutableStateOf("ALL:DUE:dates")
         val clock = mutableStateOf(today.atTime(12, 0))
         val lastImportance = mutableIntStateOf(0)
+        val openedAssignment = mutableStateOf<Long?>(null)
         val longTitle = "Write a detailed summary of the chapter and explain how its main ideas connect to the examples discussed in class"
 
         compose.setContent {
@@ -64,11 +67,15 @@ class AssignmentPlannerUiTest {
                         assignmentView = assignmentView.value,
                         onAssignmentView = { assignmentView.value = it },
                         onAssignmentImportance = { _, importance -> lastImportance.intValue = importance },
+                        homeworkPageAction = { task ->
+                            HomeworkPageIcon(task, HomeworkPageControls(setOf(1L), null, false) { openedAssignment.value = it.id })
+                        },
                     )
                 }
             }
         }
 
+        compose.onNodeWithTag("planner-list").performScrollToNode(hasText("No assignments in this view."))
         compose.onNodeWithText("No assignments in this view.").assertIsDisplayed()
 
         compose.runOnIdle {
@@ -92,6 +99,8 @@ class AssignmentPlannerUiTest {
         compose.onNodeWithText("Upcoming assignment").assertIsDisplayed()
         compose.onNodeWithTag("planner-list").performScrollToNode(hasText(longTitle))
         compose.onNodeWithText(longTitle).assertIsDisplayed()
+        compose.onNodeWithTag("assignment-textbook-1").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1L, openedAssignment.value) }
         compose.onNodeWithTag("assignment-actions-1").performScrollTo().performClick()
         compose.onNodeWithText("Change priority").performClick()
         compose.onNodeWithText("Urgent").performClick()

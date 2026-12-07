@@ -19,6 +19,8 @@ internal data class VisualPlane(
     val paths: List<VisualPath>,
     val area: Double? = null,
     val length: Double? = null,
+    val perimeter: Double? = null,
+    val diagonals: List<VisualPath> = emptyList(),
 )
 
 internal fun VisualSpec.plane(stage: Int): VisualPlane {
@@ -37,6 +39,33 @@ internal fun VisualSpec.plane(stage: Int): VisualPlane {
         VisualKind.SEGMENT -> {
             val end = point(value("a"), 0.0)
             VisualPlane(listOf(zero, end), listOf(line(zero, end)), length = value("a"))
+        }
+        VisualKind.SQUARE, VisualKind.RECTANGLE, VisualKind.RHOMBUS, VisualKind.TRAPEZOID -> {
+            val bottomBase = value("a")
+            val topBase = if (kind == VisualKind.TRAPEZOID) value("b") else bottomBase
+            val radians = if (kind == VisualKind.RHOMBUS) value("θ") * PI / 180 else PI / 2
+            val height = when (kind) {
+                VisualKind.RECTANGLE -> value("b")
+                VisualKind.RHOMBUS -> bottomBase * sin(radians)
+                VisualKind.TRAPEZOID -> value("h")
+                else -> bottomBase
+            }
+            val offset = when (kind) {
+                VisualKind.RHOMBUS -> bottomBase * cos(radians)
+                VisualKind.TRAPEZOID -> value("x")
+                else -> 0.0
+            }
+            val vertices = listOf(zero, point(bottomBase, 0.0), point(offset + topBase, height), point(offset, height))
+            val paths = if (stage == 0) listOf(line(vertices[0], vertices[1])) else listOf(VisualPath(vertices, true))
+            val diagonals = if (stage == 0) emptyList() else listOf(line(vertices[0], vertices[2]), line(vertices[1], vertices[3]))
+            VisualPlane(
+                outline = if (stage == 0) vertices.take(2) else vertices,
+                paths = paths,
+                area = (bottomBase + topBase) * height / 2,
+                length = hypot(bottomBase, height).takeIf { kind.rectangularPlane },
+                perimeter = bottomBase + topBase + hypot(offset, height) + hypot(offset + topBase - bottomBase, height),
+                diagonals = diagonals,
+            )
         }
         VisualKind.ANGLE, VisualKind.TRIANGLE, VisualKind.PYTHAGORAS -> {
             val proof = kind == VisualKind.PYTHAGORAS

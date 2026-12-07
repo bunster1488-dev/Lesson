@@ -189,6 +189,11 @@ internal fun VisualGeometryCanvas(
                     val color = accents[path.accent]
                     visualPath(path.points.map(::pixel), color, path.closed, if (path.closed) color.copy(alpha = .25f) else null)
                 }
+                if (view.diagonal) for (diagonal in plane.diagonals) {
+                    drawLine(colors.tertiary, pixel(diagonal.points.first()), pixel(diagonal.points.last()),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())))
+                }
                 if (scene.kind == VisualKind.POINT) drawCircle(colors.tertiary, 5.dp.toPx(), pixel(plane.outline.single()))
                 if (scene.kind == VisualKind.POLYGON && view.diagonal) {
                     drawLine(colors.tertiary, pixel(plane.outline[0]), pixel(plane.outline[2]), 2.dp.toPx())

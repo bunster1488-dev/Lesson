@@ -39,12 +39,11 @@ internal fun LessonMathNotation(
     expression: String,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.titleMedium,
+    scrollable: Boolean = true,
 ) {
     val notation = remember(expression) { mathNotation(expression) }
-    Row(
-        modifier.clearAndSetSemantics { text = AnnotatedString(expression) }
-            .horizontalScroll(rememberScrollState()),
-    ) {
+    val scroll = if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+    Row(modifier.clearAndSetSemantics { text = AnnotatedString(expression) }.then(scroll)) {
         MathNotationNode(notation, style)
     }
 }

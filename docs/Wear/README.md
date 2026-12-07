@@ -1,30 +1,64 @@
-# Lesson Wear · Xiaomi Smart Band 9 Pro
+# Lesson Wear · Xiaomi Smart Band 9 Pro CN
 
-Target: Xiaomi Smart Band 9 Pro Vela Quick App, 336 × 480 display, `designWidth: 168`.
+## LessWear 8.96 / RPK 0.2.30 · ввод и модель
 
-## Current implementation
+В «ИИ-чат → Новый чат» можно выбрать «ЙЦУКЕН / QWERTY», группы букв, девять клавиш или заготовку. Полноразмерные ряды на браслете прокручиваются горизонтально. Стрелки двигают клавиатуру, а переключатель RU/RO/EN сохраняет черновик. Браслет продолжает принимать знаки через `123+`.
 
-- The RPK shows a wall clock with second ticks, an active/upcoming lesson or break countdown, and progress.
-- The Android companion sends a dated 14-day schedule through Xiaomi's XMS SDK (`xms-wearable-lib_1.4_release.aar`). The phone-side peer is Mi Fitness / Xiaomi Wear (`com.xiaomi.wearable` or `com.mi.health`); Notify can sideload an RPK but is not the XMS sync host.
-- Schedule, timezone and phone clock offset are saved in Vela storage. After first sync the watch keeps using its local copy when the phone is offline; on-screen retries request the latest schedule when the link returns.
-- RPK and Android debug APK are signed with the same local Android debug key for this preview. Signing files are intentionally excluded from Git. Other APK signing identities require rebuilding the RPK with their matching key.
+В открытой беседе «Модель» показывает установленные и разрешённые в LessWear модели. Выбор на браслете меняет только модель чата браслета. Телефон хранит полную историю. При запросе передаются до четырёх предыдущих завершённых обменов из той же беседы. Облачный провайдер получает только обмены, ранее обработанные тем же провайдером.
 
-## Install and link
+«Настройки интернета» в чате может показать одно одноразовое тихое уведомление на телефоне. Оно открывает системную панель по нажатию владельца. Android ограничивает прямое переключение мобильных данных правами системы или оператора. [Android TelephonyManager](https://developer.android.com/reference/android/telephony/TelephonyManager#setDataEnabledForReason(int,%20boolean))
 
-Pair Band 9 Pro in **Mi Fitness**, keep it connected there, install the Lesson RPK on the band with a compatible sideload method, then open Lesson on both devices and approve the XMS/interconnect permission. Retry from **Settings → Lesson on your watch**. Installing an RPK through Notify does not make Notify the data transport. The Android APK and RPK must use the same package and signing key.
+## LessWear · кандидат 8.95 / RPK 0.2.29
 
-## Interconnect research
+- Откройте обычный Lesson → меню с тремя полосками → LessWear. Здесь находятся подключение, автоматический обмен, разрешение правок и материалы для повторения. Через этот экран можно подготовить текст, импортировать текстовый файл и выбрать фото. Черновики остаются на телефоне до явной отправки на браслет.
+- На браслете доступны датированное расписание, цвет предметов, тема и язык Lesson, допзанятия и замены. Из графика или геометрической сцены Lesson выберите «Отправить в LessWear». На браслет уходит небольшое изображение вместе с другими выбранными материалами. Оригиналы изображений и интерактивные модели остаются на телефоне.
+- В LessWear можно разрешить правки базового расписания. На браслете удерживайте повторяющийся урок или выберите добавление урока. Принимается правка по актуальному снимку. Изменение имени выбирает предмет для этого урока, остальные уроки с прежним предметом сохраняются. Временные замены и дни с изменёнными звонками правятся в обычном Lesson. Менять местами можно уроки с одинаковым правилом повтора.
+- Для нового режима одного приложения Android и RPK используют пакет `app.lesson` и одну подпись. Отдельный RPK `app.lesson.wearxms` поддерживает существующий режим совместимости. Пакет `app.lesson` на браслете совпадает с прежней автономной версией, поэтому переход требует решения владельца о замене этой версии.
+- Фоновые уведомления отключаются только в режиме системной привязки браслета, если Android удерживает соединение через Companion Device API. Android может приостанавливать работу после принудительной остановки приложения, потери Bluetooth или отключения разрешений. У закрытого Vela-приложения доступность приёма также зависит от прошивки. Эти сценарии проверяются на физической паре.
 
-- The linked BandBBS gallery post provides compiled APK/RPK attachments, not a public source repository. An open-source analog is [mi-band9-gaodenav](https://github.com/1roundtrip/mi-band9-gaodenav): its Android app uses the same XMS AAR and sends JSON over XMS to a Vela app's `@system.interconnect` listener.
-- Xiaomi's [Vela interconnect guide](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html) specifies the `system.interconnect` channel and requires the Android and Quick App package names and signatures to match.
-- The earlier device check had Notify connected but Mi Fitness absent; therefore XMS returning zero phone-side nodes is consistent with the wrong host being active. [MiWearBridge](https://github.com/batareya16/MiWearBridge) documents a separate unofficial LSPosed workaround for Mi Fitness app-bond/online-status failures; it hooks Mi Fitness and is not part of Lesson's normal transport.
+## Ввод и язык · RPK 0.2.28
 
-## Physical-device check · 2026-12-01
+RPK совместим с Android 8.94. Для каждого нового вопроса браслет предлагает группы букв, девять клавиш или заготовку. Кнопка «Ввод» меняет способ с сохранением черновика. `+` и `-` доступны сразу, остальные знаки и цифры открываются через `123+`. Кнопка `<=` удаляет последний символ.
 
-- Redmi Note 10 Pro on Project Infinity X / Android 17 (API 37), Notify for Xiaomi 24.1.0, and Band 9 Pro (model 7015, firmware 3.1.190).
-- The earlier check found Notify connected and `Lesson` (`app.lesson`) listed among its Third-party Apps, but Mi Fitness was not installed. This confirms RPK sideloading only; it does not establish the XMS phone link.
-- Lesson 8.32 reported no connected XMS node under that setup. The next meaningful check is through Mi Fitness; no phone or watch screen was accessed during the current source review.
-- RPK 0.2.4 did not resolve the infinite “Проверяю связь…” state: the page's `onHide()` lifecycle canceled its local timeout when the system interconnect UI took focus. RPK 0.2.5 keeps the timeout alive across hide/show and persists its deadline so the error state is restored if the page is recreated. This build is prepared for owner-side installation; no further phone/screen inspection was performed.
-- The first phone-initiated sync in Lesson 8.34 now follows the working XMS order: check permission, launch `/pages/index`, await listener registration, then send the dated schedule. Background timetable sync does not relaunch the watch app.
+После подключения к обычному Lesson «ИИ-чат» и заготовки используют язык приложения на телефоне. Браслет запоминает последний полученный язык. До первого соединения используется системный язык браслета или английский, если его язык не входит в RU/RO/EN.
 
-See [Xiaomi's interconnect guide](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html), the [open-source navigation example](https://github.com/1roundtrip/mi-band9-gaodenav), and [MiWearBridge's notes on XMS app-bond limitations](https://github.com/batareya16/MiWearBridge).
+## Новые беседы · кандидат 8.94 / RPK 0.2.27
+
+Для новой функции нужны обычный Lesson, XMS-компаньон и RPK из одной сборки. В браслете откройте «ИИ-чат → Новый чат», затем наберите свой вопрос или измените заготовку. Прежние быстрые команды остаются доступны. В обычном Lesson откройте «Чат с ИИ → Чаты с часов». Новые беседы открываются раздельно, старые быстрые запросы сгруппированы по дням.
+
+В отдельном режиме «9 клавиш» цифры расположены сеткой 3×3. При выборе цифры над её рядом появляется выровненное к ней меню. Выберите букву и продолжите набор. Доступны русский, румынский и английский, смена регистра, цифры и знаки. Перед отправкой экран проверки показывает весь вопрос.
+
+Вопрос ограничен 120 единицами UTF-16 и 360 байтами UTF-8. У сообщений беседы есть `threadId`. Android использует его вместе с ID запроса при сохранении, отмене, повторах и подтверждении доставки. В настройках Lesson Wear облачный ИИ для новых бесед включается отдельно. При этом провайдер может получить набранный вопрос и до двух подходящих недавних обменов из той же беседы.
+
+При физической проверке найдите «Новый чат» на браслете, наберите вопрос с кириллицей и измените заготовку на другом языке. Проверьте две разные беседы в архиве Android, отмену запроса, восстановление очереди после потери Bluetooth и отсутствие дублей. Для подтверждения нужен ответ модели, показанный владельцу на браслете, и сохранённая запись с тем же ID на телефоне.
+
+## Автоматический ИИ-чат · 8.93 / RPK 0.2.26
+
+1. Установить обычный Lesson и XMS-компаньон 8.93. Установить отдельный RPK `app.lesson.wearxms` 0.2.26 код 28. Для дальнейшего обмена оставить браслет подключённым к Mi Fitness.
+2. Однократно включить ИИ-чат в настройках Lesson Wear и выдать разрешение на устройства поблизости. Обычный Lesson запускает системную службу компаньона без открытия дополнительного экрана. После выхода на домашний экран приём продолжается через уведомление подключённого устройства. [Ограничения фоновых Bluetooth-соединений Android](https://developer.android.com/develop/connectivity/bluetooth/ble/background)
+3. Открыть «ИИ-чат» на браслете и выбрать команду. Тема подбирается на телефоне, локальная модель используется по умолчанию. Отдельная настройка разрешает облачной модели нейтральную учебную тему и до двух ответов по этой теме. Ответ следует искать на часах, на телефоне история находится в «Чат с ИИ → Чаты с часов».
+4. Через отключённый Bluetooth проверить сохранение одного запроса до двух часов. После переподключения приложение повторяет тот же запрос. Если Android был принудительно остановлен, открыть обычный Lesson для восстановления службы. При полном закрытии приложения на браслете очередь возобновляется после его открытия.
+
+Для приёмки отдельно отмечать входящую команду, реальный результат модели, полученный ответ на часах, сохранённую беседу и повтор после разрыва. Статус запуска службы подтверждает готовность Android принимать команды. Вывод журнала должен содержать только идентификатор, операцию и тип результата.
+
+## История автономного пакета 0.2.18
+
+- RPK 0.2.18 открывает часы, таймер и локальное расписание. В его манифесте объявлены маршрутизация, настройки и хранилище. Interconnect убран в ходе диагностики перезагрузок.
+- В Android остаётся `WearScheduleSync` на Xiaomi XMS SDK. Он перечисляет узлы, проверяет наличие Wear-приложения и разрешение `DEVICE_MANAGER`, отправляет датированное расписание, в ответ на прежний `lesson.request` возвращает `requestSentAt`. Результат `SENT` означает, что вызов отправки завершился в SDK. В текущих настройках Lesson нет прежней кнопки ручной синхронизации.
+- Wear AI Chat ожидает подтверждённого обмена в обе стороны на целевой CN-прошивке.
+
+## Фактическая проверка на устройстве
+
+На Smart Band 9 Pro модели 7015 с прошивкой 3.1.190 Notify видел установленное приложение Lesson. В той конфигурации Mi Fitness отсутствовал, Android не увидел ни одного XMS-узла. Позднее для диагностического 0.2.13 владелец подтвердил открытие расписания и перезагрузку при выборе часов. Для 0.2.18 проверка на физическом браслете ещё открыта.
+
+## Локальная проверка · 2026-12-04
+
+- `npm test` — 10/10, включая чтение локального расписания, работу таймера и отмену отложенного чтения. `npm run build` успешно собрал RPK через AIoT Toolkit 2.0.5. Архив прошёл проверку целостности ZIP.
+- RPK SHA-256 `ab3d56ef74aa990ac05b90adb8d9ecac23b673b9eaebca775f72eed8dcb4d4e5`. Пакет `app.lesson` и встроенный сертификат совпали с локальным Android APK 8.88 arm64-v8a. SHA-256 сертификата `a76ae2769f39e11b0dc53f171db7e9df03229901524f59ef19929a55043fa595`.
+- Локальная проверка охватывает сборку, архив и идентичность сторон. Подтверждение обмена требует аппаратного прогона.
+
+## Следующий физический прогон
+
+1. На 0.2.18 открыть часы, открыть расписание и вернуться к часам. Записать прошивку, версию RPK и результат каждого перехода. Если случится перезагрузка, закончить прогон и зафиксировать последнее действие.
+2. После подтверждения стабильного запуска проверять XMS отдельным диагностическим вариантом. На тестовой паре с Mi Fitness проверить появление XMS-узла, видимость RPK и разрешение. Если узла нет, проверить доступ Mi Fitness к стороннему interconnect прежде, чем повторять отправку. Xiaomi требует одинаковый ID пакета и подпись APK/RPK, а в FAQ описывает предоставление доступа к Mi Fitness для сторонних Vela-приложений. [Документация interconnect](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html) · [FAQ Xiaomi Vela](https://iot.mi.com/vela/quickapp/en/guide/other/faq.html)
+3. Для подтверждения канала отправить с браслета свежий тестовый идентификатор. Зафиксировать приём идентификатора на телефоне, ответ телефона с тем же идентификатором и его получение на браслете. Сохранить идентификатор, время, версии, прошивку и результат. Для пробы достаточно синтетического сообщения. Затем повторить после разрыва и восстановления Bluetooth.

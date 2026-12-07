@@ -20,6 +20,8 @@ val releaseAlias = signingValue("keyAlias", "LESSON_KEY_ALIAS")
 val releaseKeyPassword = signingValue("keyPassword", "LESSON_KEY_PASSWORD")
 val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseAlias, releaseKeyPassword).all { it != null }
 
+val wearCompanion = providers.gradleProperty("lessonWearCompanion").orNull == "true"
+
 android {
     namespace = "app.lesson"
     compileSdk = 36
@@ -33,11 +35,14 @@ android {
         }
     }
     defaultConfig {
-        applicationId = "app.lesson"
+        applicationId = if (wearCompanion) "app.lesson.wearxms" else "app.lesson"
+        manifestPlaceholders["lessonLabel"] = if (wearCompanion) "Lesson Wear XMS" else "Lesson"
+        manifestPlaceholders["wearLegacyEnabled"] = wearCompanion.toString()
+        manifestPlaceholders["wearPresenceEnabled"] = (!wearCompanion).toString()
         minSdk = 26
         targetSdk = 36
-        versionCode = 90
-        versionName = "8.89"
+        versionCode = 109
+        versionName = if (wearCompanion) "8.108-wear-xms" else "8.108"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -61,6 +66,7 @@ android {
         }
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
@@ -85,6 +91,10 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.21.1")
     implementation("org.opencv:opencv:4.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.commonmark:commonmark:0.24.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
+    implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0")
+    implementation("org.commonmark:commonmark-ext-autolink:0.24.0")
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
     implementation(files("libs/xms-wearable-lib_1.4_release.aar"))
     testImplementation("junit:junit:4.13.2")

@@ -16,7 +16,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -489,8 +488,8 @@ import kotlinx.coroutines.withContext
         if (state.answer.isNotBlank()) item {
             Text(w.t("Model response", "Ответ модели", "Răspunsul modelului"), style = MaterialTheme.typography.titleMedium)
             if (lastSentAttachmentNames.isNotEmpty()) Text(w.t("Attached: ", "Вложено: ", "Atașat: ") + lastSentAttachmentNames.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AiVisualizationParser.parse(state.answer)?.let { AiAnswerVisualization(it) }
-            SelectionContainer { Text(state.answer) }
+            if (!state.busy && state.problem == null) AiVisualizationParser.parse(state.answer)?.let { AiAnswerVisualization(it) }
+            LessonMarkdown(state.answer, preview = state.busy || state.stopped || state.problem != null)
         }
         item { Text(w.t("Model answers may be wrong. Check calculations and sources. This session stays in memory and is not included in backups.", "Модель может ошибаться. Проверяйте вычисления и источники. Сеанс хранится в памяти и не включается в резервные копии.", "Modelul poate greși. Verifică calculele și sursele. Sesiunea se păstrează în memorie și nu este inclusă în copiile de siguranță."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Spacer(Modifier.height(80.dp)) }

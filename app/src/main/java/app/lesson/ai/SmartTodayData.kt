@@ -30,6 +30,7 @@ internal class SmartTodayData(context: Context, private val database: LessonData
         subjectId: Long?,
         date: LocalDate,
         language: String = Locale.getDefault().language,
+        limit: Int = MAX_CANDIDATES,
     ): Flow<List<SmartCandidate>> =
         combine(subjects, dao.observeHomework(), cardsDao.observeDecks(), cardsDao.observeCards(), packStore.packs) {
                 subjects, assignments, decks, cards, packs ->
@@ -50,8 +51,8 @@ internal class SmartTodayData(context: Context, private val database: LessonData
                 .sortedWith(compareBy<HomeworkEntity> { if (it.hasDeadline) it.dueEpochDay else Long.MAX_VALUE }
                     .thenByDescending { it.importance }.thenBy { it.id })
                 .groupBy { it.kind }
-                .values.flatMap { kind -> kind.take(MAX_CANDIDATES).map { assignmentCandidate(it, names) } }
-            val cardCandidates = cardCandidates(cards, decks, idsByName, subjectId, today, words)
+                .values.flatMap { kind -> kind.take(limit).map { assignmentCandidate(it, names) } }
+            val cardCandidates = cardCandidates(cards, decks, idsByName, subjectId, today, words, limit)
             val packCandidates = packs.asSequence()
                 .filterNot { it.run?.let { run -> run.mode == StudyPackMode.EXAM && !run.finished } == true }
                 .sortedWith(compareBy<StudyPack> { it.run == null || it.run.finished }
@@ -69,9 +70,10 @@ internal class SmartTodayData(context: Context, private val database: LessonData
                     else emptySequence()
                 }.toList()
             val groups = (assignmentCandidates + cardCandidates + packCandidates).groupBy { it.kind }
-            (0 until MAX_CANDIDATES).asSequence()
+            (0 until limit).asSequence()
                 .flatMap { index -> SmartKind.entries.asSequence().mapNotNull { groups[it]?.getOrNull(index) } }
-                .take(MAX_CANDIDATES)
+                .take(limit)
+                .map { it.copy(subjectName = names[it.subjectId]) }
                 .toList()
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -84,6 +86,7 @@ internal class SmartTodayData(context: Context, private val database: LessonData
         SmartKind.HOMEWORK, SmartKind.EXAM -> completeAssignment(candidate, markHomework)
         SmartKind.CARDS -> completeCard(candidate, rating)
         SmartKind.MISTAKES, SmartKind.PRACTICE, SmartKind.EXPLAIN -> completePack(candidate, answer)
+        SmartKind.MANUAL, SmartKind.BREAK -> SmartOutcome.DONE
     }
 
     private suspend fun completeAssignment(candidate: SmartCandidate, markHomework: Boolean): SmartOutcome {
@@ -96,8 +99,10 @@ internal class SmartTodayData(context: Context, private val database: LessonData
             if (item == null || item.kind != kind.name || item.completed || item.hashCode() != candidate.revision) {
                 return@withTransaction SmartOutcome.UNAVAILABLE
             }
-            if (markHomework && kind == SmartKind.HOMEWORK) dao.setHomeworkCompleted(id, true)
-            SmartOutcome.DONE
+            if (kind != SmartKind.HOMEWORK) return@withTransaction SmartOutcome.DONE
+            if (!markHomework) return@withTransaction SmartOutcome.PENDING
+            dao.setHomeworkCompleted(id, true)
+            if (dao.homeworkForContext(id)?.completed == true) SmartOutcome.DONE else SmartOutcome.UNAVAILABLE
         }
     }
 
@@ -177,6 +182,8 @@ internal class SmartTodayData(context: Context, private val database: LessonData
             minMinutes = if (kind == SmartKind.EXAM) 3 else 5,
             revision = item.hashCode(),
             instructions = item.text,
+            dueEpochDay = item.dueEpochDay.takeIf { item.hasDeadline },
+            importance = item.importance,
         )
     }
 
@@ -187,6 +194,7 @@ internal class SmartTodayData(context: Context, private val database: LessonData
         subjectId: Long?,
         today: Long,
         words: Words,
+        limit: Int,
     ): List<SmartCandidate> {
         val deckById = decks.associateBy { it.id }
         val deckSubjects = decks.associate { it.id to idsByName[StudyPackRules.cardKey(it.name)]?.singleOrNull()?.id }
@@ -195,7 +203,7 @@ internal class SmartTodayData(context: Context, private val database: LessonData
         return due.asSequence()
             .filter { subjectId == null || deckSubjects[it.deckId] == subjectId }
             .sortedWith(compareBy<LessCardsCardEntity> { it.dueEpochDay }.thenBy { it.id })
-            .take(MAX_CANDIDATES)
+            .take(limit)
             .map { card ->
                 val count = dueCounts.getValue(card.deckId)
                 SmartCandidate(
@@ -267,9 +275,9 @@ internal class SmartTodayData(context: Context, private val database: LessonData
         return clean.take(end)
     }
 
-    private companion object {
+    companion object {
         const val MAX_CANDIDATES = 12
-        val retryVerdicts = setOf(StudyPackVerdict.INCORRECT, StudyPackVerdict.PARTIAL)
-        val assessedVerdicts = retryVerdicts + StudyPackVerdict.CORRECT
+        private val retryVerdicts = setOf(StudyPackVerdict.INCORRECT, StudyPackVerdict.PARTIAL)
+        private val assessedVerdicts = retryVerdicts + StudyPackVerdict.CORRECT
     }
 }

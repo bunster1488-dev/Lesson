@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -367,7 +366,7 @@ fun LessonStudyAssistantScreen(
                         Surface(shape = RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.widthIn(max = 360.dp)) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text("LESSON AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                SelectionContainer { Text(turn.answer, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
+                                LessonMarkdown(turn.answer)
                             }
                         }
                     }
@@ -383,7 +382,7 @@ fun LessonStudyAssistantScreen(
                     Surface(shape = RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("LESSON AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            if (session.partialAnswer.isNotBlank()) SelectionContainer { Text(session.partialAnswer, style = MaterialTheme.typography.bodyLarge) }
+                            if (session.partialAnswer.isNotBlank()) LessonMarkdown(session.partialAnswer, preview = true)
                             else Text(words.t("Thinking about your question…", "Разбираю вопрос…", "Analizez întrebarea…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

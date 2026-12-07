@@ -2,10 +2,12 @@
 
 package app.lesson.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,13 @@ import java.time.format.DateTimeFormatter
     var startDate by rememberSaveable { mutableStateOf<Long?>(null) }
     var endDate by rememberSaveable { mutableStateOf<Long?>(null) }
     var choosingDates by rememberSaveable { mutableStateOf(false) }
+    var analyticsOpen by rememberSaveable { mutableStateOf(false) }
+    val gradeListState = rememberLazyListState()
+    if (analyticsOpen) {
+        BackHandler { analyticsOpen = false }
+        StudyAnalyticsScreen(subjects, onBack = { analyticsOpen = false })
+        return
+    }
     val filteredByDate = remember(grades, startDate, endDate) {
         val first = startDate
         val last = endDate
@@ -69,7 +78,14 @@ import java.time.format.DateTimeFormatter
             DateRangePicker(state = picker, modifier = Modifier.heightIn(max = 460.dp))
         }
     }
-    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = gradeListState, contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+        item {
+            LessonOutlinedButton(onClick = { analyticsOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Insights, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(w.studyAnalyticsTitle)
+            }
+        }
         item {
             LessonOutlinedButton(onClick = { onForecast(selected) }, modifier = Modifier.fillMaxWidth()) {
                 Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))

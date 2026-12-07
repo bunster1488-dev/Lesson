@@ -17,6 +17,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -766,21 +766,23 @@ private fun PackGuide(pack: StudyPack, modifier: Modifier) {
         items(studyBlocks) { block ->
             PackPanel {
                 PackHeading(words.packBlock(block.kind))
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when (val content = block.content) {
-                            is AiBlockContent.Visual -> VisualLessonCard(content.scene)
-                            is AiBlockContent.Text -> Text(content.text)
-                            is AiBlockContent.Items -> content.items.forEach { Text("•  $it") }
-                            is AiBlockContent.Table -> content.rows.forEach { row ->
-                                row.forEachIndexed { index, value ->
-                                    Text("${content.headers.getOrNull(index).orEmpty()}  $value")
-                                }
-                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            }
-                            is AiBlockContent.Chart -> content.labels.zip(content.values).forEach { (label, value) -> Text("$label  $value") }
-                            else -> Unit
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (val content = block.content) {
+                        is AiBlockContent.Visual -> VisualLessonCard(content.scene)
+                        is AiBlockContent.Text -> {
+                            if (block.kind == AiBlockKind.FORMULA && content.text.none { it == '$' })
+                                LessonMarkdown("```math\n${content.text}\n```")
+                            else LessonMarkdown(content.text)
                         }
+                        is AiBlockContent.Items -> content.items.forEach { LessonMarkdown("- $it") }
+                        is AiBlockContent.Table -> content.rows.forEach { row ->
+                            row.forEachIndexed { index, value ->
+                                LessonMarkdown("${content.headers.getOrNull(index).orEmpty()}  $value")
+                            }
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        }
+                        is AiBlockContent.Chart -> content.labels.zip(content.values).forEach { (label, value) -> Text("$label  $value") }
+                        else -> Unit
                     }
                 }
                 PackCitation(pack, block)
@@ -804,13 +806,13 @@ private fun PackFlashcards(pack: StudyPack, modifier: Modifier, onImport: () -> 
             Text(words.t("Card ${index + 1} of ${cards.size}", "Карточка ${index + 1} из ${cards.size}", "Fișa ${index + 1} din ${cards.size}"),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             PackProgress(index + 1, cards.size)
-            Text(card.front, style = MaterialTheme.typography.headlineSmall)
+            LessonMarkdown(card.front, style = MaterialTheme.typography.headlineSmall)
             val showAnswer = words.t("Show answer", "Показать ответ", "Arată răspunsul")
             if (reducedMotion) {
-                if (revealed) Text(card.back, style = MaterialTheme.typography.bodyLarge)
+                if (revealed) LessonMarkdown(card.back)
             } else {
                 AnimatedContent(revealed, label = "flashcard answer") { show ->
-                    if (show) Text(card.back, style = MaterialTheme.typography.bodyLarge)
+                    if (show) LessonMarkdown(card.back)
                 }
             }
             LessonButton(onClick = { revealed = !revealed }, modifier = Modifier.fillMaxWidth()) {
@@ -1226,11 +1228,13 @@ private fun PackImage(asset: AiChatAttachment) {
         }
     }
     val bitmap = preview
+    var open by remember(asset) { mutableStateOf(false) }
     if (bitmap != null) Image(bitmap.asImageBitmap(),
         contentDescription = words.t("Image from the study materials", "Изображение из учебных материалов", "Imagine din materialele de studiu"),
-        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
+        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clickable { open = true }, contentScale = ContentScale.Fit)
     else Text(words.t("Image preview unavailable", "Изображение недоступно", "Previzualizarea imaginii este indisponibilă"),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (open) LocalLessonImageViewer(Uri.parse(asset.uri), asset.name, asset.pdfPage?.minus(1), close = { open = false })
 }
 
 @Composable
@@ -1322,6 +1326,7 @@ private fun Words.packMode(mode: StudyPackMode): String = when (mode) {
 }
 
 private fun Words.packBlock(kind: AiBlockKind): String = when (kind) {
+    AiBlockKind.SCHEDULE_PROPOSAL -> t("Schedule proposal", "Предложение для расписания", "Propunere de programare")
     AiBlockKind.PARAGRAPH -> t("Explanation", "Объяснение", "Explicație")
     AiBlockKind.LIST -> t("Study plan", "План повторения", "Plan de studiu")
     AiBlockKind.FORMULA -> t("Formula", "Формула", "Formulă")

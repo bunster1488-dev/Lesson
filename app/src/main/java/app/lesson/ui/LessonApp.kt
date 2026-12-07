@@ -4,7 +4,6 @@ package app.lesson.ui
 import android.content.Intent
 import android.net.Uri
 import android.app.NotificationManager
-import android.appwidget.AppWidgetManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -70,6 +69,8 @@ import app.lesson.ai.AiSourceKind
 import app.lesson.ai.AiSourceRef
 import app.lesson.ai.AiStudyContext
 import app.lesson.ai.LessonChatScreen
+import app.lesson.ai.LessonChatStore
+import app.lesson.ai.smartTodayChatId
 import app.lesson.ai.LessonQuickAccessScreen
 import app.lesson.ai.LessonStudyAssistantScreen
 import app.lesson.ai.StudyPackScreen
@@ -83,11 +84,19 @@ import app.lesson.library.DocumentTextExtraction
 import app.lesson.diary.DiaryScanScreen
 import app.lesson.diary.DiaryScanPurpose
 import app.lesson.diary.DiaryImportPlan
+import app.lesson.diary.DiaryDraft
+import app.lesson.diary.DiaryDraftDialog
+import app.lesson.diary.DiaryHandwriting
+import app.lesson.diary.DiaryReceiptDialog
 import app.lesson.data.*
+import app.lesson.system.LessonLiveUpdate
 import app.lesson.system.LessonWidget
 import app.lesson.system.LessonSilence
 import app.lesson.system.WearScheduleSync
 import app.lesson.lesscards.LessCardsScreen
+import app.lesson.alarmless.AlarmLessScreen
+import app.lesson.lessupdate.LessUpdateLink
+import app.lesson.lessupdate.LessUpdateScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,8 +129,9 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     },
 )
 
-@Composable fun LessonApp(vm:LessonViewModel=viewModel()) {
-    val preferences by vm.preferences.collectAsStateWithLifecycle()
+@Composable internal fun LessonApp(vm:LessonViewModel=viewModel(), smartTodayRequest: Int = 0, lessUpdateLink: LessUpdateLink? = null) {
+    val preferencesState by vm.preferences.collectAsStateWithLifecycle()
+    val preferences = preferencesState ?: return
     val words = Words(if(preferences.language=="system") Locale.getDefault().language else preferences.language)
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val darkSystemBars = preferences.theme == "amoled" || preferences.theme == "system" && systemDark
@@ -135,12 +145,13 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
     }
     CompositionLocalProvider(LocalWords provides words) {
-        LessonTheme(preferences) { AppContent(vm, preferences) }
+        LessonTheme(preferences) { AppContent(vm, preferences, smartTodayRequest, lessUpdateLink) }
     }
 }
 
-@Composable private fun AppContent(vm:LessonViewModel,prefs:Preferences) {
+@Composable private fun AppContent(vm:LessonViewModel,prefs:Preferences,smartTodayRequest: Int,lessUpdateLink: LessUpdateLink?) {
     val w=LocalWords.current; val context=LocalContext.current; val scope=rememberCoroutineScope()
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumeSequence by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -152,8 +163,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
     }
     LaunchedEffect(resumeSequence) {
-        // Automatically discover the watch again whenever Lesson returns to the foreground.
-        WearScheduleSync.syncIfEnabled(context)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { WearScheduleSync.syncIfEnabled(context) }
     }
     var notificationPromptActive by remember { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -231,11 +241,26 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     }
     var plannerDate by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val clock = rememberLessonTime()
+    val studyAnalytics = remember(context) { StudyAnalyticsRepository(context) }
+    LaunchedEffect(resumeSequence, clock.value.toLocalDate(), lessons, subjects, closedLessonDays,
+        temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays, prefs.extraClasses) {
+        delay(500)
+        withContext(Dispatchers.IO) {
+            runCatching { studyAnalytics.captureToday() }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+            }
+        }
+    }
     LaunchedEffect(lessons, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays, clock.value.toLocalDate()) {
         app.lesson.system.LessonBackgroundSchedule.scheduleNext(context, lessons, closedLessonDays.toSet() + prefs.awayDays, temporaryBellOverrides.associateBy { it.epochDay }, scheduleChanges = scheduleChanges, schoolClass = prefs.schoolClass)
     }
-    LaunchedEffect(lessons, subjects, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
-        WearScheduleSync.syncIfEnabled(context)
+    LaunchedEffect(
+        lessons, subjects, closedLessonDays, temporaryBellOverrides, scheduleChanges, prefs.schoolClass,
+        prefs.awayDays, prefs.extraClasses, prefs.accent, prefs.customAccentColor, prefs.theme, w.language,
+        prefs.reducedMotion, prefs.theme == "system" && systemDark,
+    ) {
+        delay(600)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { WearScheduleSync.syncIfEnabled(context) }
     }
     LaunchedEffect(resumeSequence, clock.value.toLocalDate(), clock.value.hour, clock.value.minute, lessons, closedLessonDays, subjects, temporaryBellOverrides, scheduleChanges, prefs.schoolClass, prefs.awayDays) {
         val date = clock.value.toLocalDate()
@@ -350,10 +375,18 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     var readingBookId by rememberSaveable { mutableStateOf<Long?>(null) }
     var aiOpen by rememberSaveable { mutableStateOf(false) }
     var chatOpen by rememberSaveable { mutableStateOf(false) }
+    var lessWearOpen by rememberSaveable { mutableStateOf(false) }
     var studyPackSeed by rememberSaveable(stateSaver = studyPackSeedSaver) { mutableStateOf<StudyPackSeed?>(null) }
     var studyPackOralPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     var smartTodayOpen by rememberSaveable { mutableStateOf(false) }
+    var smartTodayFromNotification by rememberSaveable { mutableStateOf(false) }
     val smartTodayVm: SmartTodayViewModel = viewModel()
+    LaunchedEffect(smartTodayRequest) {
+        if (smartTodayRequest != 0) smartTodayFromNotification = true
+    }
+    LaunchedEffect(smartTodayVm, w.language, resumeSequence, notificationPromptActive) {
+        LessonLiveUpdate.observeSmartToday(context, smartTodayVm.state, w)
+    }
     val smartNow = clock.value
     val smartDate = smartNow.toLocalDate()
     val smartBusy = remember(smartDate, lessons, closedLessonDays, prefs.awayDays, prefs.extraClasses,
@@ -366,8 +399,8 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
             prefs.extraClasses.mapNotNull { it.timeOn(day)?.let { time -> time.startMinute to time.endMinute } }
     }
     val freeStudyMinutes = SmartTodayRules.availableMinutes(smartNow.hour * 60 + smartNow.minute, smartNow.second, smartBusy)
-    LaunchedEffect(smartDate, freeStudyMinutes, w.language) {
-        smartTodayVm.setEnvironment(smartDate, freeStudyMinutes, w.language)
+    LaunchedEffect(smartDate, freeStudyMinutes, w.language, smartBusy) {
+        smartTodayVm.setEnvironment(smartDate, freeStudyMinutes, w.language, smartBusy)
     }
     var aiLessonContext by rememberSaveable { mutableStateOf<String?>(null) }
     var aiLessonSubjectId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -426,6 +459,16 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         mathSourceChatId = null
     }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
+    var alarmLessOpen by rememberSaveable { mutableStateOf(false) }
+    var lessUpdateOpen by rememberSaveable { mutableStateOf(false) }
+    var handledUpdateLink by remember { mutableIntStateOf(0) }
+    var activeUpdateLink by remember { mutableStateOf<LessUpdateLink?>(null) }
+    LaunchedEffect(lessUpdateLink) {
+        if (lessUpdateLink != null && handledUpdateLink != lessUpdateLink.sequence) {
+            handledUpdateLink = lessUpdateLink.sequence
+            activeUpdateLink = lessUpdateLink
+        }
+    }
     var diaryScanOpen by rememberSaveable { mutableStateOf(false) }
     var scheduleChangesOpen by rememberSaveable { mutableStateOf(false) }
     var scheduleScanOpen by rememberSaveable { mutableStateOf(false) }
@@ -471,7 +514,6 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         destinationStates.removeState(STUDY_PACK_DESTINATION)
         studyPackSeed = null
     }
-    var diaryTranscript by rememberSaveable { mutableStateOf("") }
     val calculatorTitle = w.t("Calculator", "Калькулятор", "Calculator")
     var query by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableIntStateOf(0) }
     var backupPassword by remember { mutableStateOf("") }
@@ -479,8 +521,8 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     var encryptedImport by remember { mutableStateOf<String?>(null) }
     var portableImport by remember { mutableStateOf<PortableLessonBackup.Snapshot?>(null) }
     var pendingImport by remember { mutableStateOf<Pair<String, BackupData>?>(null) }
-    var pendingDiaryPlan by remember { mutableStateOf<DiaryImportPlan?>(null) }
-    var diaryImportSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingDiaryPlan by remember { mutableStateOf<DiaryDraft?>(null) }
+    var diaryReceipt by remember { mutableStateOf<DiaryImportPlan?>(null) }
     var extraClassDialog by rememberSaveable { mutableStateOf(false) }
     var extraClassTitle by rememberSaveable { mutableStateOf("") }
     var extraClassDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
@@ -614,7 +656,49 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     val bookImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->if(uri!=null) scope.launch {
         try { withContext(Dispatchers.IO) { context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); var title=w.t("Document","Документ","Document"); context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst())title=it.getString(0) }; vm.dao.upsertBook(BookEntity(id=(java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1),title=title.take(500),uri=uri.toString(),mimeType=context.contentResolver.getType(uri)?:"application/octet-stream",subjectId=importSubject)) } } catch(e:Exception){failure()}
     } }
+    val updateLink = activeUpdateLink
+    if (updateLink?.card != null) {
+        androidx.compose.runtime.key(updateLink.sequence) {
+            LessCardsScreen(vm.database.lessCardsDao(), prefs, reviewTarget = updateLink.card,
+                onBack = { activeUpdateLink = null })
+        }
+        return
+    }
+    if (lessUpdateOpen || updateLink?.reminderId != null) {
+        key(updateLink?.sequence) {
+            LessUpdateScreen(vm.database.lessCardsDao(), updateLink?.reminderId) {
+                lessUpdateOpen = false
+                activeUpdateLink = null
+            }
+        }
+        return
+    }
+    if (alarmLessOpen) {
+        AlarmLessScreen(onBack = { alarmLessOpen = false })
+        return
+    }
     val readingBook = books.firstOrNull { it.id == readingBookId }
+    if ((smartTodayFromNotification || smartTodayOpen && !aiOpen) && readingBook == null) {
+        destinationStates.SaveableStateProvider("smart-today") {
+            SmartTodayScreen(
+                smartTodayVm,
+                onBack = {
+                    smartTodayFromNotification = false
+                    smartTodayOpen = false
+                },
+                onManageProvider = {
+                    smartTodayFromNotification = false
+                    smartTodayOpen = true
+                    openStudyPackProvider()
+                },
+                onOpenTextbook = { bookId, pageNumber ->
+                    readingBookId = bookId
+                    readingPage = (pageNumber - 1).coerceAtLeast(0)
+                },
+            )
+        }
+        return
+    }
     if (homeWidgetsOpen) {
         BackHandler { homeWidgetsOpen = false }
         Scaffold(topBar = { LessonHeader(title = w.t("Home screen", "Главный экран", "Ecran principal"), navigationIcon = {
@@ -661,36 +745,47 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         } }
         return
     }
+    fun saveDiaryDraft(plan: DiaryImportPlan, corrections: Map<String, String>) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val (result, correctionsSaved) = withContext(Dispatchers.IO) {
+                    val result = plan.write(vm.database)
+                    result to runCatching { DiaryHandwriting.remember(context, corrections) }.isSuccess
+                }
+                pendingDiaryPlan = null
+                diaryScanOpen = false
+                LessonWidget.refresh(context)
+                diaryReceipt = result.inserted
+                if (!correctionsSaved) scope.launch {
+                    snackbar.showSnackbar(w.t("Could not save word corrections.", "Исправления слов не удалось сохранить.", "Corecturile nu au putut fi salvate."))
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failure()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     if (diaryScanOpen) {
         BackHandler { diaryScanOpen = false }
         Scaffold(topBar = { LessonHeader(title = w.t("Diary scan", "Сканирование дневника", "Scanare agendă"), navigationIcon = {
             LessonIconButton(onClick = { diaryScanOpen = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
         }) }) { padding -> Box(Modifier.padding(padding)) {
-            DiaryScanScreen(onBack = { diaryScanOpen = false }, onAnalyze = { recognized ->
-                diaryTranscript = recognized
-                val timetableReference = lessons.groupBy { it.dayOfWeek }.toSortedMap().entries.joinToString("\n") { (weekday, dayLessons) ->
-                    val dayName = DayOfWeek.of(weekday).getDisplayName(TextStyle.FULL, w.locale)
-                    "$dayName: " + dayLessons.sortedBy { it.startMinute }.mapIndexed { index, lesson ->
-                        "${index + 1}. ${subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()}"
-                    }.joinToString("; ")
-                }
-                aiInitialPrompt = AiPromptRegistry.diaryAnalysis(recognized, timetableReference)
-                aiLessonContext = w.t("Diary scan review", "Проверка скана дневника", "Verificare scanare agendă")
-                aiLessonSubjectId = null
-                aiOpen = true
-                diaryScanOpen = false
-            })
+            DiaryScanScreen(onBack = { diaryScanOpen = false }, knownSubjects = subjects.map { it.name },
+                onDraft = { rows -> pendingDiaryPlan = DiaryDraft.fromRows(rows, lessons.isNotEmpty(), prefs.gradeScale) })
         } }
+        pendingDiaryPlan?.let { draft ->
+            DiaryDraftDialog(draft, busy, onClose = { pendingDiaryPlan = null }, onSave = ::saveDiaryDraft)
+        }
         return
     }
     val pack = studyPackSeed
     val oralPrompt = studyPackOralPrompt
-    if (smartTodayOpen && !aiOpen) {
-        destinationStates.SaveableStateProvider("smart-today") {
-            SmartTodayScreen(smartTodayVm, onBack = { smartTodayOpen = false }, onManageProvider = ::openStudyPackProvider)
-        }
-        return
-    }
     if (pack != null && oralPrompt == null && !aiOpen) {
         destinationStates.SaveableStateProvider(STUDY_PACK_DESTINATION) {
             StudyPackScreen(
@@ -717,14 +812,38 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
         return
     }
+    if (readingBook != null && pack == null && readingBook.mimeType.startsWith("image/")) {
+        app.lesson.ai.LocalLessonImageViewer(Uri.parse(readingBook.uri), readingBook.title, close = { readingBookId = null })
+        return
+    }
     if (readingBook != null && pack == null) {
+        val homeworkPosition = rememberHomeworkStudyPosition(readingBook, homework, vm.database)
         Scaffold { padding ->
             Box(Modifier.padding(padding)) {
                 DocumentReader(readingBook, onBack = { readingBookId = null }, initialPage = readingPage, onAskAtPosition = { position ->
                     scope.launch {
+                        val smartRun = smartTodayVm.state.value.run?.takeUnless { it.finished }
+                        if ((smartTodayOpen || smartTodayFromNotification) && smartRun != null) {
+                            val page = position.page
+                            if (page != null && page in 1..100_001) {
+                                try {
+                                    LessonChatStore(context).addSource(smartTodayChatId(smartRun.startedAt, smartRun.position),
+                                        AiSourceRef(AiSourceKind.TEXTBOOK, readingBook.id.toString(),
+                                            readingBook.title.take(160).ifBlank { w.t("Textbook", "Учебник", "Manual") }, AiPage(page - 1), position.section))
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) { failure() }
+                            }
+                            readingBookId = null
+                            return@launch
+                        }
                         val excerpt = position.page?.let { page ->
                             try {
-                                vm.dao.bookTextPage(readingBook.id, page)?.text
+                                vm.dao.bookTextPage(readingBook.id, page)?.text?.let { text ->
+                                    if (position.section == null) text else app.lesson.ai.NotesRetriever.sectionExcerpt(
+                                        position.section, app.lesson.ai.StudyNote(readingBook.id, readingBook.title, text, readingBook.id, page),
+                                    )?.text
+                                }
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) { null }
@@ -742,7 +861,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 }, onStudyPack = { page ->
                     if (page != null) readingPage = page - 1
                     openBookStudyPack(readingBook, page)
-                })
+                }, homeworkPosition = homeworkPosition)
             }
         }
         return
@@ -791,6 +910,11 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
         return
     }
+    if (lessWearOpen) {
+        BackHandler { lessWearOpen = false }
+        LessWearScreen(onBack = { lessWearOpen = false }, onOpenTimetable = { lessWearOpen = false; tab = 1 })
+        return
+    }
     val currentMathPrompt = mathChatPrompt
     if ((chatOpen || oralPrompt != null || currentMathPrompt != null) && !aiOpen) {
         val closeChat: () -> Unit = when {
@@ -800,11 +924,9 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         }
         BackHandler(onBack = closeChat)
         Scaffold(topBar = {
-            LessonHeader(title = when {
-                currentMathPrompt != null -> w.t("Discuss a step", "Обсудить шаг", "Discută un pas")
-                oralPrompt != null -> w.t("Oral practice", "Устная тренировка", "Exersare orală")
-                else -> w.t("AI Chat", "Чат с ИИ", "Chat cu AI")
-            },
+            if (currentMathPrompt != null || oralPrompt != null) LessonHeader(
+                title = if (currentMathPrompt != null) w.t("Discuss a step", "Обсудить шаг", "Discută un pas")
+                    else w.t("Oral practice", "Устная тренировка", "Exersare orală"),
                 navigationIcon = {
                     LessonIconButton(onClick = closeChat) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
@@ -824,6 +946,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                         initialPrompt = currentMathPrompt ?: oralPrompt,
                         initialChatId = mathSourceChatId.takeIf { currentMathPrompt != null },
                         onSolveMath = if (currentMathPrompt == null && oralPrompt == null) ::openMath else null,
+                        onClose = closeChat,
                     )
                 }
             }
@@ -862,33 +985,17 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                     initialPrompt = aiInitialPrompt,
                     onInitialPromptConsumed = { aiInitialPrompt = "" },
                     onAutoAnalysisResult = analysis@{ answer ->
-                        val target = stepSuggestionId
-                        if (target != null) {
-                            close()
-                            val steps = HomeworkSteps.parseSuggestion(answer)
-                            val task = homework.firstOrNull { it.id == target }
-                            if (task != null && steps.isNotEmpty()) {
-                                form = EditRequest("homework", task, proposedSteps = steps.joinToString("\n"))
-                            } else scope.launch {
-                                snackbar.showSnackbar(w.t("No usable subtasks. Try again or add them manually.",
-                                    "Не удалось разобрать подзадачи. Попробуйте ещё раз или добавьте их вручную.",
-                                    "Subsarcinile nu au putut fi citite. Încearcă din nou sau adaugă-le manual."))
-                            }
-                            return@analysis
+                        val target = stepSuggestionId ?: return@analysis
+                        close()
+                        val steps = HomeworkSteps.parseSuggestion(answer)
+                        val task = homework.firstOrNull { it.id == target }
+                        if (task != null && steps.isNotEmpty()) {
+                            form = EditRequest("homework", task, proposedSteps = steps.joinToString("\n"))
+                        } else scope.launch {
+                            snackbar.showSnackbar(w.t("No usable subtasks. Try again or add them manually.",
+                                "Не удалось разобрать подзадачи. Попробуйте ещё раз или добавьте их вручную.",
+                                "Subsarcinile nu au putut fi citite. Încearcă din nou sau adaugă-le manual."))
                         }
-                        val timetableSubjects = lessons.groupBy { it.dayOfWeek }.flatMap { (weekday, dayLessons) ->
-                            dayLessons.sortedBy { it.startMinute }.mapIndexed { index, lesson ->
-                                (weekday to index + 1) to (subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty())
-                            }
-                        }.toMap()
-                        val plan = DiaryImportPlan.parse(answer, diaryTranscript, timetableSubjects)
-                        diaryImportSelection = buildSet {
-                            if (plan.lessons.isNotEmpty()) add("lessons")
-                            if (plan.homework.isNotEmpty()) add("homework")
-                            if (plan.grades.isNotEmpty()) add("grades")
-                        }
-                        pendingDiaryPlan = plan
-                        aiOpen = false
                     },
                     onOpenBook = { bookId, pageNumber ->
                     aiOpen = false
@@ -1039,6 +1146,13 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
         return
     }
 
+    val homeworkPageControls = if (tab == 1 && !settings && form == null && !drawerVisible && !addMenu) {
+        rememberHomeworkPageControls(vm.database, books, onOpen = { page ->
+            readingPage = requireNotNull(page.source.page).pdfIndex
+            readingBookId = page.book.id
+        }, onMessage = { message -> scope.launch { snackbar.showSnackbar(message) } })
+    } else null
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         val backTranslation = if (trackingBack) fingerBackOffset else backOffset.value
@@ -1123,7 +1237,8 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
                     }
-                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onReplayGuide={onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true},onSaveProfile=vm::saveProfile,onOpenUpdates={updatesOpen=true})
+                },temporaryBellOverrides=temporaryBellOverrides,onSetTemporaryBellOverrideRange=vm::setTemporaryBellOverrideRange,onDeleteTemporaryBellOverride=vm::clearTemporaryBellOverride,hasTimetableData=lessons.isNotEmpty(),onOpenHomeWidgets={homeWidgetsOpen=true},onOpenAiProvider={settings=false;aiOpen=true;aiLessonContext=null;aiLessonSubjectId=null},onReplayGuide={onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true},onSaveProfile=vm::saveProfile,onOpenUpdates={updatesOpen=true},
+                    onOpenTimetable = { settings = false; tab = 1 })
             } else {
                 AnimatedContent(
                     targetState = tab,
@@ -1232,6 +1347,11 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                         onPrepareExam = ::openAssignmentStudyPack,
                         onAssignmentStudyPack = ::openAssignmentStudyPack,
                         onAssignmentMath = { openMath(it.text) },
+                        homeworkPageAction = { task ->
+                            if (destinationTab == 1 && displayedDay == plannerDate) {
+                                homeworkPageControls?.let { HomeworkPageIcon(task, it) }
+                            }
+                        },
                         smartToday = { SmartTodayCard(smartTodayVm) { smartTodayOpen = true } },
                         onTodayStudyPack = { subject ->
                             studyPackSeed = StudyPackSeed(subject = subject?.name.orEmpty(), subjectId = subject?.id)
@@ -1367,21 +1487,15 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
                 vm.preferences(prefs.copy(awayDays = if (day in prefs.awayDays) prefs.awayDays - day else prefs.awayDays + day))
                 mainMenu = false
             },
-            LessonMenuOption(w.t("Add timetable to home screen", "Добавить расписание на главный экран", "Adaugă orarul pe ecranul principal"), Icons.Outlined.Widgets) {
-                val manager = AppWidgetManager.getInstance(context)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
-                    manager.requestPinAppWidget(android.content.ComponentName(context, LessonWidget::class.java), null, null)
-                } else {
-                    settings = true
-                }
-                mainMenu = false
-            },
             LessonMenuOption(w.library, Icons.Outlined.AutoStories, selected = tab == 3) { tab = 3 },
             LessonMenuOption("LessNotes", Icons.Outlined.Insights) { forecastSubject = 0L; gradeForecastOpen = true },
             LessonMenuOption("LessCards", Icons.Outlined.Style) { lessCardsOpen = true },
+            LessonMenuOption("AlarmLess", Icons.Outlined.Alarm) { alarmLessOpen = true },
+            LessonMenuOption("LessUpdate", Icons.Outlined.Notifications) { lessUpdateOpen = true },
             LessonMenuOption("Smart Today", Icons.Outlined.AutoAwesome) { smartTodayOpen = true },
             LessonMenuOption(calculatorTitle, Icons.Outlined.Calculate) { calculatorOpen = true },
             LessonMenuOption(w.t("AI Chat", "Чат с ИИ", "Chat cu AI"), Icons.Outlined.ChatBubbleOutline) { chatOpen = true },
+            LessonMenuOption("LessWear", Icons.Outlined.Watch) { lessWearOpen = true },
             LessonMenuOption("AI Engine", Icons.Outlined.AutoAwesome) { aiLessonContext = null; aiLessonSubjectId = null; aiOpen = true },
             LessonMenuOption(w.t("Scan school diary", "Сканировать дневник", "Scanează agenda"), Icons.Outlined.DocumentScanner) { diaryScanOpen = true },
             LessonMenuOption(w.t("App guide", "Обучение", "Ghidul aplicației"), Icons.Outlined.MenuBook) { onboardingName=prefs.studentName;onboardingClass=prefs.schoolClass;onboardingOpen=true },
@@ -1481,61 +1595,7 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
             )
         }
     }
-    pendingDiaryPlan?.let { plan ->
-        val selectedPlan = plan.copy(
-            lessons = if ("lessons" in diaryImportSelection) plan.lessons else emptyList(),
-            homework = if ("homework" in diaryImportSelection) plan.homework else emptyList(),
-            grades = if ("grades" in diaryImportSelection) plan.grades else emptyList(),
-        )
-        AlertDialog(
-            onDismissRequest = { if (!busy) pendingDiaryPlan = null },
-            title = { Text(w.t("Review diary entries", "Проверьте записи дневника", "Verifică înregistrările")) },
-            text = {
-                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(w.t("Nothing is saved until you confirm. Unclear or unsupported lines are left out.", "Записи не сохранятся, пока вы не подтвердите. Неразборчивые строки пропускаются.", "Nimic nu se salvează până nu confirmi. Rândurile neclare sunt omise."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (plan.lessons.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox("lessons" in diaryImportSelection, { enabled -> diaryImportSelection = if (enabled) diaryImportSelection + "lessons" else diaryImportSelection - "lessons" })
-                        Text(w.t("Add timetable · ${plan.lessons.size}", "Добавить расписание · ${plan.lessons.size}", "Adaugă orarul · ${plan.lessons.size}"))
-                    }
-                    if (plan.homework.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox("homework" in diaryImportSelection, { enabled -> diaryImportSelection = if (enabled) diaryImportSelection + "homework" else diaryImportSelection - "homework" })
-                        Text(w.t("Add homework and tests · ${plan.homework.size}", "Добавить домашние задания и контрольные · ${plan.homework.size}", "Adaugă teme și teste · ${plan.homework.size}"))
-                    }
-                    if (plan.grades.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox("grades" in diaryImportSelection, { enabled -> diaryImportSelection = if (enabled) diaryImportSelection + "grades" else diaryImportSelection - "grades" })
-                        Text(w.t("Add grades · ${plan.grades.size}", "Добавить оценки · ${plan.grades.size}", "Adaugă note · ${plan.grades.size}"))
-                    }
-                    if (plan.size == 0) Text(w.t("No entry passed the source and confidence checks. Try a sharper photo or correct the recognized text.", "Ни одна запись не прошла проверку источника и уверенности. Попробуйте чёткий снимок или исправьте распознанный текст.", "Nicio înregistrare nu a trecut verificarea. Încearcă o fotografie mai clară sau corectează textul."))
-                    selectedPlan.lessons.forEach { item ->
-                        Text("${w.t("TIMETABLE", "РАСПИСАНИЕ", "ORAR")} · ${item.subject}\n${DayOfWeek.of(item.weekday).getDisplayName(TextStyle.FULL, w.locale)} · ${time(item.startMinute)}–${time(item.startMinute + item.durationMinutes)}${item.room.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("diary-proposal-lesson"))
-                    }
-                    selectedPlan.homework.forEach { item ->
-                        val date = LocalDate.ofEpochDay(item.dueDay).format(DateTimeFormatter.ofPattern("d MMM yyyy", w.locale))
-                        Text("${if (item.kind == "EXAM") w.t("TEST", "КОНТРОЛЬНАЯ", "TEST") else w.t("HOMEWORK", "ДОМАШНЕЕ ЗАДАНИЕ", "TEMĂ")} · ${item.subject}\n${item.text}\n$date · ${item.importance}/3", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("diary-proposal-homework"))
-                    }
-                    selectedPlan.grades.forEach { item ->
-                        val date = LocalDate.ofEpochDay(item.day).format(DateTimeFormatter.ofPattern("d MMM yyyy", w.locale))
-                        Text("${w.t("GRADE", "ОЦЕНКА", "NOTĂ")} · ${item.subject}\n${item.value}/${item.max} · $date${item.label.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("diary-proposal-grade"))
-                    }
-                    if (plan.omitted > 0) Text(w.t("${plan.omitted} unclear or unsupported lines were omitted.", "Пропущено неразборчивых или неподтверждённых строк: ${plan.omitted}.", "Rânduri neclare sau fără dovezi omise: ${plan.omitted}."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                LessonTextButton(enabled = !busy && selectedPlan.size > 0, onClick = {
-                    scope.launch {
-                        busy = true
-                        try {
-                            val result = withContext(Dispatchers.IO) { selectedPlan.write(vm.database) }
-                            pendingDiaryPlan = null
-                            LessonWidget.refresh(context)
-                            snackbar.showSnackbar(w.t("Added ${result.added} records; ${result.duplicates} duplicates skipped.", "Добавлено записей: ${result.added}; дубликатов пропущено: ${result.duplicates}.", "Înregistrări adăugate: ${result.added}; duplicate omise: ${result.duplicates}."))
-                        } catch (_: Exception) { failure() } finally { busy = false }
-                    }
-                }) { Text(w.t("Add ${selectedPlan.size} records", "Добавить: ${selectedPlan.size}", "Adaugă ${selectedPlan.size}")) }
-            },
-            dismissButton = { LessonTextButton(enabled = !busy, onClick = { pendingDiaryPlan = null }) { Text(w.cancel) } }
-        )
-    }
+    diaryReceipt?.let { DiaryReceiptDialog(it, onClose = { diaryReceipt = null }) }
     if (extraClassDialog) AlertDialog(
         onDismissRequest = { extraClassDialog = false },
         title = { Text(if (extraClassEditId != null) w.edit else w.t("Add an extra class", "Добавить дополнительное занятие", "Adaugă o lecție suplimentară")) },

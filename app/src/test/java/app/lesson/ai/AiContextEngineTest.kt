@@ -26,10 +26,19 @@ class AiContextEngineTest {
             "Fă fișe despre celula vegetală.",
             "Почему я складываю знаменатели?",
             "What should I study before tomorrow's test?",
+            "Explain the scheduled weekly workload.",
+            "Help me schedule this evening.",
+            "Начинаем домашку по физике.",
+            "Мы закончили номера 215 и 216.",
+            "Turn the words we reviewed into practice cards.",
+            "Summarize this study session.",
             "Прочитай формулу на фото.",
             "Solve 2x + 5 = 13 and check x.",
             "Cât face șapte ori opt?",
+            "Дай короткий совет, как повторить новую тему.",
             "Покажи куб в 3D.",
+            "Напомни завтра в 18:00 повторить английские слова.",
+            "Прочитать про силу тока и решить упражнение 215.",
         )
         assertEquals(AiMode.entries.size, examples.size)
         AiMode.entries.zip(examples).forEach { (mode, question) ->
@@ -101,20 +110,54 @@ class AiContextEngineTest {
         val formula = text("FORMULA", "2x + 5 = 13")
         val quiz = JSONObject("""{"kind":"QUIZ","question":"What is 2/3 + 1/3?","options":["1","3/6"],"correctIndex":0}""")
         val card = JSONObject("""{"kind":"CARD","front":"Что измеряется в амперах?","back":"Сила тока."}""")
-        val examples = mapOf(
+        val singleBlocks = mapOf(
             AiMode.STUDY_PACK to paragraph, AiMode.SUMMARIZE_SOURCE to JSONObject(paragraph.toString())
                 .put("sourceId", book.id).put("quote", excerpt.text),
             AiMode.GENERATE_QUIZ to quiz, AiMode.EVALUATE_ANSWER to JSONObject("""{"kind":"EVALUATION","status":"correct","feedback":"The fractions have the same denominator."}"""),
             AiMode.GENERATE_FLASHCARDS to card,
             AiMode.ANALYZE_MISTAKES to paragraph, AiMode.SMART_TODAY to paragraph,
+            AiMode.STUDY_TIME_ANALYTICS to text("PARAGRAPH", "Keep some free time after the busiest school day."),
+            AiMode.HOMEWORK_ACTION_RESOLVER to JSONObject("""{"kind":"HOMEWORK_ACTION","action":"PARTIAL","subjectId":7,"targetId":100,"exercises":["215","216"]}"""),
+            AiMode.SESSION_FLASHCARDS to card,
+            AiMode.WEAR_CHAT to text("PARAGRAPH", "Review the next flashcard."),
             AiMode.MATH_RECOGNITION to JSONObject("""{"kind":"RECOGNITION","expression":"2x + 5 = 13","latex":"2x+5=13","alternatives":[],"uncertain":false}"""),
             AiMode.VISUAL_GENERATION to JSONObject("""{"kind":"VISUAL","spec":{"version":1,"kind":"CUBE"}}"""),
             AiMode.MATH_EXPLANATION to JSONObject("""{"kind":"MATH_COMMENT","stepIndex":0,"rule":"MOVE_TERMS","text":"Subtract the same constant from both sides."}"""),
+            AiMode.FIND_HOMEWORK_PAGE to JSONObject(paragraph.toString()).put("sourceId", book.id).put("quote", excerpt.text),
+            AiMode.SCHEDULING to JSONObject("""{"kind":"SCHEDULE_PROPOSAL","proposal":{"module":"REMINDER","op":"CREATE","title":"Review English","date":"2027-01-02","time":"18:00","days":0,"category":"CUSTOM"}}"""),
+        )
+        val examples = singleBlocks.mapValues { listOf(it.value) } + mapOf(
+            AiMode.SMART_TODAY_PLANNER to listOf(paragraph,
+                JSONObject("""{"kind":"PLAN_STEP","targetId":"homework:100","minutes":15,"goal":"Practice fractions"}""")),
+            AiMode.SMART_TODAY_REPORT to listOf(paragraph,
+                JSONObject("""{"kind":"LIST","items":["Review only the unsolved exercises."]}""")),
         )
         assertEquals(AiMode.entries.filter { AiPromptRegistry[it].structured }.toSet(), examples.keys)
-        examples.forEach { (mode, block) ->
-            val raw = JSONObject().put("blocks", JSONArray().put(block)).toString()
-            assertEquals(1, AiResponseValidator.parse(raw, AiPromptRegistry[mode], listOf(excerpt)).blocks.size)
+        examples.forEach { (mode, blocks) ->
+            val raw = JSONObject().put("blocks", JSONArray(blocks)).toString()
+            assertEquals(blocks.size, AiResponseValidator.parse(raw, AiPromptRegistry[mode], listOf(excerpt)).blocks.size)
+        }
+    }
+
+    @Test fun tutorReceivesCurrentFactsAndPriorAnswerAsData() {
+        val session = SmartTodayTutorContext(500L, 2, 7L, "Physics", "Exercises 215 and 216", 22, listOf("215 complete"))
+        val context = session.studyContext(AiStudyContext(sources = listOf(book)), "en")
+        val payload = JSONObject(AiContextEngine.userMessage("What next?", context, listOf("I wrote I = Q/t" to "Check the units."),
+            "Worksheet", smartToday = SmartTodayTutorInput(session, opening = false)))
+        val facts = payload.getJSONObject("smartToday")
+        assertEquals("smart-today:500:2", session.chatId)
+        assertEquals("Exercises 215 and 216", facts.getString("assignment"))
+        assertEquals(22, facts.getInt("allocatedMinutes"))
+        assertEquals("215 complete", facts.getJSONArray("confirmedWork").getString(0))
+        assertEquals("I wrote I = Q/t", payload.getJSONArray("recentExchanges").getJSONObject(0).getString("question"))
+        assertEquals(listOf(book), context.sources)
+    }
+
+    @Test fun studyTimeExplanationCannotReplaceLocalNumbers() {
+        val spec = AiPromptRegistry[AiMode.STUDY_TIME_ANALYTICS]
+        assertFalse(spec.needsSource)
+        assertThrows(IllegalArgumentException::class.java) {
+            AiResponseValidator.parse("""{"blocks":[{"kind":"PARAGRAPH","text":"You studied for 40 minutes."}]}""", spec, emptyList())
         }
     }
 
@@ -123,6 +166,8 @@ class AiContextEngineTest {
             assertTrue(runCatching { AiResponseValidator.parse("""{"blocks":[$block]}""", AiPromptRegistry[mode], listOf(excerpt)) }.isFailure)
         }
         reject(AiMode.GENERATE_QUIZ, """{"kind":"QUIZ","question":"2+2?","options":["4","5"],"correctIndex":"0"}""")
+        reject(AiMode.HOMEWORK_ACTION_RESOLVER, """{"kind":"HOMEWORK_ACTION","action":"PARTIAL","subjectId":7,"targetId":100,"exercises":[]}""")
+        reject(AiMode.HOMEWORK_ACTION_RESOLVER, """{"kind":"HOMEWORK_ACTION","action":"ADD","subjectId":"7","text":"Fractions"}""")
         reject(AiMode.MATH_EXPLANATION, """{"kind":"PARAGRAPH","text":"<script>hi</script>"}""")
         reject(AiMode.MATH_EXPLANATION, """{"kind":"PARAGRAPH","text":"hi","sourceId":"note:99"}""")
         reject(AiMode.SUMMARIZE_SOURCE, """{"kind":"PARAGRAPH","text":"hi","sourceId":"${book.id}","quote":"Амперы измеряют энергию."}""")

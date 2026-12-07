@@ -19,4 +19,5 @@ data class OCRResult(
     val text: String,
     val confidence: Float,
     val wordBoxes: List<OCRBox>? = null,
+    val alternateVertical: Pair<String, Float>? = null,
 )

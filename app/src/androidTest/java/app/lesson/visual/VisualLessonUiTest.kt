@@ -117,4 +117,22 @@ class VisualLessonUiTest {
         }
     }
 
+    @Test fun resizesRectangleAndTogglesItsDiagonals() {
+        val spec = VisualSpec.parse(JSONObject("""{"version":1,"kind":"RECTANGLE","parameters":{"a":3,"b":4},"unit":"cm","diagonals":true}"""))
+        compose.setContent {
+            LessonTheme(Preferences(theme = "amoled")) {
+                CompositionLocalProvider(LocalWords provides Words("en")) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { VisualLessonCard(spec) }
+                }
+            }
+        }
+        compose.onNodeWithTag("lesson_visual_canvas").assertIsDisplayed()
+        compose.onNodeWithText("Area = 12 cm²", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("AC = BD ≈ 5 cm", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Diagonals").performScrollTo().assertIsSelected().performClick().assertIsNotSelected()
+        compose.onNodeWithTag("visual_parameter_b").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(5f) }
+        compose.onNodeWithText("Area = 15 cm²", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("AC = BD", substring = true).assertDoesNotExist()
+    }
+
 }

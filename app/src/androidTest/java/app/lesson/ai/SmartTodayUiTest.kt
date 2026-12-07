@@ -6,11 +6,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,6 +29,7 @@ import app.lesson.ui.Words
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 import java.time.LocalDate
 
@@ -62,19 +68,123 @@ class SmartTodayUiTest {
             compose.waitUntil(10_000) { vm.state.value.plan?.steps?.singleOrNull()?.targetId == "homework:$id" }
             compose.onNodeWithTag("smart-today-open").performClick()
             compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("smart-today-session-tasks").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("smart-today-session-tasks").performClick()
+            compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("smart-today-homework-done").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("smart-today-pause").performScrollTo().performClick()
+            compose.waitUntil(10_000) { vm.state.value.run?.timingStatus == SmartTimingStatus.PAUSED }
+            compose.onNodeWithTag("smart-today-homework-done").assertIsNotEnabled()
+            compose.onNodeWithTag("smart-today-resume").performScrollTo().performClick()
+            compose.waitUntil(10_000) { vm.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
+            if (compose.onAllNodesWithTag("smart-today-session-tasks").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("smart-today-session-tasks").performClick()
             }
             compose.onNodeWithTag("smart-today-homework-done").performScrollTo().performClick()
             compose.waitUntil(10_000) { vm.state.value.run?.finished == true }
             compose.waitUntil(10_000) { runBlocking {
                 dao.homeworkForContext(id)?.completed == true &&
                     store.load().history.any { it.plan.steps.any { step -> step.targetId == "homework:$id" } &&
-                        it.finished && it.outcomes == listOf(SmartOutcome.DONE) }
+                        it.finished && it.outcomes == listOf(SmartOutcome.DONE) &&
+                        it.timing?.intervals?.map { interval -> interval.kind } ==
+                        listOf(SmartIntervalKind.ACTIVE, SmartIntervalKind.BREAK, SmartIntervalKind.ACTIVE) }
             } }
+            compose.onNodeWithTag("smart-today-report-details").performScrollTo().performClick()
+            compose.onNodeWithTag("smart-today-correct-time-0").performScrollTo().performClick()
+            compose.onNodeWithTag("smart-today-edit-minutes").performTextInput("3")
+            compose.onNodeWithTag("smart-today-save-minutes").performClick()
+            compose.waitUntil(10_000) {
+                runBlocking { store.load().run?.timing?.activeMillis(0) == 180_000L }
+            }
         } finally {
             runBlocking {
                 dao.homeworkForContext(id)?.let { dao.deleteHomework(it) }
                 dao.deleteSubject(subject)
+                store.save(before, before.plan)
+            }
+        }
+    }
+
+    @Test fun editsThreeRealSubjectsAndRestoresTheStartedPlan() {
+        val proof = InstrumentationRegistry.getInstrumentation()
+        val context = proof.targetContext
+        val store = SmartTodayStore(context)
+        val dao = LessonDatabase.get(context).dao()
+        val before = runBlocking { store.load() }
+        val base = System.currentTimeMillis()
+        val subjects = listOf("Mathematics", "English", "History").mapIndexed { i, name -> SubjectEntity(base + i, name) }
+        val tasks = subjects.map { HomeworkEntity(it.id, it.id, "Review ${it.name}", LocalDate.now().toEpochDay()) }
+        runBlocking {
+            store.save(SmartTodayState(options = SmartOptions(30)), null)
+            subjects.forEach { dao.upsertSubject(it) }
+            tasks.forEach { dao.upsertHomework(it) }
+        }
+        lateinit var model: SmartTodayViewModel
+        fun capture(name: String) {
+            if (InstrumentationRegistry.getArguments().getString("captureSmartToday") != "1") return
+            compose.waitForIdle()
+            proof.uiAutomation.takeScreenshot()?.let { image ->
+                java.io.File(context.cacheDir, "smart-today-$name.png").outputStream().use {
+                    image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+                image.recycle()
+            }
+        }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalWords provides Words("en")) {
+                    LessonTheme(Preferences()) {
+                        val vm: SmartTodayViewModel = viewModel()
+                        SideEffect { model = vm }
+                        SmartTodayScreen(vm, onBack = {}, onManageProvider = {})
+                    }
+                }
+            }
+            compose.waitUntil(10_000) { model.state.value.ready && model.state.value.subjects.size >= 3 }
+            val time = listOf(7, 8, 9)
+            subjects.zip(time).forEach { (subject, minutes) ->
+                val tag = "smart-today-subject-minutes-subject:${subject.id}"
+                compose.onNodeWithTag("smart-today-screen").performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+                compose.onNodeWithTag("smart-today-edit-minutes").performTextReplacement(minutes.toString())
+                compose.onNodeWithTag("smart-today-save-minutes").performClick()
+            }
+            capture("plan")
+            compose.onNodeWithTag("smart-today-start").performClick()
+            compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
+            compose.waitUntil(10_000) { runBlocking { store.load().run != null } }
+            runBlocking {
+                val saved = store.load().run ?: error("Missing saved plan")
+                assertEquals(subjects.map { it.id }.toSet(), saved.plan.steps.mapNotNull { it.subjectId }.toSet())
+                assertEquals(24, saved.plan.steps.sumOf { it.plannedMinutes })
+            }
+            capture("tutor")
+            compose.onNodeWithTag("smart-today-tutor-pause").performClick()
+            compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.PAUSED }
+            capture("break")
+            compose.onNodeWithTag("smart-today-resume").performScrollTo().performClick()
+            compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
+            compose.onNodeWithTag("smart-today-session-tasks").performClick()
+            compose.onNodeWithTag("smart-today-homework-done").performScrollTo().performClick()
+            compose.waitUntil(10_000) { model.state.value.run?.awaitingNext == true }
+            capture("subject-finished")
+            compose.onNodeWithTag("smart-today-resume").performScrollTo().performClick()
+            compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
+            compose.runOnIdle { model.finish() }
+            compose.waitUntil(10_000) { model.state.value.run?.finished == true }
+            capture("report")
+            compose.onNodeWithTag("smart-today-screen").performScrollToNode(hasTestTag("smart-today-history"))
+            compose.onNodeWithTag("smart-today-history").performClick()
+            capture("history")
+            compose.waitUntil(10_000) {
+                runBlocking { store.load().history.any { it.finished && it.plan.steps.sumOf { step -> step.plannedMinutes } == 24 } }
+            }
+        } finally {
+            runBlocking {
+                tasks.forEach { dao.homeworkForContext(it.id)?.let { saved -> dao.deleteHomework(saved) } }
+                subjects.forEach { dao.deleteSubject(it) }
                 store.save(before, before.plan)
             }
         }

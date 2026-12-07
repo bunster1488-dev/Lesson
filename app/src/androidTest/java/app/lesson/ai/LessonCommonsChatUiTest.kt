@@ -1,0 +1,63 @@
+package app.lesson.ai
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.lesson.ui.LessonTheme
+import app.lesson.ui.LocalWords
+import app.lesson.ui.Preferences
+import app.lesson.ui.Words
+import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class LessonCommonsChatUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun realCommonsResultsReachChatHistoryAndOpenTheirViewer() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveCommons") == "1")
+        val context = instrumentation.targetContext
+        val store = LessonChatStore(context)
+        val backup = runBlocking { store.snapshot() }
+        val chatId = UUID.randomUUID().toString()
+        try {
+            compose.setContent {
+                LessonTheme(Preferences(theme = "amoled", reducedMotion = true)) {
+                    CompositionLocalProvider(LocalWords provides Words("en")) {
+                        LessonChatScreen(onManageProvider = {}, initialChatId = chatId)
+                    }
+                }
+            }
+            compose.onNode(hasSetTextAction()).performTextInput("Show me an image of European kingfisher")
+            compose.onNodeWithText("Send").assertIsEnabled().performClick()
+            fun result(): ChatTurn? = runBlocking {
+                LessonChatStore(context).chats.first().firstOrNull { it.id == chatId }?.turns?.singleOrNull()
+            }
+            compose.waitUntil(25_000) { result()?.let { it.answer.isNotBlank() || it.interruption != null } == true }
+            val turn = checkNotNull(result())
+            assertTrue("Commons search ended with ${turn.interruption ?: turn.answer}", turn.foundImages.isNotEmpty())
+            val image = turn.foundImages.first()
+            assertTrue(image.sourcePageUrl.startsWith("https://commons.wikimedia.org/") && image.license.isNotBlank())
+            compose.onNodeWithText(image.altText).assertIsDisplayed().performClick()
+            compose.onNodeWithText("Source").assertIsDisplayed()
+            compose.onNodeWithText("Close").assertIsDisplayed().performClick()
+            compose.onNodeWithText(image.altText).assertIsDisplayed()
+        } finally {
+            runBlocking { store.restore(backup) }
+        }
+    }
+}

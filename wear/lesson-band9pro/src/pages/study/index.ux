@@ -1,0 +1,282 @@
+<template>
+  <div class="page" style="background-color: {{ theme.background }}">
+    <div class="screen" if="{{ !photoViewer }}">
+      <scroll class="content" scroll-y="true" if="{{ !selectedId }}">
+        <text class="heading" style="color: {{ theme.text }}">{{ labels.title }}</text>
+        <div class="button sync" onclick="openNotes"
+          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+          <text class="action" style="color: {{ theme.accent }}">{{ labels.notes }}</text>
+        </div>
+        <div class="button sync" onclick="openCards"
+          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+          <text class="action" style="color: {{ theme.accent }}">LessCards</text>
+        </div>
+        <text class="message" style="color: {{ theme.muted }}" if="{{ !items.length }}">
+          {{ syncState === 'loading' ? labels.loading : emptyLabel }}
+        </text>
+        <div class="note" for="{{ items }}" tid="id" onclick="openNote($item.id)"
+          style="background-color: {{ theme.surface }}; border-color: {{ theme.line }}">
+          <text class="note-title" style="color: {{ theme.text }}">{{ $item.title }}</text>
+          <text class="note-meta" style="color: {{ theme.muted }}" if="{{ $item.image }}">{{ labels.photo }}</text>
+        </div>
+        <div class="button sync" if="{{ syncState === 'off' || syncState === 'failed' }}" onclick="enableSync"
+          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+          <text class="action" style="color: {{ theme.accent }}">{{ syncState === 'failed' ? labels.retry : labels.enable }}</text>
+        </div>
+      </scroll>
+      <scroll class="content" scroll-y="true" else>
+        <text class="heading" style="color: {{ theme.text }}">{{ noteTitle }}</text>
+        <div class="photo-preview" if="{{ photoUri }}" onclick="openPhoto">
+          <image class="photo" src="{{ photoUri }}" oncomplete="photoComplete" onerror="photoError" />
+          <text class="photo-action" style="color: {{ theme.accent }}">{{ labels.openPhoto }}</text>
+        </div>
+        <text class="message" style="color: {{ theme.muted }}" if="{{ photoStatus }}">{{ photoStatus }}</text>
+        <text class="body" style="color: {{ theme.text }}" if="{{ noteText }}">{{ noteText }}</text>
+      </scroll>
+      <div class="button footer" onclick="back" style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+        <text class="action" style="color: {{ theme.accent }}">{{ selectedId ? labels.back : labels.clock }}</text>
+      </div>
+    </div>
+    <div class="viewer" if="{{ photoViewer }}" style="background-color: {{ theme.background }}">
+      <div class="viewer-frame">
+        <scroll id="photoPan" class="viewer-scroll" scroll-x="true" scroll-y="true">
+          <div class="photo-canvas" style="width: {{ photoCanvasWidth }}px; height: {{ photoCanvasHeight }}px">
+            <image class="viewer-photo" src="{{ photoUri }}" oncomplete="photoComplete" onerror="photoError"
+              style="width: {{ photoWidth }}px; height: {{ photoHeight }}px" />
+          </div>
+        </scroll>
+      </div>
+      <div class="viewer-divider" style="background-color: {{ theme.line }}"></div>
+      <div class="viewer-actions">
+        <div class="button viewer-button" onclick="zoomPhoto(-1)"
+          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+          <text class="zoom-action" style="color: {{ photoZoom > 0 ? theme.accent : theme.muted }}">−</text>
+        </div>
+        <div class="button viewer-button" onclick="zoomPhoto(1)"
+          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+          <text class="zoom-action" style="color: {{ photoZoom < maxPhotoZoom ? theme.accent : theme.muted }}">+</text>
+        </div>
+        <div class="button viewer-close" onclick="closePhoto"
+          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
+          <text class="action" style="color: {{ theme.accent }}">{{ labels.closePhoto }}</text>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import file from '@system.file'
+import router from '@system.router'
+import storage from '@system.storage'
+import { openQueuedChat } from '../../common/chat-link'
+import { sharedInterconnect } from '../../common/interconnect-hub'
+import { openScheduleLink } from '../../common/schedule-link'
+import { createStudyPhotoCache } from '../../common/wear-study'
+import { resolveWearTheme } from '../../common/wear-theme'
+
+const cache = createStudyPhotoCache(file)
+const PHOTO_ZOOM = [1, 1.5, 2, 3]
+// Match the manifest design width. The default height is the Band 9 Pro screen minus the controls.
+const VIEWER_WIDTH = 168
+const VIEWER_HEIGHT = 195
+const LABELS = {
+  en: {
+    title: 'Notes', notes: 'My notes', clock: 'Clock', back: 'Notes', photo: 'Photo', loading: 'Opening notes…',
+    empty: 'Send the study shelf from LessWear on your phone.', awaiting: 'Waiting for the study shelf from your phone.',
+    enable: 'Enable sync', retry: 'Retry sync',
+    openingPhoto: 'Opening photo…', photoFailed: 'Could not open photo.', openPhoto: 'Open photo', closePhoto: 'Close'
+  },
+  ru: {
+    title: 'Заметки', notes: 'Мои заметки', clock: 'Часы', back: 'Заметки', photo: 'Фото', loading: 'Открываем заметки…',
+    empty: 'Отправьте учебную подборку из LessWear на телефоне.', awaiting: 'Ждём учебную подборку с телефона.',
+    enable: 'Включить обмен', retry: 'Повторить обмен',
+    openingPhoto: 'Открываем фото…', photoFailed: 'Не удалось открыть фото.', openPhoto: 'Открыть фото', closePhoto: 'Закрыть'
+  },
+  ro: {
+    title: 'Notițe', notes: 'Notițele mele', clock: 'Ceas', back: 'Notițe', photo: 'Fotografie', loading: 'Se deschid notițele…',
+    empty: 'Trimite colecția de studiu din LessWear de pe telefon.', awaiting: 'Se așteaptă colecția de pe telefon.',
+    enable: 'Activează sincronizarea', retry: 'Reîncearcă',
+    openingPhoto: 'Se deschide fotografia…', photoFailed: 'Fotografia nu a putut fi deschisă.',
+    openPhoto: 'Deschide fotografia', closePhoto: 'Închide'
+  }
+}
+
+export default {
+  private: {
+    theme: resolveWearTheme(null), labels: LABELS.ru, items: [], selectedId: '', noteTitle: '', noteText: '', selectedPhoto: '',
+    photoUri: '', photoStatus: '', photoRatio: 0, photoViewer: false, photoViewGeneration: 0,
+    photoZoom: 0, maxPhotoZoom: PHOTO_ZOOM.length - 1, photoViewportHeight: VIEWER_HEIGHT,
+    photoWidth: VIEWER_WIDTH, photoHeight: VIEWER_HEIGHT, photoCanvasWidth: VIEWER_WIDTH, photoCanvasHeight: VIEWER_HEIGHT,
+    syncState: 'loading', emptyLabel: '', generation: 0, scheduleLink: null, chatLink: null
+  },
+  onShow() {
+    this.stop()
+    this.syncState = 'loading'
+    const generation = this.generation
+    const load = () => sharedInterconnect(() => require('@system.interconnect'))
+    this.scheduleLink = openScheduleLink(storage, load, (saved, enabled, state, _ack, shelf) => {
+      if (generation !== this.generation) return
+      this.syncState = state
+      const snapshot = saved && saved.value
+      this.theme = resolveWearTheme(snapshot)
+      this.labels = LABELS[this.theme.language]
+      this.items = shelf ? shelf.value : snapshot && snapshot.study || []
+      this.emptyLabel = enabled && !shelf ? this.labels.awaiting : this.labels.empty
+      if (!this.selectedId) return
+      if (this.items.some(item => item.id === this.selectedId)) this.openNote(this.selectedId)
+      else this.closeNote()
+    }, true)
+    this.chatLink = openQueuedChat(load, storage)
+  },
+  onHide() { this.stop() },
+  onDestroy() { this.stop() },
+  stop() {
+    this.generation++
+    if (this.scheduleLink) this.scheduleLink.stop()
+    if (this.chatLink) this.chatLink.stop()
+    this.scheduleLink = null
+    this.chatLink = null
+    this.closeNote()
+  },
+  openNotes() { router.push({ uri: 'pages/notes' }) },
+  openCards() { router.push({ uri: 'pages/cards' }) },
+  enableSync() { if (this.scheduleLink) this.scheduleLink.enable() },
+  openNote(id) {
+    const item = this.items.find(note => note.id === id)
+    if (!item) return
+    const unchangedPhoto = this.selectedId === id && this.selectedPhoto === (item.image || '')
+    this.selectedId = item.id
+    this.noteTitle = item.title
+    this.noteText = item.text
+    if (unchangedPhoto) return
+    this.closePhoto()
+    this.selectedPhoto = item.image || ''
+    this.photoUri = ''
+    this.photoStatus = ''
+    this.photoRatio = 0
+    if (!item.image) { cache.clear(); return }
+    this.photoStatus = this.labels.openingPhoto
+    cache.show(item.image, uri => {
+      this.photoUri = uri
+      this.photoStatus = uri ? '' : this.labels.photoFailed
+    })
+  },
+  photoComplete({ width, height } = {}) {
+    if (!this.photoUri || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
+    const ratio = width / height
+    if (ratio === this.photoRatio) return
+    this.photoRatio = ratio
+    if (this.photoViewer) this.layoutPhoto()
+  },
+  openPhoto() {
+    if (!this.photoUri || this.photoViewer) return
+    this.photoViewGeneration++
+    const generation = this.photoViewGeneration
+    this.photoZoom = 0
+    this.photoViewportHeight = VIEWER_HEIGHT
+    this.photoViewer = true
+    this.layoutPhoto()
+    this.$nextTick(() => {
+      if (generation !== this.photoViewGeneration) return
+      const viewport = this.$element('photoPan')
+      if (!viewport || !viewport.getBoundingClientRect) return
+      viewport.getBoundingClientRect({ success: ({ width, height }) => {
+        if (generation !== this.photoViewGeneration || !Number.isFinite(width) || !Number.isFinite(height) ||
+            width <= 0 || height <= 0) return
+        this.photoViewportHeight = Math.max(1, Math.round(height * VIEWER_WIDTH / width))
+        this.layoutPhoto()
+      } })
+    })
+  },
+  layoutPhoto() {
+    const viewportHeight = this.photoViewportHeight
+    const ratio = this.photoRatio || VIEWER_WIDTH / viewportHeight
+    const scale = PHOTO_ZOOM[this.photoZoom]
+    const fittedHeight = Math.min(viewportHeight, VIEWER_WIDTH / ratio)
+    this.photoWidth = Math.max(1, Math.round(fittedHeight * ratio * scale))
+    this.photoHeight = Math.max(1, Math.round(fittedHeight * scale))
+    this.photoCanvasWidth = Math.max(VIEWER_WIDTH, this.photoWidth)
+    this.photoCanvasHeight = Math.max(viewportHeight, this.photoHeight)
+    const generation = this.photoViewGeneration
+    this.$nextTick(() => {
+      if (generation !== this.photoViewGeneration) return
+      const viewport = this.$element('photoPan')
+      if (viewport && viewport.scrollTo) viewport.scrollTo({
+        left: Math.floor((this.photoCanvasWidth - VIEWER_WIDTH) / 2),
+        top: Math.floor((this.photoCanvasHeight - this.photoViewportHeight) / 2),
+        behavior: 'instant'
+      })
+    })
+  },
+  zoomPhoto(delta) {
+    if (!this.photoViewer) return
+    const next = this.photoZoom + delta
+    if (next < 0 || next > this.maxPhotoZoom) return
+    this.photoZoom = next
+    this.layoutPhoto()
+  },
+  closePhoto() {
+    if (!this.photoViewer) return
+    this.photoViewGeneration++
+    this.photoViewer = false
+    this.photoZoom = 0
+  },
+  photoError() {
+    if (!this.photoUri) return
+    this.closePhoto()
+    this.photoUri = ''
+    this.photoStatus = this.labels.photoFailed
+    cache.clear()
+  },
+  closeNote() {
+    this.closePhoto()
+    this.selectedId = ''
+    this.noteTitle = ''
+    this.noteText = ''
+    this.selectedPhoto = ''
+    this.photoUri = ''
+    this.photoStatus = ''
+    this.photoRatio = 0
+    cache.clear()
+  },
+  onBackPress() {
+    if (!this.photoViewer) return
+    this.closePhoto()
+    return true
+  },
+  back() {
+    if (this.photoViewer) this.closePhoto()
+    else if (this.selectedId) this.closeNote()
+    else router.back()
+  }
+}
+</script>
+
+<style>
+.page, .viewer, .screen { width: 100%; height: 100%; flex-direction: column; }
+.screen { padding: 8px 10px; }
+.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
+.heading { width: 100%; font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+.message { width: 100%; font-size: 12px; margin-bottom: 8px; }
+.note { width: 100%; min-height: 38px; padding: 8px 10px; margin-bottom: 6px; flex-direction: column; justify-content: center; border-width: 1px; border-radius: 10px; }
+.note-title { width: 100%; font-size: 13px; font-weight: 600; lines: 2; }
+.note-meta { width: 100%; font-size: 10px; margin-top: 2px; }
+.body { width: 100%; font-size: 13px; margin-bottom: 7px; }
+.photo-preview { width: 100%; margin-bottom: 8px; flex-direction: column; flex-shrink: 0; }
+.photo { width: 100%; height: 150px; object-fit: contain; }
+.photo-action { width: 100%; padding: 4px 0; text-align: center; font-size: 11px; font-weight: 600; }
+.button { width: 100%; min-height: 36px; justify-content: center; align-items: center; border-width: 1px; border-radius: 10px; padding: 7px; }
+.sync { margin-top: 4px; }
+.footer { margin-top: 6px; flex-shrink: 0; }
+.action { font-size: 12px; font-weight: 600; }
+.viewer-frame { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; }
+.viewer-scroll { width: 100%; height: 100%; flex-shrink: 0; }
+.photo-canvas { align-items: center; justify-content: center; flex-shrink: 0; }
+.viewer-photo { object-fit: contain; flex-shrink: 0; }
+.viewer-divider { width: 100%; height: 1px; flex-shrink: 0; }
+.viewer-actions { width: 100%; height: 44px; padding: 5px 10px 7px; justify-content: space-between; flex-shrink: 0; }
+.viewer-button, .viewer-close { width: 29%; min-height: 32px; padding: 0 2px; }
+.viewer-close { width: 35%; }
+.zoom-action { font-size: 17px; font-weight: 600; }
+</style>

@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="${applicationId}.permission.LESSON_BRIDGE" android:protectionLevel="signature" />
+    <uses-permission android:name="app.lesson.permission.LESSON_BRIDGE" />
+    <uses-permission android:name="app.lesson.wearxms.permission.LESSON_BRIDGE" />
     <!-- Xiaomi Mi Fitness / Xiaomi Wear host the XMS companion service. -->
     <queries>
+        <package android:name="app.lesson" />
+        <package android:name="app.lesson.wearxms" />
         <package android:name="com.xiaomi.wearable" />
         <package android:name="com.mi.health" />
         <intent>
@@ -11,19 +16,73 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND"/>
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-    <application android:enableOnBackInvokedCallback="true" android:allowBackup="true" android:fullBackupContent="@xml/lesson_backup_rules" android:dataExtractionRules="@xml/lesson_data_extraction" android:label="Lesson" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.Lesson" android:supportsRtl="true">
+    <application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:fullBackupContent="@xml/lesson_backup_rules" android:dataExtractionRules="@xml/lesson_data_extraction" android:label="${lessonLabel}" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.Lesson" android:supportsRtl="true">
+        <provider android:name=".system.WearBridgeProvider"
+            android:authorities="${applicationId}.wear-bridge"
+            android:exported="true"
+            android:permission="${applicationId}.permission.LESSON_BRIDGE" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/diary_capture_paths"/>
         </provider>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <activity android:name=".ui.WearConnectActivity"
+            android:exported="true"
+            android:permission="${applicationId}.permission.LESSON_BRIDGE" />
+        <service android:name=".system.WearChatReceiverService"
+            android:enabled="${wearLegacyEnabled}"
+            android:exported="true"
+            android:foregroundServiceType="connectedDevice"
+            android:permission="${applicationId}.permission.LESSON_BRIDGE"/>
+        <service android:name=".system.WearPresenceService"
+            android:enabled="${wearPresenceEnabled}"
+            android:exported="true"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService"/>
+            </intent-filter>
+        </service>
+        <service android:name=".system.WearChatHostService"
+            android:exported="true"
+            android:permission="${applicationId}.permission.LESSON_BRIDGE"/>
         <receiver android:name=".system.HomeworkSnoozeReceiver" android:exported="false" />
+        <activity android:name=".alarmless.AlarmRingingActivity" android:exported="false" android:excludeFromRecents="true"/>
+        <service android:name=".alarmless.AlarmPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+        <receiver android:name=".alarmless.AlarmLessReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".lessupdate.LessUpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
         <receiver android:name=".system.LessonWidget" android:exported="false" android:label="@string/lesson_widget_schedule">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>

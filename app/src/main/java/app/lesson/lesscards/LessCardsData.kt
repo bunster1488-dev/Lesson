@@ -68,6 +68,15 @@ interface LessCardsDao {
     @Query("SELECT * FROM lesscards_cards WHERE id = :id")
     suspend fun cardForContext(id: Long): LessCardsCardEntity?
 
+    @Query("""
+        SELECT * FROM lesscards_cards WHERE dueEpochDay <= :today
+        ORDER BY CASE WHEN id = :previous THEN 1 ELSE 0 END, dueEpochDay, id LIMIT 1
+    """)
+    suspend fun nextWearReview(today: Long, previous: Long): LessCardsCardEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM lesscards_cards WHERE deckId = :deck AND front = :front AND back = :back)")
+    suspend fun containsText(deck: Long, front: String, back: String): Boolean
+
     @Query("SELECT * FROM lesscards_cards WHERE instr(lower(front), lower(:topic)) > 0 OR instr(lower(back), lower(:topic)) > 0 ORDER BY lapseCount DESC, dueEpochDay, id LIMIT 2")
     suspend fun findCardsForContext(topic: String): List<LessCardsCardEntity>
 

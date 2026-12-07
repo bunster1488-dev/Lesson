@@ -48,11 +48,18 @@ internal object NotesRetriever {
         """(?iu)(?:§\s*|\b(?:параграф[ауеом]*|section|paragraph|paragraf(?:ul)?)\s+)(\d{1,3}(?:\.\d{1,3}){0,3})(?!\d|\.\d)"""
     ).find(question)?.groupValues?.get(1)
 
-    fun sectionExcerpt(section: String, note: StudyNote): StudySnippet? {
+    private val contentsLeader = Regex("""(?:[.·]\s*){3,}\d+\s*$""")
+
+    fun sectionHeading(section: String, text: String): MatchResult? {
         val marker = """(?:§|параграф|section|paragraph|paragraf)[ \t]*"""
         val prefix = if ('.' in section) "(?:$marker)?" else marker
         val heading = Regex("""(?imu)^[ \t]*$prefix${Regex.escape(section)}(?!\d|\.\d)(?=[ \t]|[.:)–—-]|$)[^\r\n]*""")
-        val match = heading.findAll(note.text).firstOrNull { "[?]" !in it.value } ?: return null
+        return heading.findAll(text).firstOrNull { "[?]" !in it.value && !contentsLeader.containsMatchIn(it.value) }
+    }
+
+    fun sectionExcerpt(section: String, note: StudyNote): StudySnippet? {
+        val match = sectionHeading(section, note.text) ?: return null
+        val marker = """(?:§|параграф|section|paragraph|paragraf)[ \t]*"""
         val nextHeading = Regex("""(?imu)^[ \t]*(?:$marker\d{1,3}(?:\.\d{1,3}){0,3}|\d{1,3}(?:\.\d{1,3}){1,3})(?!\d|\.\d)(?=[ \t]|[.:)–—-]|$)""")
         val end = nextHeading.find(note.text, match.range.last + 1)?.range?.first ?: note.text.length
         val excerpt = note.text.substring(match.range.first, end).trim().take(AiContextEngine.MAX_EXCERPT)

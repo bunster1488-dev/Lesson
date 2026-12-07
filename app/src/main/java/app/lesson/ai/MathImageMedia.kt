@@ -44,7 +44,10 @@ internal object MathImageMedia {
     fun fileUri(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 
-    suspend fun load(context: Context, uri: Uri, pdfPage: Int?): MathImagePreview = withContext(Dispatchers.IO) {
+    suspend fun load(
+        context: Context, uri: Uri, pdfPage: Int?, maxPhotoSide: Int = MaxImageSide,
+    ): MathImagePreview = withContext(Dispatchers.IO) {
+        require(maxPhotoSide in 1..MaxImageSide)
         // Providers can return a pipe. Copy within a byte limit before decoding or opening a PDF.
         val temp = File.createTempFile("math-import-", if (pdfPage == null) ".img" else ".pdf", context.cacheDir)
         try {
@@ -63,7 +66,8 @@ internal object MathImageMedia {
                     }
                 }
             } ?: error("Image source unavailable")
-            if (pdfPage == null) MathImagePreview(decodePhoto(temp)) else renderPage(temp, pdfPage)
+            currentCoroutineContext().ensureActive()
+            if (pdfPage == null) MathImagePreview(decodePhoto(temp, maxPhotoSide)) else renderPage(temp, pdfPage)
         } finally {
             temp.delete()
         }
@@ -93,11 +97,11 @@ internal object MathImageMedia {
         }
     }
 
-    private fun decodePhoto(file: File): Bitmap {
+    private fun decodePhoto(file: File, maxSide: Int): Bitmap {
         if (Build.VERSION.SDK_INT >= 28) {
             return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 require(info.size.width > 0 && info.size.height > 0)
-                val scale = minOf(1f, MaxImageSide.toFloat() / maxOf(info.size.width, info.size.height))
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(info.size.width, info.size.height))
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetSize(
                     (info.size.width * scale).roundToInt().coerceAtLeast(1),
@@ -109,7 +113,7 @@ internal object MathImageMedia {
         BitmapFactory.decodeFile(file.path, info)
         require(info.outWidth > 0 && info.outHeight > 0)
         var sample = 1
-        while (maxOf(info.outWidth, info.outHeight) / sample > MaxImageSide) sample *= 2
+        while (maxOf(info.outWidth, info.outHeight) / sample > maxSide) sample *= 2
         val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: error("Image decoding failed")
         val exif = runCatching { ExifInterface(file) }.getOrNull()

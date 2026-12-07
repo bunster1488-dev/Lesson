@@ -39,7 +39,20 @@ Anyone can propose changes through a pull request. Android verification builds d
    - `LESSON_KEY_PASSWORD`: signing key password.
 3. Add the environment variable `LESSON_SIGNING_CERT_SHA256` with the certificate fingerprint from `keytool -list -v -keystore PATH -alias ALIAS`. Colons and uppercase are accepted.
 4. Bump `versionCode` and `versionName` in `app/build.gradle.kts` for a new update. Merge the change and run **Actions → Signed Android release → Run workflow** on `main`. Approve the signing job when prompted.
-5. Download the verified APKs from the workflow artifacts or review and publish the draft in Releases. The workflow checks the signing certificate and generates SHA-256 checksums for all four APK variants. No watch package is built by this workflow.
+5. Download `lesson-signed-apks`. The workflow checks the signing certificate and generates `SHA256SUMS.txt` for all four versioned APKs (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`). Use the existing signing environment. LessWear RPKs are built separately.
+
+### GitHub authentication
+
+- Reuse the existing authorized GitHub CLI login or inject the existing valid token as `GH_TOKEN` from a protected credential store. Check the active account with `gh auth status --hostname github.com`. If using a fine-grained PAT for releases, restrict it to `bunster1488-dev/Lesson` with the GitHub permissions required for that operation, including `Contents: write`. [GitHub CLI authentication](https://cli.github.com/manual/gh_auth_login) · [GitHub release permissions](https://docs.github.com/en/rest/releases/releases#create-a-release)
+- Store credential values only in the approved credential store or GitHub secrets. Keep them out of AI Memory, release notes, commits, command arguments, remote URLs and logs. If a token was exposed, revoke it and use a valid replacement from secure storage. [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+- The draft job uses the workflow's scoped `GITHUB_TOKEN`. The APK signing key stays in the `android-signing` environment. Publish a public release only after the user explicitly authorizes it.
+
+### From draft to public release
+
+1. Confirm the intended version and commit on `main`. Check whether tag `v<versionName>` or a draft already exists. Reuse the correct draft when retrying and stop to resolve any tag that points to another commit.
+2. Run **Signed Android release** with `draft_release: true` to create a draft. The workflow starts the description with generated notes. Replace it with the reviewed `docs/release-notes-<versionName>.md` and use the title format below. After checking the tag and draft, you can update the description with `gh release edit "$tag" --repo bunster1488-dev/Lesson --title "$title" --notes-file "$notes_file"`. [GitHub CLI release edit](https://cli.github.com/manual/gh_release_edit)
+3. Compare the draft assets to the intended signed APKs and `SHA256SUMS.txt`. Confirm the package ID, version code, signature continuity and in-place update from the preceding release in the same installation channel. Attach separately built RPKs when the release includes LessWear. Identify the supported device and describe any unverified scenarios accurately.
+4. After approval to publish, select the agreed stable or prerelease channel. Verify the public release URL and download the assets from GitHub to check their SHA-256 hashes. Give the user the verified release link, the appropriate APK or RPK link, and any installation caveats.
 
 Android accepts an in-place update when the installed package and signing certificate match, or a supported signing lineage permits the change. The published 8.52 APK uses the previous debug signing certificate. Choosing a different release key changes installation compatibility, so export an app backup before moving devices onto the new signing key. [Android update requirements](https://developer.android.com/google/play/app-updates).
 
@@ -52,11 +65,32 @@ Actions are pinned to commit SHAs. Device tests can be started separately in And
 Prepare the release description before publishing APKs. Lesson shows the description from GitHub Releases on its updates screen, so keep a single reviewed copy in the repository and publish the same text on GitHub.
 
 - Use the version in the heading and start with the changes the user can try immediately. Give each change a short name, its benefit and the path in Lesson using actual screen or button labels.
-- Group the text under short Markdown headings and bullets. Keep links to documentation optional and avoid HTML, tables, images or long internal change lists for information the user needs on the updates screen.
+- Group the text under short Markdown headings and bullets. Use one recognizable emoji per section and include only sections with actual changes. Keep links to documentation optional and avoid HTML, tables, images or long internal change lists for information the user needs on the updates screen.
 - Include minimum Android requirements when they change, any action needed before installation, and known limits that affect use. State clearly when a feature requires an AI provider or remains unavailable for a device.
 - Keep early preview and stable release descriptions accurate for their channels. Use the versioned APK names, verify the signing certificate against the preceding installable release, and include a checksum file. Confirm that both the latest and installed-version descriptions are readable in Lesson before announcing the release.
 
-For the current format, see [Lesson 8.89 release notes](release-notes-8.89.md). Copy the same Markdown into `app/src/main/assets/updates/<versionName>.md` before building so the installed release notes are available offline. Compare the files before uploading.
+Save the reviewed Markdown in `docs/release-notes-<versionName>.md`. Copy it into `app/src/main/assets/updates/<versionName>.md` before building so the notes are available offline. Compare the files before uploading. Use this template and remove sections that do not apply.
+
+```markdown
+# Lesson <версия> · <главное изменение>
+
+## ✨ Что нового
+- **<Функция>** — <что теперь можно сделать>. Где найти: <экран → действие>.
+
+## 🛠 Исправления
+- <Какая проблема устранена и что теперь работает>.
+
+## ⌚ LessWear
+- <Что изменилось на браслете, какая модель и версия RPK поддерживаются>.
+
+## 📲 Установка
+- <Какой APK или RPK выбрать и как обновиться>.
+
+## ⚠️ Важно
+- <Требования, действия перед обновлением или известное ограничение>.
+```
+
+Add a section such as `🤖 ИИ` when it helps readers find a set of related changes. See [Lesson 8.89 release notes](release-notes-8.89.md) for a historical example.
 
 ### Verification before distribution
 
