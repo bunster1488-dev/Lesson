@@ -22,6 +22,8 @@ import java.time.LocalDate
 /** Resolves references against the current local library. Deleted sources are never sent. */
 internal class AiLibraryContext(private val app: Context, private val database: LessonDatabase) {
     private val repository = LessonRepository(database)
+    private val requestedExercise = Regex("""(?iu)(?:№\s*|(?:exercises?|problem|упр(?:ажнение)?|задача|exercițiul)\.?\s+)(\d{1,4})(?!\d)""")
+    private val scanSearchWords = setOf("explain", "find", "найди", "объясни", "покажи", "caută", "explică")
 
     suspend fun upcomingExams(subjectId: Long?): List<StudySnippet> {
         val today = LocalDate.now().toEpochDay()
@@ -130,6 +132,8 @@ internal class AiLibraryContext(private val app: Context, private val database: 
 
     suspend fun searchWholeBook(
         bookId: Long, question: String, assignment: String, selectedPage: Int? = null,
+        fullScan: Boolean = false,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
     ): List<StudySnippet> = withContext(Dispatchers.IO) {
         val dao = database.dao()
         val book = dao.book(bookId) ?: return@withContext emptyList()
@@ -148,6 +152,9 @@ internal class AiLibraryContext(private val app: Context, private val database: 
         }
         val printed = requestedPrintedPage(question) ?: requestedPrintedPage(assignment)
         val section = NotesRetriever.requestedSection(question) ?: NotesRetriever.requestedSection(assignment)
+        val exercise = requestedExercise.find(question)?.groupValues?.get(1)
+            ?: requestedExercise.find(assignment)?.groupValues?.get(1)
+        fun hasExercise(text: String, number: String) = requestedExercise.findAll(text).any { it.groupValues[1] == number }
         val indexed = dao.allIndexedPagesForBook(book.id).map {
             StudyNote(book.id, book.title, it.text, book.id, it.pageNumber)
         }
@@ -161,15 +168,27 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                 }
             }.orEmpty()
             val exactSection = section?.let { number -> notes.mapNotNull { NotesRetriever.sectionExcerpt(number, it) } }.orEmpty()
+            val exactExercise = exercise?.let { number -> notes.filter { hasExercise(it.text, number) } }.orEmpty()
             return exactPages.ifEmpty { exactSection }.ifEmpty {
-                NotesRetriever.select("$question\n$assignment", notes, wholeBook = true)
+                NotesRetriever.select("$question\n$assignment", exactExercise.ifEmpty { notes }, wholeBook = true)
             }.distinctBy { it.pageNumber }.take(NotesRetriever.MAX_SOURCES)
         }
         val available = matches(indexed)
         if (available.isNotEmpty() || !book.isHomeworkPdf()) return@withContext available
         val anchors = listOfNotNull(printed?.toIntOrNull()?.minus(1), selectedPage)
         val preferred = anchors + anchors.flatMap { page -> listOf(page - 1, page + 1) }
-        val scanned = LocalDocumentText.ocrPdfPages(app, uri, preferred).map {
+        val terms = homeworkPageTerms(question).filter { it.length >= 4 && it !in scanSearchWords }
+        val scanned = LocalDocumentText.ocrPdfPages(app, uri, preferred,
+            maxPages = if (fullScan) LessonRepository.MAX_INDEXED_PAGES else 8,
+            stopWhen = { page ->
+                when {
+                    printed != null -> hasPrintedPage(page.text, printed)
+                    section != null -> NotesRetriever.sectionHeading(section, page.text) != null
+                    exercise != null -> hasExercise(page.text, exercise)
+                    terms.size >= 2 -> terms.all { page.text.contains(it, ignoreCase = true) }
+                    else -> false
+                }
+            }, onProgress = onProgress).map {
             StudyNote(book.id, book.title, it.text, book.id, it.pageIndex + 1)
         }
         matches(scanned).map { it.copy(ocr = true) }

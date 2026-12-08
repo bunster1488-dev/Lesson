@@ -106,13 +106,13 @@ internal class RemoteAiProvider(
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readBounded() }.orEmpty()
                 if (status !in 200..299) {
                     val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
-                    val rejectedImage = status in setOf(400, 404, 415, 422)
+                    val mediaRejected = rejectsRemoteMedia(status, error?.optString("message").orEmpty())
                     val failure = request.httpFailure(status, error,
-                        bookImagesRequired = rejectedImage && pageImages.isNotEmpty() && !allowBookTextFallback)
+                        bookImagesRequired = mediaRejected && pageImages.isNotEmpty() && !allowBookTextFallback)
                     if (failure.bookImagesRequired) throw failure
                     if (singleRequest) throw failure
-                    if (chatImages.isNotEmpty() && status in setOf(400, 404, 415, 422)) throw failure
-                    if (!failure.retryable && textbookPdf == null && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried && status in setOf(400, 404, 415, 422)) {
+                    if (chatImages.isNotEmpty() && mediaRejected) throw failure
+                    if (mediaRejected && textbookPdf == null && chatImages.isEmpty() && pageImages.isNotEmpty() && !visionFallbackTried) {
                         visionFallbackTried = true
                         requestPayload = payload(fullPrompt)
                         onRetry(0, 0)
@@ -222,6 +222,10 @@ private fun HttpURLConnection.httpFailure(
         bookImagesRequired = bookImagesRequired,
     )
 }
+
+internal fun rejectsRemoteMedia(status: Int, message: String): Boolean =
+    status in setOf(400, 415, 422) || (status == 404 &&
+        listOf("image input", "vision input", "file input", "pdf input", "image modality").any { message.contains(it, ignoreCase = true) })
 
 internal class RemoteAiHttpException(
     val status: Int,

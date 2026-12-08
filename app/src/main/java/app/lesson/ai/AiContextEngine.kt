@@ -34,7 +34,11 @@ internal data class AiSourceRef(
 
 internal enum class AiDifficulty { FOUNDATION, STANDARD, ADVANCED }
 
-internal data class ChatTextbook(val id: Long, val sendFullPdf: Boolean = false) {
+internal data class ChatTextbook(
+    val id: Long,
+    val sendFullPdf: Boolean = false,
+    val fullScan: Boolean = true,
+) {
     init { require(id > 0) }
 }
 
@@ -140,7 +144,10 @@ internal object AiContextCodec {
 
     fun encode(value: AiStudyContext) = details(value).apply {
         if (!value.searchLibrary) put("searchLibrary", false)
-        value.textbook?.let { put("textbook", JSONObject().put("id", it.id).put("sendFullPdf", it.sendFullPdf)) }
+        value.textbook?.let {
+            put("textbook", JSONObject().put("id", it.id).put("sendFullPdf", it.sendFullPdf)
+                .apply { if (!it.fullScan) put("fullScan", false) })
+        }
     }.put("sources", JSONArray().apply {
         value.sources.distinctBy { it.id }.take(AiContextEngine.MAX_PACK_SOURCES).forEach { ref ->
             put(JSONObject().put("kind", ref.kind.name).put("objectId", ref.objectId).put("title", ref.title).apply {
@@ -169,7 +176,7 @@ internal object AiContextCodec {
                 }.getOrNull()
             }.distinctBy { it.id },
             json.optJSONObject("textbook")?.let { book ->
-                book.optLong("id").takeIf { it > 0 }?.let { ChatTextbook(it, book.optBoolean("sendFullPdf")) }
+                book.optLong("id").takeIf { it > 0 }?.let { ChatTextbook(it, book.optBoolean("sendFullPdf"), book.optBoolean("fullScan", true)) }
             },
             searchLibrary = json.optBoolean("searchLibrary", true),
         )

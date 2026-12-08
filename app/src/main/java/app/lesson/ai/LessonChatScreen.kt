@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -147,6 +149,8 @@ private fun LessonChatConversation(
 ) {
     val context = LocalContext.current
     val w = LocalWords.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboardManager.current
     val reducedMotion = LocalLessonReducedMotion.current
     if (conversation?.fromWear == true) {
@@ -395,6 +399,8 @@ private fun LessonChatConversation(
                 }
                 if (imageQuery != null) {
                     activeTurn = null
+                    focus.clearFocus()
+                    keyboard?.hide()
                     val result = try {
                         LessonImageSearch.search(imageQuery)
                     } catch (e: CancellationException) {
@@ -589,7 +595,7 @@ private fun LessonChatConversation(
             if (!canContinue) followSessionTail = true
         }
     }
-    LaunchedEffect(chatId, turns.size, isCurrentChatBusy, reducedMotion) {
+    LaunchedEffect(chatId, turns.size, turns.lastOrNull()?.foundImages?.size, isCurrentChatBusy, reducedMotion) {
         if (turns.isNotEmpty() && (smartToday == null || followSessionTail)) {
             if (reducedMotion) list.scrollToItem(turns.lastIndex)
             else list.animateScrollToItem(turns.lastIndex)
@@ -955,7 +961,13 @@ private fun LessonChatConversation(
                     ChatImageGallery(turn.foundImages)
                     LessonChatActionCard(chatId = chatId, turn = turn, store = store)
                     if (pending && model.busy && (answer.isBlank() || turn.answer.isNotBlank())) {
-                        if (smartToday != null && reducedMotion) {
+                        val scan = model.bookScanProgress
+                        if (smartToday != null && scan != null) {
+                            Text(w.t("Searching the scanned book · ${scan.processed}/${scan.total}",
+                                "Поиск по скану учебника · ${scan.processed}/${scan.total}",
+                                "Căutare în manualul scanat · ${scan.processed}/${scan.total}"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        } else if (smartToday != null && reducedMotion) {
                             Text(w.t("Preparing an answer…", "Готовим ответ…", "Pregătim răspunsul…"),
                                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 style = MaterialTheme.typography.bodySmall)

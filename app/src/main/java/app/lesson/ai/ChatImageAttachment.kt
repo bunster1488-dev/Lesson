@@ -28,7 +28,7 @@ internal data class ChatImageAttachment(
 
     init {
         require(imageId > 0 && width > 0 && height > 0)
-        require(LessonImageSearch.allowed(thumbnailUrl, "upload.wikimedia.org"))
+        require(LessonImageSearch.thumbnailHost(thumbnailUrl) != null)
         require(originalUrl == null || LessonImageSearch.allowed(originalUrl, "upload.wikimedia.org"))
         require(LessonImageSearch.allowed(sourcePageUrl, "commons.wikimedia.org"))
         require(mimeType in LessonImageSearch.raster)
@@ -68,6 +68,12 @@ internal object LessonImageSearch {
             uri.rawUserInfo == null && uri.port == -1 && uri.rawPath.orEmpty().startsWith("/") &&
             uri.rawPath.orEmpty().length > 1
     }.getOrDefault(false)
+
+    internal fun thumbnailHost(url: String): String? = when {
+        allowed(url, "thumb.wikimedia.org") -> "thumb.wikimedia.org"
+        allowed(url, "upload.wikimedia.org") -> "upload.wikimedia.org"
+        else -> null
+    }
 
     suspend fun search(query: String): List<ChatImageAttachment> = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query.take(180), Charsets.UTF_8.name())
@@ -111,7 +117,8 @@ internal object LessonImageSearch {
 
     suspend fun bitmap(url: String, preview: Boolean): Bitmap = withContext(Dispatchers.IO) {
         if (preview) previews.get(url)?.let { return@withContext it }
-        val bytes = download(url, "upload.wikimedia.org", if (preview) MAX_PREVIEW else MAX_DOWNLOAD, raster)
+        val host = if (preview) requireNotNull(thumbnailHost(url)) else "upload.wikimedia.org"
+        val bytes = download(url, host, if (preview) MAX_PREVIEW else MAX_DOWNLOAD, raster)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         require(bounds.outWidth in 1..20_000 && bounds.outHeight in 1..20_000 && bounds.outMimeType in raster)

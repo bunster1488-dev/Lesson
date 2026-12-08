@@ -247,14 +247,8 @@ private fun DestinationLoading() {
         mutableStateOf(context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
             .getBoolean("product-tour-seen", prefs.profileSetupComplete))
     }
-    LaunchedEffect(prefs.profileSetupComplete, onboardingSeen, notificationPromptActive) {
-        if (!prefs.profileSetupComplete && !onboardingSeen && !notificationPromptActive) {
-            delay(300)
-            onboardingName = prefs.studentName
-            onboardingClass = prefs.schoolClass
-            onboardingOpen = true
-        }
-    }
+    val showOnboarding = onboardingOpen ||
+        (!prefs.profileSetupComplete && !onboardingSeen && !notificationPromptActive)
     LaunchedEffect(Unit) {
         delay(1200)
         // Keep our setup hint out from underneath Android's notification permission sheet.
@@ -740,7 +734,7 @@ private fun DestinationLoading() {
         (chatOpen || studyPackOralPrompt != null || mathChatPrompt != null) && !aiOpen -> AppPage.Chat
         gradeForecastOpen -> AppPage.Grades
         aiOpen || calculatorOpen -> AppPage.Tools
-        onboardingOpen -> AppPage.Guide
+        showOnboarding -> AppPage.Guide
         else -> AppPage.Home
     }
     // Children keep ownership of Back so nested editors and dialogs close first.

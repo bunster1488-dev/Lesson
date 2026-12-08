@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,6 +51,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -66,9 +69,15 @@ import kotlinx.coroutines.launch
 internal fun ChatImageGallery(images: List<ChatImageAttachment>) {
     if (images.isEmpty()) return
     var open by remember(images) { mutableIntStateOf(-1) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(images, key = { _, image -> image.imageId }) { index, image ->
-            Card(Modifier.fillParentMaxWidth(if (images.size == 1) 1f else .72f).clickable(onClick = { open = index })) {
+            Card(Modifier.fillParentMaxWidth(if (images.size == 1) 1f else .72f).clickable {
+                focus.clearFocus()
+                keyboard?.hide()
+                open = index
+            }) {
                 Column {
                     RemotePicture(image.thumbnailUrl, image.altText, Modifier.fillMaxWidth().height(138.dp), preview = true)
                     Text(image.altText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 2)
@@ -104,7 +113,7 @@ private fun LessonImageViewer(item: ChatImageAttachment, index: Int, total: Int,
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         RespectViewerMotion()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.altText, Modifier.weight(1f).padding(8.dp), maxLines = 2,
                         style = MaterialTheme.typography.titleMedium)
@@ -192,7 +201,7 @@ internal fun LocalLessonImageViewer(uri: Uri, title: String, pdfPage: Int? = nul
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         RespectViewerMotion()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleMedium)
                     LessonTextButton(onClick = close) { Text(w.t("Close", "Закрыть", "Închide")) }

@@ -1,6 +1,9 @@
 package app.lesson
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,20 +21,24 @@ class HomeCustomizationTest {
 
     @Test fun arbitraryHomeWidgetEditorIsReachable() {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
+        compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("Arrange home widgets"))
         compose.onNodeWithText("Arrange home widgets").performClick()
-        compose.onNodeWithText("Home screen widgets").assertIsDisplayed()
+        compose.onNodeWithText("Home screen").assertIsDisplayed()
+        compose.onNodeWithTag("home-widget-canvas").performScrollToNode(hasText("Today's timetable"))
         compose.onNodeWithText("Today's timetable").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
     }
 
     @Test fun homeScreenHasDirectEntryToVisualWidgetCanvas() {
         compose.onNodeWithContentDescription("Customize home screen").performClick()
-        compose.onNodeWithText("Arrange your Home screen").assertIsDisplayed()
+        compose.onNodeWithText("Move and size widgets").assertIsDisplayed()
+        compose.onNodeWithTag("home-widget-canvas").performScrollToNode(hasTestTag("home-widget-card-schedule"))
         compose.onNodeWithTag("home-widget-card-schedule").assertIsDisplayed()
     }
 
     @Test fun classAndDateScopedSubstitutionManagerIsReachable() {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
+        compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("Substitutions"))
         compose.onNodeWithText("Substitutions").performClick()
         compose.onNodeWithText("Schedule changes").assertIsDisplayed()
         compose.onNodeWithText("Scan replacement notice").assertIsDisplayed()

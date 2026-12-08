@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,6 +54,7 @@ class LessonCommonsChatUiTest {
             val image = turn.foundImages.first()
             assertTrue(image.sourcePageUrl.startsWith("https://commons.wikimedia.org/") && image.license.isNotBlank())
             compose.onNodeWithText(image.altText).assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Source").assertIsDisplayed()
             compose.onNodeWithText("Close").assertIsDisplayed().performClick()
             compose.onNodeWithText(image.altText).assertIsDisplayed()

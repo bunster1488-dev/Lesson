@@ -24,6 +24,9 @@ class ProgressEmptyStateTest {
 
     @Test fun progressWithNoSubjectsDirectsToSubjectSetup() {
         compose.onNodeWithContentDescription("Progress").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Start tracking your progress").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Start tracking your progress").assertIsDisplayed()
         compose.onNodeWithText("Add first subject").assertIsDisplayed()
         compose.onAllNodesWithText("Date range").assertCountEquals(0)

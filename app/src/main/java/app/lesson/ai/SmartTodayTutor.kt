@@ -38,13 +38,19 @@ import androidx.compose.material3.Checkbox
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val wholeBookRequest = Regex(
+    """(?iu)(?:весь|целый|всей|всему|whole|entire|full|tot)\s+(?:учебник\p{L}*|книг\p{L}*|textbook|book|manual\p{L}*)|(?:учебник\p{L}*|книг\p{L}*|textbook|manual\p{L}*)\s+целиком""",
+)
+
+internal fun requestsWholeStudyBook(question: String): Boolean = wholeBookRequest.containsMatchIn(question)
+
 internal fun AiStudyContext.withAutomaticStudyTextbook(books: List<BookEntity>, subjectId: Long?): AiStudyContext {
     if (textbook != null || !searchLibrary) return this
     val selectedIds = sources.filter { it.kind == AiSourceKind.TEXTBOOK }.mapNotNull { it.objectId.toLongOrNull() }
     val pdfs = books.filter(BookEntity::isHomeworkPdf)
     val selected = selectedIds.firstNotNullOfOrNull { id -> pdfs.firstOrNull { it.id == id } }
     val book = selected ?: pdfs.singleOrNull { subjectId != null && it.subjectId == subjectId } ?: return this
-    return copy(textbook = ChatTextbook(book.id))
+    return copy(textbook = ChatTextbook(book.id, fullScan = false))
 }
 
 internal data class SmartTodayTutorContext(

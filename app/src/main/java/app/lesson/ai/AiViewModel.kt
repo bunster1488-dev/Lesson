@@ -39,6 +39,7 @@ import java.net.URL
 import java.io.ByteArrayOutputStream
 
 internal enum class WebSearchStatus { FOUND, EMPTY, FAILED }
+internal data class BookScanProgress(val processed: Int, val total: Int)
 
 internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT, ATTACHMENT }
 internal data class AiState(
@@ -59,6 +60,7 @@ internal data class AiState(
     val sources: List<StudySnippet> = emptyList(),
     val retrievalAttempted: Boolean = false,
     val webSearchStatus: WebSearchStatus? = null,
+    val bookScanProgress: BookScanProgress? = null,
     val phase: AiSessionPhase = AiSessionPhase.IDLE,
     val studySession: LessonStudySession? = null,
     val studyHistory: List<LessonStudySession> = emptyList(),
@@ -482,7 +484,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             proposalTargets, chatHistory, chatRemoteProfile, requireRemote, studentAnswer, studySessionKey,
             wearRemoteConfig, smartToday, saveStructured, chatInteractive, saveInterrupted, saveAnswer)
         pendingRequest = requestSpec
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, phase = AiSessionPhase.PREPARING) }
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, bookScanProgress = null, phase = AiSessionPhase.PREPARING) }
         activeSession?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
             val history = persistStudySession(pending)
@@ -512,9 +514,13 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             it.kind == AiSourceKind.TEXTBOOK && it.objectId == selection?.id?.toString()
                         }?.page?.pdfIndex
                         val searched = selection?.let {
-                            libraryContext.searchWholeBook(it.id, prompt, smartToday?.session?.assignment.orEmpty(), selectedPage)
+                            libraryContext.searchWholeBook(it.id, prompt, smartToday?.session?.assignment.orEmpty(), selectedPage,
+                                fullScan = it.fullScan || requestsWholeStudyBook(prompt), onProgress = { processed, total ->
+                                    if (total > 8) mutable.update { state -> state.copy(bookScanProgress = BookScanProgress(processed, total)) }
+                                })
                         }.orEmpty()
-                        if (selection?.sendFullPdf == true && remoteConfig != null && supportsFullTextbook(remoteConfig.endpoint)) {
+                        if (selection?.sendFullPdf == true && searched.none(StudySnippet::ocr) &&
+                            remoteConfig != null && supportsFullTextbook(remoteConfig.endpoint)) {
                             val book = database.dao().book(selection.id)?.takeIf { it.isHomeworkPdf() }
                             if (book != null) try {
                                 val bytes = readChatAttachment(Uri.parse(book.uri), 24L * 1024 * 1024, operationCancellation)
@@ -551,7 +557,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             error("CONTEXT_SOURCE_UNAVAILABLE")
                         if (smartToday == null || relevant.isEmpty()) explicit
                         else (explicit.take(packSourceLimit - 1) + relevant + explicit).distinctBy { it.sourceId }
-                    } finally { preparationJob = null }
+                    } finally {
+                        preparationJob = null
+                        mutable.update { it.copy(bookScanProgress = null) }
+                    }
                 }
                 if (operationCancellation.get()) throw CancellationException()
                 val explicitWeb = smartToday != null && LessonWebSearch.explicitlyRequested(prompt)
@@ -677,7 +686,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     request(contextualPrompt, system)
                 } catch (error: RemoteAiHttpException) {
                     if (smartToday == null || mode != AiMode.SMART_TODAY_SESSION_TUTOR ||
-                        error.status !in setOf(400, 415, 422) ||
+                        !rejectsRemoteMedia(error.status, error.providerMessage) ||
                         (pageImages.isEmpty() && preparedAttachments.images.isEmpty() && textbookPdf == null)) throw error
                     val photoText = if (preparedAttachments.images.isEmpty()) preparedAttachments.text else {
                         val images = selectedAttachments.filter { it.mimeType.startsWith("image/", true) }

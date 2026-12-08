@@ -646,8 +646,8 @@ class EditorAndHomeworkTest {
         }
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("What needs to be done?").performTextInput("Read pages 8–10")
-        compose.onNodeWithText("Test / exam").performClick()
-        compose.onNodeWithText("Urgent").performClick()
+        compose.onNodeWithText("Test / exam").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Urgent").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10000) { saved.get() || saveFailure.get() != null }
         assertTrue("Homework save failed: ${saveFailure.get()}", saved.get())
