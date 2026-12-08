@@ -44,6 +44,8 @@ object LocalDocumentText {
     const val MAX_QUERY_CHARACTERS = 200
     const val MAX_MATCHES = 50
 
+    internal fun repairPdfText(text: String): String = repairPdfCyrillic(text)
+
     internal fun openPdfRenderer(context: Context, uri: Uri): PdfRenderer {
         val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: throw IOException("Unavailable PDF")
         try {
@@ -219,7 +221,7 @@ object LocalDocumentText {
                             if (pageText.truncated) break
                         }
                     }
-                    val text = pageText.toString()
+                    val text = repairPdfText(pageText.toString())
                     if (text.isNotEmpty()) pages.add(DocumentTextPage(index, text))
                     remaining -= text.length
                     if (pageText.truncated) {

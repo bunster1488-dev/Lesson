@@ -28,6 +28,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val SMART_TODAY_ACTIONS_AI_KEY = "smart-today-actions"
+
 private data class TutorHomework(val message: SmartTodayTutorMessage, val preview: SmartHomeworkPreview)
 private data class TutorCards(val message: SmartTodayTutorMessage, val drafts: List<StudyPackCardDraft>, val deckId: Long?)
 
@@ -59,7 +61,7 @@ internal fun SmartTodaySessionChat(
     val step = run.step ?: return
     val context = LocalContext.current
     val words = LocalWords.current
-    val ai: AiViewModel = viewModel(key = "smart-today-actions")
+    val ai: AiViewModel = viewModel(key = SMART_TODAY_ACTIONS_AI_KEY)
     val aiState by ai.state.collectAsStateWithLifecycle()
     val actions = remember(context) { SmartTodayActions(LessonDatabase.get(context)) }
     val store = remember(context) { LessonChatStore(context) }
@@ -88,10 +90,9 @@ internal fun SmartTodaySessionChat(
 
     LaunchedEffect(ai) { ai.refreshChatProvider() }
 
-    fun stillCurrent(message: SmartTodayTutorMessage): Boolean {
+    fun isCurrentStep(step: SmartTodayTutorContext): Boolean {
         val latest = vm.state.value.run ?: return false
-        return !latest.finished && latest.startedAt == message.session.sessionStartedAt &&
-            latest.position == message.session.stepIndex
+        return !latest.finished && latest.startedAt == step.sessionStartedAt && latest.position == step.stepIndex
     }
 
     fun notify(text: String) {
@@ -110,6 +111,7 @@ internal fun SmartTodaySessionChat(
         onChatModel = onChatModel,
         webResearch = webResearch,
         onWebResearch = onWebResearch,
+        isCurrentStep = { isCurrentStep(tutor) },
         onMessage = { message ->
             if (!isSmartHomeworkCommand(message.question)) false
             else {
@@ -124,11 +126,13 @@ internal fun SmartTodaySessionChat(
                         actions.homeworkInput(message.question, message.session.subjectId, activeId, compact = !message.remote),
                         gpu = false, mode = AiMode.HOMEWORK_ACTION_RESOLVER, context = message.studyContext.copy(sources = emptyList()),
                         allowRemote = message.remote, requireRemote = message.remote, chatRemoteProfile = message.remoteProfile,
+                        chatId = message.session.chatId,
+                        saveInterrupted = { _, reason -> store.interrupt(message.session.chatId, message.turnId, "", reason) },
                         saveStructured = { result ->
                             val proposal = actions.previewHomework(result, activeId)
                             val clarification = (result.blocks.singleOrNull()?.content as? AiBlockContent.Text)?.text
                             withContext(Dispatchers.Main.immediate) {
-                                if (!stillCurrent(message)) {
+                                if (!isCurrentStep(message.session)) {
                                     store.answer(message.session.chatId, message.turnId, stale)
                                 } else if (proposal != null) {
                                     homework = TutorHomework(message, proposal)
@@ -151,7 +155,7 @@ internal fun SmartTodaySessionChat(
             val exchanges = message.exchanges.filter { !it.tutorOpening && !it.flashcardRequest &&
                 it.interruption == null && !isSmartHomeworkCommand(it.question) }
             when {
-                !stillCurrent(message) -> reportCards(message, stale)
+                !isCurrentStep(message.session) -> reportCards(message, stale)
                 !typed && exchanges.isEmpty() -> notify(words.t(
                     "Study a topic in the chat first.", "Сначала разбери тему в чате.", "Studiază întâi un subiect în conversație.",
                 ))
@@ -163,7 +167,7 @@ internal fun SmartTodaySessionChat(
                     try {
                         val input = actions.flashcardsInput(exchanges, words.language, compact = !message.remote,
                             request = message.question)
-                        if (!stillCurrent(message)) {
+                        if (!isCurrentStep(message.session)) {
                             reportCards(message, stale)
                         } else {
                             ai.generate(
@@ -173,10 +177,11 @@ internal fun SmartTodaySessionChat(
                                 includeVisualBookPages = typed && message.remote,
                                 smartToday = message.session.takeIf { typed }?.let { SmartTodayTutorInput(it, opening = false) },
                                 allowRemote = message.remote, requireRemote = message.remote, chatRemoteProfile = message.remoteProfile,
+                                chatId = message.session.chatId,
                                 saveStructured = { result ->
                                     val proposed = actions.cardDrafts(result)
                                     withContext(Dispatchers.Main.immediate) {
-                                        if (!stillCurrent(message)) reportCards(message, stale)
+                                        if (!isCurrentStep(message.session)) reportCards(message, stale)
                                         else if (proposed.isNotEmpty()) {
                                             cards = TutorCards(message, proposed, actions.suggestedDeckId(result))
                                         } else {
@@ -230,7 +235,7 @@ internal fun SmartTodaySessionChat(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SmartDetail(words.t("Preparing a suggestion…", "Готовим предложение…", "Pregătim o sugestie…"))
-                    LessonTextButton(ai::cancel) { Text(words.cancel) }
+                    LessonTextButton(onClick = { ai.cancelChatReply(tutor.chatId) }) { Text(words.cancel) }
                 }
                 if (!aiState.busy && aiState.problem != null) {
                     Text(words.t("AI suggestion unavailable. Check the provider and retry.",
@@ -255,7 +260,7 @@ internal fun SmartTodaySessionChat(
             saving = true
             scope.launch {
                 try {
-                    if (!stillCurrent(pending.message)) {
+                    if (!isCurrentStep(pending.message.session)) {
                         homework = null
                         notify(stale)
                         return@launch
@@ -317,7 +322,7 @@ internal fun SmartTodaySessionChat(
                 saving = true
                 scope.launch {
                     try {
-                        if (!stillCurrent(pending.message)) {
+                        if (!isCurrentStep(pending.message.session)) {
                             cards = null
                             reportCards(pending.message, stale)
                             return@launch

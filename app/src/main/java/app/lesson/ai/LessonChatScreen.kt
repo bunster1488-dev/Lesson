@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.testTag
 import app.lesson.visual.VisualLessonCard
 import app.lesson.visual.VisualSpec
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -48,12 +47,14 @@ import app.lesson.data.BookEntity
 import app.lesson.data.LessonDatabase
 import java.io.File
 import app.lesson.system.WearChatPhone
+import app.lesson.library.LocalDocumentText
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonViewModel
 import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
+import app.lesson.ui.Words
 import app.lesson.ui.accentAgainst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +71,8 @@ private data class ChatModelChoice(
 ) {
     val accessKey get() = "$id|$endpoint|$modelId"
 }
+
+internal const val LESSON_CHAT_AI_KEY = "lesson-standalone-chat"
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -92,7 +95,7 @@ internal fun LessonChatScreen(
     val storedChats: List<LessonChat>? by store.chats.collectAsStateWithLifecycle(initialValue = null)
     val chats = storedChats.orEmpty()
     val scope = rememberCoroutineScope()
-    val vm: AiViewModel = viewModel(key = "lesson-standalone-chat")
+    val vm: AiViewModel = viewModel(key = LESSON_CHAT_AI_KEY)
     LaunchedEffect(vm) { vm.refreshChatProvider() }
     var selected by rememberSaveable(initialChatId, initialPrompt) {
         mutableStateOf(initialChatId ?: UUID.randomUUID().toString())
@@ -356,8 +359,15 @@ private fun LessonChatConversation(
         hasLibraryPdf && attachments.isEmpty() && (if (smartToday != null) {
             shouldLookUpStudyMaterial(question, bookTopic(question), hasBookContext)
         } else shouldLookUpChatMaterial(question, bookTopic(question), studyContext.textbook != null))
+    fun needsOriginalMathPage(question: String): Boolean {
+        val preferred = studyContext.withAutomaticStudyTextbook(allBooks, smartToday?.subjectId, question).textbook
+        val title = allBooks.firstOrNull { it.id == preferred?.id }?.title.orEmpty()
+        return isMathTextbook(smartToday?.subject ?: studyContext.subject, title) &&
+            (hasExplicitWholeBookTargets(question) || textbookExerciseNumber(question, bookTopic(question)) != null)
+    }
     fun canReadBookLocally(question: String, attachments: List<AiChatAttachment>): Boolean =
-        historyReady && canUseLocalAction && !canSend && !smartTodayActionBusy &&
+        historyReady && canUseLocalAction &&
+            (!canSend || choice?.remote == false && needsOriginalMathPage(question)) && !smartTodayActionBusy &&
             LessonChatScheduling.intent(question) == null &&
             (smartToday != null || LessonChatScheduling.studyFollowUp(question) == null &&
                 LessonChatAppActions.intent(question) == null && StudyTimeChat.parse(question) == null) &&
@@ -395,7 +405,10 @@ private fun LessonChatConversation(
             }
             else -> studyContext
         }
-        if (!canSend && !photoOnly && !localBook &&
+        val clarifyHomework = !photoOnly && !turn.tutorOpening && turn.attachments.isEmpty() &&
+            scheduling == null && appAction == null && analytics == null && imageQuery == null && sceneEdit == null &&
+            needsHomeworkLocation(turn.question, topic, requestContext.sources)
+        if (!canSend && !photoOnly && !localBook && !clarifyHomework &&
             (!canUseLocalAction || (analytics == null && sceneEdit == null && imageQuery == null && appAction == null))
         ) return
         saving = true
@@ -411,7 +424,7 @@ private fun LessonChatConversation(
         val canExplain = choice != null && (!choice.remote || explainRemotely)
         scope.launch {
             try {
-                val localMatches = if (localBook && (smartToday != null || regularBook)) {
+                val localMatches = if (!clarifyHomework && localBook && (smartToday != null || regularBook)) {
                     AiLibraryContext(context, LessonDatabase.get(context)).readChatTextbooks(
                         requestContext, turn.question, topic, smartToday?.subjectId, includeImageOnlyPages = true,
                     )
@@ -429,26 +442,32 @@ private fun LessonChatConversation(
                     attachedScene = null
                     attachmentUris = emptyList()
                 }
-                if (localBook && (smartToday != null || regularBook)) {
-                    val matches = localMatches
-                    val answer = if (matches.isEmpty()) w.t(
-                        "No match in the library. Try giving the book title, topic, or PDF page number.",
-                        "В библиотеке совпадений нет. Укажи название книги, тему или номер PDF-страницы.",
-                        "Nu am găsit rezultate în bibliotecă. Indică titlul cărții, tema sau numărul paginii PDF.",
-                    ) else buildString {
-                        append(w.t("Found in the Lesson library", "Найдено в библиотеке Lesson", "Găsit în biblioteca Lesson"))
-                        matches.map { it.text.trim() }.filter(String::isNotEmpty).forEach { excerpt ->
-                            append("\n\n")
-                            append(excerpt.lineSequence().filter(String::isNotBlank).joinToString("\n") { line ->
+                if (smartTodayActions?.isCurrentStep?.invoke() == false) {
+                    store.interrupt(chatId, turn.id, "", "CANCELLED")
+                    return@launch
+                }
+                if (clarifyHomework || localBook && (smartToday != null || regularBook)) {
+                    val excerpt = localMatches.firstNotNullOfOrNull { it.text.trim().takeIf(String::isNotBlank) }
+                    val answer = when {
+                        clarifyHomework || (localMatches.isEmpty() && requestsTextbookHomework(turn.question)) -> w.t(
+                            "Which exercise are you working on? Give me the number and page or section, or attach a photo.",
+                            "Какое упражнение разбираем? Напиши номер и страницу или параграф. Можно прислать фото задания.",
+                            "Ce exercițiu rezolvăm? Spune numărul și pagina sau paragraful. Poți trimite și o fotografie.",
+                        )
+                        localMatches.isEmpty() -> w.t(
+                            "I couldn’t find a matching page. What topic or section should I look for?",
+                            "Я не нашёл подходящую страницу. Какую тему или параграф нужно посмотреть?",
+                            "Nu am găsit o pagină potrivită. Ce subiect sau paragraf să caut?",
+                        )
+                        excerpt == null -> originalMathPageMessage(w)
+                        else -> w.t(
+                            "Found in the Lesson library", "Найдено в библиотеке Lesson", "Găsit în biblioteca Lesson",
+                        ) + "\n\n" + excerpt.take(AiContextEngine.MAX_EXCERPT).lineSequence()
+                            .filter(String::isNotBlank).joinToString("\n") { line ->
                                 "> " + line.trim().replace("\\", "\\\\").replace("[", "\\[").replace("<", "\\<")
-                            })
-                        }
-                        if (matches.all { it.text.isBlank() }) {
-                            append("\n\n")
-                            append(w.t("Open the page below to read it.", "Страницу можно открыть ниже.", "Poți deschide pagina de mai jos."))
-                        }
+                            }
                     }
-                    store.answer(chatId, turn.id, answer, usedSources = matches.mapNotNull(StudySnippet::ref))
+                    store.answer(chatId, turn.id, answer, usedSources = localMatches.mapNotNull(StudySnippet::ref))
                     return@launch
                 }
                 if (photoOnly) {
@@ -457,7 +476,7 @@ private fun LessonChatConversation(
                     vm.generate(
                         turn.question, gpu = false, allowRemote = true, requireRemote = true,
                         chatRemoteProfile = choice?.profile, context = requestContext,
-                        attachments = turn.attachments,
+                        attachments = turn.attachments, chatId = chatId,
                         saveInterrupted = { partial, reason -> store.interrupt(chatId, turn.id, partial, reason) },
                         saveAnswer = { answer -> store.answer(chatId, turn.id, answer) },
                     )
@@ -480,6 +499,7 @@ private fun LessonChatConversation(
                             input, gpu = false, allowRemote = explainRemotely,
                             chatRemoteProfile = choice?.profile, requireRemote = choice?.remote == true,
                             context = AiStudyContext(language = w.language), mode = AiMode.STUDY_TIME_ANALYTICS,
+                            chatId = chatId,
                             saveStructured = { reply ->
                                 val explanation = (reply.blocks.single().content as AiBlockContent.Text).text
                                 val heading = w.t("AI explanation", "Пояснение ИИ", "Explicație AI")
@@ -503,7 +523,7 @@ private fun LessonChatConversation(
                         "Подходящих изображений с открытой лицензией не найдено.", "Nu s-au găsit imagini reutilizabile potrivite.")
                     else w.t("Images from Wikimedia Commons", "Изображения из Wikimedia Commons", "Imagini din Wikimedia Commons")
                     store.imageResults(chatId, turn.id, response, result)
-                    if (canSend && result.isNotEmpty()) {
+                    if (canSend && result.isNotEmpty() && smartTodayActions?.isCurrentStep?.invoke() != false) {
                         val sources = LessonImageSearch.modelSources(result)
                         activeTurn = turn.id
                         vm.generate(
@@ -513,7 +533,7 @@ private fun LessonChatConversation(
                             gpu = false, allowRemote = allowRemote,
                             chatRemoteProfile = choice?.profile, requireRemote = choice?.remote == true,
                             context = AiStudyContext(language = w.language, sources = sources.map { it.ref }),
-                            selectedMaterials = sources,
+                            selectedMaterials = sources, chatId = chatId,
                             saveAnswer = { description ->
                                 if (description.isNotBlank() &&
                                     !Regex("""(?i)\b(?:https?://|www\.)|!\[""").containsMatchIn(description)
@@ -567,7 +587,7 @@ private fun LessonChatConversation(
                 vm.generate(
                     question, gpu = false, allowRemote = allowRemote,
                     useTextbooks = regularBook,
-                    includeVisualBookPages = smartToday != null && allowRemote && scheduling == null,
+                    includeVisualBookPages = (smartToday != null || regularBook) && allowRemote && scheduling == null,
                     webSearchLanguage = w.language.takeIf {
                         smartTodayActions?.webResearch == true && smartToday != null && !turn.tutorOpening &&
                             mode == AiMode.SMART_TODAY_SESSION_TUTOR
@@ -582,6 +602,7 @@ private fun LessonChatConversation(
                     context = if (scheduling != null) AiStudyContext(language = w.language) else requestContext, mode = mode,
                     smartToday = smartToday?.let { SmartTodayTutorInput(it, turn.tutorOpening) },
                     chatInteractive = turn.quizRequest || turn.flashcardRequest,
+                    chatId = chatId,
                     saveInterrupted = { partial, reason -> store.interrupt(chatId, turn.id, partial, reason) },
                     saveStructured = when (mode) {
                         AiMode.VISUAL_GENERATION -> { result ->
@@ -633,7 +654,9 @@ private fun LessonChatConversation(
     fun submit(turn: ChatTurn, allowLocalAction: Boolean = false) {
         if (canSendPhotoOnly(turn.attachments)) {
             send(turn, isNew = true, photoAction = true)
-        } else if (choice?.remote == true && !allowRemote && !allowLocalAction) {
+        } else if (choice?.remote == true && !allowRemote && !allowLocalAction &&
+            !(turn.attachments.isEmpty() && needsHomeworkLocation(turn.question, bookTopic(turn.question), studyContext.sources))
+        ) {
             pendingCloudTurn = turn
             consentDialogOpen = true
         } else send(turn, isNew = true)
@@ -645,14 +668,15 @@ private fun LessonChatConversation(
     val canOpenTutorLocally = smartToday?.assignment?.isNotBlank() == true &&
         canReadBookLocally(openingPrompt, emptyList())
     val booksReady = loadedBooks != null
-    LaunchedEffect(chatId, canSend, canOpenTutorLocally, historyReady, booksReady, turns.isEmpty(), pendingCloudTurn) {
+    val openingHasLocation = !needsHomeworkLocation("homework", bookTopic(openingPrompt), studyContext.sources)
+    LaunchedEffect(chatId, canSend, canOpenTutorLocally, historyReady, booksReady, openingHasLocation, turns.isEmpty(), pendingCloudTurn) {
         val queued = pendingCloudTurn
         if (canSend && queued != null) {
             pendingCloudTurn = null
             openingAttempted = true
             send(queued, isNew = true)
         } else if (smartToday != null && historyReady && booksReady && turns.isEmpty() && !openingAttempted &&
-            draft.isBlank() && (canSend || canOpenTutorLocally)
+            draft.isBlank() && openingHasLocation && (canSend || canOpenTutorLocally)
         ) {
             openingAttempted = true
             send(ChatTurn("opening", openingPrompt, tutorOpening = true), isNew = true)
@@ -807,6 +831,7 @@ private fun LessonChatConversation(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             enabled = !model.busy,
                             onClick = { chatMenuOpen = false; if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true },
+                            modifier = Modifier.testTag("smart-today-chat-model"),
                         )
                         DropdownMenuItem(
                             text = { Text(w.t("Study sources", "Учебные источники", "Surse de studiu")) },
@@ -948,20 +973,20 @@ private fun LessonChatConversation(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) { SelectionContainer { Text(turn.question, Modifier.padding(12.dp)) } }
-                    if (turn.context.sources.isNotEmpty()) {
-                        val textbook = turn.context.sources.firstOrNull { it.page != null }
-                        val bookId = textbook?.objectId?.toLongOrNull()
-                        val openPage = if (bookId != null && onOpenTextbook != null) {
-                            Modifier.clickable { onOpenTextbook(bookId, requireNotNull(textbook.page).filePage) }
-                        } else Modifier
-                        Text(
-                            w.t("Selected sources: ", "Выбранные источники: ", "Surse selectate: ") +
-                                turn.context.sources.joinToString { ref -> ref.title + (ref.page?.let { " (PDF ${it.filePage})" } ?: "") },
-                            modifier = openPage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
+                    for (source in turn.context.sources) {
+                        val bookId = source.objectId.toLongOrNull()
+                        val page = source.page
+                        if (source.kind == AiSourceKind.TEXTBOOK && page != null && bookId != null && onOpenTextbook != null) {
+                            LessonTextButton(onClick = { onOpenTextbook(bookId, page.filePage) }) {
+                                Text(w.t("Open PDF page ${page.filePage}", "Открыть страницу PDF ${page.filePage}",
+                                    "Deschide pagina PDF ${page.filePage}") + " · " + source.title,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        } else {
+                            Text(source.title, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     turn.attachments.filterNot { it.mimeType.startsWith("image/") }.takeIf { it.isNotEmpty() }?.let { files ->
                         Text(files.joinToString { it.name }, style = MaterialTheme.typography.bodySmall,
@@ -978,7 +1003,7 @@ private fun LessonChatConversation(
                     }
                     val pending = turn.id == activeTurn
                     val streaming = pending && model.busy && model.answer.isNotBlank()
-                    val rawAnswer = if (streaming) model.answer else turn.answer
+                    val rawAnswer = if (streaming) model.answer else readableSavedTextbookReply(turn, w)
                     val answer = if (smartToday == null) rawAnswer else readableBookCitations(rawAnswer, turn.context.sources, w)
                     if (answer.isNotBlank()) {
                         if (turn.visual == null && !streaming && turn.interruption == null)
@@ -1218,7 +1243,7 @@ private fun LessonChatConversation(
                     onTextbook = if (smartToday != null) ({ bookPickerOpen = true }) else null,
                     textbookSelected = studyContext.textbook != null || studyContext.sources.any { it.kind == AiSourceKind.TEXTBOOK },
                     canSend = (draft.isNotBlank() || draftAttachments.isNotEmpty()) && (readyToSend || regularLocalAction || bookLookup),
-                    onStop = if (isCurrentChatBusy) vm::cancel else null,
+                    onStop = if (isCurrentChatBusy) ({ vm.cancelChatReply(chatId) }) else null,
                     onSend = {
                         val question = draft.trim().ifBlank {
                             w.t("Help me study the attached material.",
@@ -1374,3 +1399,21 @@ private fun isSectionQuestion(question: String) = sectionWords.containsMatchIn(q
 
 private fun referencesSection(question: String) = isSectionQuestion(question) &&
     Regex("(?iu)его|её|этого|этой|\\Wits\\W|\\bof\\s+it\\b|\\Wacestui\\W|\\Wacestei\\W").containsMatchIn(" " + question + " ")
+
+
+private fun originalMathPageMessage(w: Words): String = w.t(
+    "Open the linked PDF page to see the original formulas. Send a photo of the exercise or type it here to work through it together.",
+    "Открой страницу PDF по ссылке, чтобы увидеть формулы в оригинале. Чтобы разобрать упражнение, пришли его фото или напиши условие.",
+    "Deschide pagina PDF din mesaj pentru formulele originale. Trimite o fotografie sau scrie enunțul ca să rezolvăm exercițiul împreună.",
+)
+
+private fun readableSavedTextbookReply(turn: ChatTurn, w: Words): String {
+    val fallbackHeading = listOf("Found in the Lesson library", "Найдено в библиотеке Lesson", "Găsit în biblioteca Lesson")
+    if (fallbackHeading.none { turn.answer.startsWith(it) } || turn.context.sources.none { it.kind == AiSourceKind.TEXTBOOK }) {
+        return turn.answer
+    }
+    val math = turn.context.sources.any { ref ->
+        ref.kind == AiSourceKind.TEXTBOOK && ref.page != null && isMathTextbook(turn.context.subject, ref.title)
+    }
+    return if (math) originalMathPageMessage(w) else LocalDocumentText.repairPdfText(turn.answer)
+}

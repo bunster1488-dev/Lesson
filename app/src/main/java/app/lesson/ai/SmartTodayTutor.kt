@@ -165,6 +165,7 @@ internal data class SmartTodayTutorActions(
     val onMessage: suspend (SmartTodayTutorMessage) -> Boolean = { false },
     val onQuizCompleted: suspend (quizId: String, topic: String, correct: Int, total: Int) -> Unit = { _, _, _, _ -> },
     val onFlashcards: (suspend (SmartTodayTutorMessage) -> Unit)? = null,
+    val isCurrentStep: () -> Boolean = { true },
 )
 
 @Composable

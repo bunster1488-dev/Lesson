@@ -204,6 +204,53 @@ class SmartTodayComposerInstrumentedTest {
         }
     }
 
+    @Test fun mathWorkbookShowsTheOriginalPageAndAsksForAnUnspecifiedExercise() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.filesDir, "chat-images/lesson-real-math-fixture.pdf")
+        org.junit.Assume.assumeTrue("Supply the local workbook for this regression", file.isFile)
+        val dao = LessonDatabase.get(context).dao()
+        val tutor = SmartTodayTutorContext(System.currentTimeMillis(), 0, null, "Математика", "Математика", 10)
+        val store = LessonChatStore(context)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val book = BookEntity(title = "VII_Matematica (a. 2023, limba rusa).pdf", uri = uri.toString())
+        val bookId = runBlocking { dao.upsertBook(book) }
+        var openedPage: Pair<Long, Int>? = null
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalWords provides Words("ru")) {
+                    LessonTheme(Preferences(reducedMotion = true)) {
+                        LessonChatScreen(onManageProvider = {}, smartToday = tutor,
+                            onOpenTextbook = { id, page -> openedPage = id to page })
+                    }
+                }
+            }
+            fun send(question: String): ChatTurn {
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("Что поискать в учебнике?").fetchSemanticsNodes().isNotEmpty() ||
+                        runBlocking { store.chats.first().any { it.id == tutor.chatId && it.turns.isNotEmpty() } }
+                }
+                compose.onNodeWithTag("lesson-chat-input").performTextInput(question)
+                compose.onNodeWithContentDescription("Отправить").performClick()
+                val answer = { runBlocking {
+                    store.chats.first().firstOrNull { it.id == tutor.chatId }?.turns
+                        ?.singleOrNull { it.question == question && it.answer.isNotBlank() }
+                } }
+                compose.waitUntil(25_000) { answer() != null }
+                return requireNotNull(answer())
+            }
+            val clarification = send("Помоги мне решить домашку по математике из учебника")
+            assertTrue(clarification.answer.startsWith("Какое упражнение"))
+            assertTrue(clarification.context.sources.isEmpty())
+            val page = send("Помоги решить упражнение 14 на странице PDF 47")
+            assertTrue(page.answer.contains("формулы в оригинале"))
+            assertEquals(listOf(46), page.context.sources.mapNotNull { it.page?.pdfIndex })
+            compose.onNodeWithText("Открыть страницу PDF 47", substring = true).performClick()
+            compose.runOnIdle { assertEquals(bookId to 47, openedPage) }
+        } finally {
+            runBlocking { dao.deleteBook(book.copy(id = bookId)) }
+        }
+    }
+
     @Test fun usesLibraryPdfAtTheStartAndForSmartTodayFollowUps() = checksAutomaticTextbookSearch(inSession = true)
 
     @Test fun usesLibraryPdfForOrdinaryStudyQuestionsAndFollowUps() = checksAutomaticTextbookSearch(inSession = false)

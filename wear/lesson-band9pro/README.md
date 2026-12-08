@@ -1,5 +1,11 @@
 # Lesson Wear · Xiaomi Smart Band 9 Pro CN
 
+## LessWear 0.2.47
+
+The launcher renders the local time and destinations independently of the clock and phone modules. Open **Clock** for the full clock, saved lesson and phone connection, or go directly to **Timetable** or **Alerts**. XMS and saved schedule parsing do not run on the first screen. Both regular package IDs keep their original signatures and data.
+
+If the firmware reboots even on the first screen, a separate **Lesson Test** package can isolate a minimal Vela launch. It declares no native modules and does not replace Lesson. Report whether the reboot happens at the app icon, after opening Clock, or when connecting the phone.
+
 ## LessWear 0.2.46
 
 The clock starts with local time, appearance, and the last saved timetable before any connection. Tap **Connect phone** on the clock to enable timetable sync, queued chat, and phone signals for the current app session. Connection status comes from Xiaomi XMS. The selected sections can also connect independently. A fresh app process starts offline so opening the clock never automatically retries a firmware-level connection failure.

@@ -230,10 +230,40 @@ test('the nine-key mode opens the letter chooser over the selected row and can d
   assert.equal(page.draft, 'șț')
 })
 
-test('the manifest opens the offline clock and links to timetable, study and chat', () => {
-  const manifest = JSON.parse(readFileSync(join(__dirname, '../src/manifest.json'), 'utf8'))
+test('a cold launcher draws without storage, clock bundle or native interconnect', () => {
   const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8')
+  assert.doesNotMatch(source, /system\.(storage|interconnect|vibrator)|clock-phone|schedule-link|setTimeout/)
+  const destinations = []
+  const modules = []
+  let hour = 8
+  class TestDate extends Date { constructor() { super(2026, 11, 8, hour, 10) } }
+  const page = loadPage('index', {
+    Date: TestDate,
+    require(name) {
+      modules.push(name)
+      assert.equal(name, '@system.router')
+      return { push({ uri }) { destinations.push(uri) } }
+    }
+  })
+  page.onShow()
+  assert.equal(page.time, '08:10')
+  assert.deepEqual(modules, [])
+  page.openClock()
+  page.openTimetable()
+  hour++
+  page.onShow()
+  assert.equal(page.time, '09:10')
+  page.openTimetable()
+  page.onShow()
+  page.openAlerts()
+  assert.deepEqual(destinations, ['pages/clock', 'pages/timetable', 'pages/alerts'])
+})
+
+test('the manifest launches the lightweight entry and registers the clock destinations', () => {
+  const manifest = JSON.parse(readFileSync(join(__dirname, '../src/manifest.json'), 'utf8'))
+  const source = readFileSync(join(__dirname, '../src/pages/clock/index.ux'), 'utf8')
   assert.equal(manifest.router.entry, 'pages/index')
+  assert.deepEqual(manifest.router.pages['pages/clock'], { component: 'index' })
   assert.deepEqual(manifest.router.pages['pages/link'], { component: 'index' })
   assert.deepEqual(manifest.router.pages['pages/chat'], { component: 'index' })
   assert.deepEqual(manifest.router.pages['pages/study'], { component: 'index' })
@@ -249,7 +279,7 @@ test('the manifest opens the offline clock and links to timetable, study and cha
   assert.match(template, /class="clock"[^>]+onlongpress="openChat"/)
   assert.doesNotMatch(template, /<scroll\b/)
   let destination
-  const page = loadPage('index', { router: { push({ uri }) { destination = uri } } })
+  const page = loadPage('clock', { router: { push({ uri }) { destination = uri } } })
   page.onShow()
   assert.match(page.clockLabel, /^\d\d:\d\d$/)
   page.applyAppearance(null, 0)
@@ -273,7 +303,7 @@ test('clock startup stays offline until the user enables phone sync and releases
   let connection
   let starts = 0
   let stops = 0
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     require(name) {
       assert.equal(name, '../../common/clock-phone')
       return {
@@ -320,7 +350,7 @@ test('clock startup stays offline until the user enables phone sync and releases
 })
 
 test('the clock uses a solid black header and preserves the synced palette on the countdown and controls', () => {
-  const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8')
+  const source = readFileSync(join(__dirname, '../src/pages/clock/index.ux'), 'utf8')
   const template = source.split('</template>')[0]
   assert.match(template, /<div class="clock-heading">\s*<div class="clock-row">/)
   assert.match(template, /<text class="date">[^<]*<\/text>\s*<text class="clock" onlongpress="openChat">/)
@@ -350,7 +380,7 @@ test('the clock uses a solid black header and preserves the synced palette on th
     assert.ok(template.includes("theme.reducedMotion || pressedControl !== '" + item + "' ? '' : 'pressed'"))
   }
   const navigated = []
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     router: { push({ uri }) { navigated.push(uri) } }
   })
   page.onShow()
@@ -372,9 +402,9 @@ test('the clock uses a solid black header and preserves the synced palette on th
 test('the next card shows the synced room and the clock formats long countdowns', () => {
   const date = '2026-12-04'
   class FakeDate extends Date { static now() { return new Date(2026, 11, 4, 7).getTime() } }
-  const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8')
+  const source = readFileSync(join(__dirname, '../src/pages/clock/index.ux'), 'utf8')
   assert.match(source, /class="next[^>]*onclick="openTimetable"/)
-  const page = loadPage('index', { Date: FakeDate })
+  const page = loadPage('clock', { Date: FakeDate })
   page.onShow()
   page.applySchedule({ revision: 10, value: {
     appearance: { theme: 'light', language: 'ro', reducedMotion: true },
@@ -399,8 +429,7 @@ test('the next card shows the synced room and the clock formats long countdowns'
 
 test('right swipe exits the clock during startup and handles a duplicate native back only once', () => {
   let exits = 0
-  const page = loadPage('index')
-  page.$app = { exit() { exits++ } }
+  const page = loadPage('clock', { router: { back() { exits++ } } })
   page.onShow()
   assert.equal(page.appearanceReady, false)
   page.handleClockSwipe({ direction: 'left' })
@@ -414,20 +443,21 @@ test('right swipe exits the clock during startup and handles a duplicate native 
   assert.equal(exits, 1)
 })
 
-test('native back exits the root after reopening and falls through when native exit is unavailable', () => {
-  let exits = 0
-  const page = loadPage('index')
+test('native back returns to the independent launcher and ignores duplicate events', () => {
+  let returns = 0
+  const router = {}
+  const page = loadPage('clock', { router })
   page.onShow()
   assert.equal(page.onBackPress(), false)
   assert.equal(page.active, true)
-  page.$app = { exit() { exits++ } }
+  router.back = () => { returns++ }
   assert.equal(page.onBackPress(), true)
   page.handleClockSwipe({ direction: 'right' })
-  assert.equal(exits, 1)
+  assert.equal(returns, 1)
   page.onHide()
   page.onShow()
   assert.equal(page.onBackPress(), true)
-  assert.equal(exits, 2)
+  assert.equal(returns, 2)
 })
 
 test('LessCards reveals a phone card and retries a score with the same request ID', () => {
@@ -468,7 +498,7 @@ test('the clock counts seconds and consumes saved lessons in read-only mode', ()
   class FakeDate extends Date { static now() { return now } }
   let read
   const lessons = JSON.stringify({ 5: [{ day: 5, subject: 'География', start: 620, end: 666 }] })
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     Date: FakeDate,
     storage: { get({ success }) { success(lessons) } },
     setTimeout(callback, delay) { if (delay === 140) read = callback; return 1 }
@@ -498,7 +528,7 @@ test('first launch shows the clock immediately and uses the old snapshot for the
   const saved = JSON.stringify({ revision: 2, checksum: checksum(body), body })
   const reads = []
   let cached
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     Date: FakeDate,
     readSavedSchedule,
     storage: {
@@ -514,7 +544,7 @@ test('first launch shows the clock immediately and uses the old snapshot for the
   page.onShow()
   assert.equal(page.clockLabel, '11:00')
   assert.equal(page.appearanceReady, false)
-  const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8').split('</template>')[0]
+  const source = readFileSync(join(__dirname, '../src/pages/clock/index.ux'), 'utf8').split('</template>')[0]
   assert.match(source, /<div class="clock-row">/)
   assert.match(source, /class="body"[^>]*if="\{\{ appearanceReady \}\}"/)
   assert.deepEqual(reads.map(read => read.key), ['lesson-wear-appearance-v1'])
@@ -548,7 +578,7 @@ test('the next cold launch uses the saved phone appearance before the timetable 
     set({ key, value, success }) { disk.set(key, value); success() }
   }, { value: phone, revision: 9 })
   const reads = []
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     storage: { get({ key, success }) { reads.push(key); success(disk.get(key) ?? '') } },
     openScheduleLink() { assert.fail('The full schedule must still be deferred') }
   })
@@ -690,7 +720,7 @@ test('timetable distinguishes waiting from a saved snapshot and yields the liste
 test('closing the clock cancels deferred reads and prevents stale timer updates', () => {
   let deferred
   let reads = 0
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     storage: { get() { reads++; throw new Error('Unavailable') } },
     setTimeout(callback, delay) { if (delay === 140) deferred = callback; return 1 }
   })
@@ -706,7 +736,7 @@ test('closing the clock cancels deferred reads and prevents stale timer updates'
 
 test('the clock becomes usable if native storage leaves a startup read unanswered', () => {
   const timers = new Map()
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     storage: { get() {} },
     setTimeout(callback, delay) { timers.set(delay, callback); return delay },
     clearTimeout(delay) { timers.delete(delay) }
@@ -721,7 +751,7 @@ test('the clock becomes usable if native storage leaves a startup read unanswere
 
 test('a palette callback from a previous show cannot update the reopened clock', () => {
   const callbacks = []
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     readWearAppearance(_storage, callback) {
       callbacks.push(callback)
       return () => {}
@@ -741,7 +771,7 @@ test('a palette callback from a previous show cannot update the reopened clock',
 test('progress bar follows the current lesson and break and clears outside either interval', () => {
   let now = new Date(2026, 11, 4, 10, 42, 30).getTime()
   class FakeDate extends Date { static now() { return now } }
-  const page = loadPage('index', { Date: FakeDate })
+  const page = loadPage('clock', { Date: FakeDate })
   page.onShow()
   assert.equal(page.showProgress, true)
   assert.equal(page.progressWidth, '50%')
@@ -763,7 +793,7 @@ test('progress animates only between nearby forward ticks of the same period', (
   const time = (hours, minutes, seconds = 0) => new Date(2026, 11, 4, hours, minutes, seconds).getTime()
   let now = time(9, 14, 58)
   class FakeDate extends Date { static now() { return now } }
-  const page = loadPage('index', { Date: FakeDate })
+  const page = loadPage('clock', { Date: FakeDate })
   const snapshot = {
     appearance: { theme: 'amoled', language: 'ru', reducedMotion: false },
     days: [{ date, lessons: [
@@ -804,7 +834,7 @@ test('the clock resolves the dated day and phase once over 601 consecutive displ
   let now = start
   class FakeDate extends Date { static now() { return now } }
   const counts = { datedDay: 0, phase: 0, dateLabel: 0, nextTime: 0 }
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     Date: FakeDate,
     dateKey(value) { counts.datedDay++; return schedule.dateKey(value) },
     getLessonPhase(...args) { counts.phase++; return schedule.getLessonPhase(...args) },
@@ -844,7 +874,7 @@ test('the cached clock agrees with per-second resolution through overlaps, break
     { number: 4, subject: 'Short overlap', start: 481, end: 482 },
     { number: 5, subject: 'Last', start: 486, end: 487, room: '4' }
   ]
-  const page = loadPage('index', { Date: FakeDate })
+  const page = loadPage('clock', { Date: FakeDate })
   page.onShow()
   page.applySchedule({ revision: 1, value: {
     appearance: { theme: 'dark', language: 'en', reducedMotion: true },
@@ -878,7 +908,7 @@ test('the clock refreshes a changed revision, a skipped interval, a reopened pag
     { date: '2026-12-04', lessons: [{ number: 1, start: 510, end: 555, subject: 'First' }] },
     { date: '2026-12-05', lessons: [], closed: true }
   ]
-  const page = loadPage('index', { Date: FakeDate })
+  const page = loadPage('clock', { Date: FakeDate })
   page.onShow()
   page.applySchedule({ revision: 1, value: { days } })
   assert.equal(page.remainingLabel, '00:10')
@@ -1303,7 +1333,7 @@ test('extra-class removal confirms the recurring scope and sends only its extra 
 test('opening a route is debounced without stopping the live clock before native hide', () => {
   let pushed = 0
   let now = Date.now()
-  const page = loadPage('index', {
+  const page = loadPage('clock', {
     Date: class extends Date { static now() { return now } },
     router: { push() { pushed++ } }
   })

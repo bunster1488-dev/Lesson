@@ -108,6 +108,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
     val maximumModelBytes: Long = if (Process.is64Bit()) MAX_MODEL_BYTES else 512L * 1024 * 1024
     @Volatile private var provider: AiProvider? = null
     @Volatile private var pendingRequest: PendingAiRequest? = null
+    @Volatile private var generatingChatId: String? = null
     private val mutable = MutableStateFlow(AiState(
         modelName = if (model.isFile) metadata.getString("name", "model.task").orEmpty() else "",
         modelBytes = if (model.isFile) model.length() else 0,
@@ -404,6 +405,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         saveStructured: (suspend (AiStructuredResult) -> Unit)? = null,
         chatInteractive: Boolean = false,
         saveInterrupted: (suspend (String, String) -> Unit)? = null,
+        chatId: String? = null,
         saveAnswer: (suspend (String) -> Unit)? = null,
     ) {
         if (mutable.value.busy || prompt.isBlank()) return
@@ -479,8 +481,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         val requestSpec = PendingAiRequest(prompt, gpu, useNotes, useTextbooks, lessonContext, subjectId, allowRemote,
             includeVisualBookPages, selectedAttachments, webSearchLanguage, context, mode, selectedMaterials,
             proposalTargets, chatHistory, chatRemoteProfile, requireRemote, studentAnswer, studySessionKey,
-            wearRemoteConfig, smartToday, saveStructured, chatInteractive, saveInterrupted, saveAnswer)
+            wearRemoteConfig, smartToday, saveStructured, chatInteractive, saveInterrupted, chatId, saveAnswer)
         pendingRequest = requestSpec
+        generatingChatId = chatId
         mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, phase = AiSessionPhase.PREPARING) }
         activeSession?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
@@ -533,7 +536,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             val explicitPages = textContext.sources.filter { it.kind == AiSourceKind.TEXTBOOK }
                             val found = relevant.mapNotNull(StudySnippet::ref)
                             val pages = if (preferBookMatches && found.isNotEmpty()) found else
-                                if (smartToday != null && found.isNotEmpty()) found + explicitPages else explicitPages
+                                if ((smartToday != null || useChatBooks) && found.isNotEmpty()) found + explicitPages else explicitPages
                             selectedBookImages = renderBookPageImages(app, database, pages,
                                 operationCancellation, limit = if (smartToday == null) 2 else NotesRetriever.MAX_SOURCES)
                         }
@@ -554,12 +557,20 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                                 libraryContext.suggest(prompt, studyContext, subjectId, useNotes, useTextbooks)
                             else -> emptyList()
                         }
+                        val trustedExplicit = if (smartToday != null || useChatBooks) {
+                            explicit.map { it.forTextbookChat(textContext.subject) }
+                                .filter { snippet ->
+                                    val book = snippet.bookId
+                                    val page = snippet.pageNumber
+                                    snippet.text.isNotBlank() || (book != null && page != null && (book to page - 1) in selectedBookImages)
+                                }
+                        } else explicit
                         if (smartToday == null && textContext.sources.isNotEmpty() && explicit.size != textContext.sources.distinctBy { it.id }.size)
                             error("CONTEXT_SOURCE_UNAVAILABLE")
                         when {
-                            (smartToday == null && !useChatBooks) || readable.isEmpty() -> explicit
-                            preferBookMatches -> (readable + explicit).distinctBy { it.sourceId }
-                            else -> (readable.take(packSourceLimit - 1) + explicit + readable).distinctBy { it.sourceId }
+                            (smartToday == null && !useChatBooks) || readable.isEmpty() -> trustedExplicit
+                            preferBookMatches -> (readable + trustedExplicit).distinctBy { it.sourceId }
+                            else -> (readable.take(packSourceLimit - 1) + trustedExplicit + readable).distinctBy { it.sourceId }
                         }
                     } finally { preparationJob = null }
                 }
@@ -701,7 +712,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         val refs = snippets.filter { it.text.isBlank() }.mapNotNull(StudySnippet::ref)
                         libraryContext.resolve(prompt, textContext.copy(sources = refs), emptyList())
                     }.associateBy { it.sourceId }
-                    val readable = snippets.mapNotNull { source -> source.takeIf { it.text.isNotBlank() } ?: reread[source.sourceId] }
+                    val readable = snippets.mapNotNull { source ->
+                        source.takeIf { it.text.isNotBlank() } ?: reread[source.sourceId]?.forTextbookChat(textContext.subject)
+                            ?.takeIf { it.text.isNotBlank() }
+                    }
                     if (readable.isEmpty() && photoText.isBlank()) throw error
                     val fallback = JSONObject(contextualPrompt).apply {
                         if (photoText.isNotBlank()) put("attachmentData", photoText.take(6_000))
@@ -820,9 +834,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 mutable.update { it.copy(retrying = false, problem = AiProblem.MEMORY, phase = AiSessionPhase.FAILED) }
             } finally {
                 provider = null
+                generatingChatId = null
                 mutable.update { it.copy(busy = false, stopping = false, retrying = false, retryDelayMillis = 0) }
             }
         }
+    }
+
+    @Synchronized fun cancelChatReply(chatId: String) {
+        if (generatingChatId == chatId) cancel()
     }
 
     fun cancel() {
@@ -856,7 +875,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 request.studySessionKey, wearRemoteConfig = request.wearRemoteConfig,
                 smartToday = request.smartToday,
                 saveStructured = request.saveStructured, chatInteractive = request.chatInteractive,
-                saveInterrupted = request.saveInterrupted, saveAnswer = request.saveAnswer)
+                saveInterrupted = request.saveInterrupted, chatId = request.chatId, saveAnswer = request.saveAnswer)
             return
         }
         val session = mutable.value.studySession ?: return
@@ -1062,5 +1081,6 @@ private data class PendingAiRequest(
     val saveStructured: (suspend (AiStructuredResult) -> Unit)?,
     val chatInteractive: Boolean,
     val saveInterrupted: (suspend (String, String) -> Unit)?,
+    val chatId: String?,
     val saveAnswer: (suspend (String) -> Unit)?,
 )

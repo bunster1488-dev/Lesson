@@ -1,415 +1,54 @@
 <template>
-  <div class="screen" @swipe="handleClockSwipe" ontouchend="releaseControl" ontouchmove="releaseControl"
-       onclick="resetClockGesture">
-    <div class="clock-heading">
-      <div class="clock-row">
-        <text class="date">{{ dateLabel }}</text>
-        <text class="clock" onlongpress="openChat">{{ clockLabel }}</text>
-      </div>
+  <div class="page">
+    <text class="title">Lesson</text>
+    <text class="time" if="{{ time }}">{{ time }}</text>
+    <div class="primary" onclick="openClock">
+      <text class="primary-text">{{ $t('launch.clock') }}</text>
     </div>
-    <div class="body" if="{{ appearanceReady }}" style="background-color: {{ theme.background }}">
-      <div class="content">
-        <div class="current {{ theme.reducedMotion ? '' : 'lesson-reveal' }}"
-             style="background-color: {{ theme.surface }}">
-          <div class="phase-row">
-            <div class="signal" style="background-color: {{ theme.accent }}"></div>
-            <text class="{{ remainingLabel ? 'phase' : 'phase phase-idle' }}" style="color: {{ theme.accent }}">{{ phaseLabel }}</text>
-          </div>
-          <text class="{{ remainingLabel.length > 5 ? 'remaining remaining-long' : 'remaining' }}"
-                if="{{ remainingLabel }}" style="color: {{ theme.accent }}">{{ remainingLabel }}</text>
-          <div class="progress-track" if="{{ showProgress }}" style="background-color: {{ theme.progressTrack }}">
-            <div class="{{ progressAnimated ? 'progress-fill progress-motion' : 'progress-fill' }}"
-                 style="width: {{ progressWidth }}; background-color: {{ theme.accent }}"></div>
-          </div>
-          <text class="subject" if="{{ subjectLabel }}" style="color: {{ theme.text }}">{{ subjectLabel }}</text>
-          <text class="detail" if="{{ lessonsLabel }}" style="color: {{ theme.muted }}">{{ lessonsLabel }}</text>
-        </div>
-        <div class="next {{ theme.reducedMotion || pressedControl !== 'next' ? '' : 'pressed' }}" if="{{ nextLabel }}" onclick="openTimetable"
-             ontouchstart="pressControl('next')" style="background-color: {{ theme.tint }}">
-          <div class="next-details">
-            <text class="next-label" style="color: {{ theme.muted }}">{{ nextMeta }}</text>
-            <text class="next-title" style="color: {{ theme.text }}">{{ nextLabel }}</text>
-          </div>
-          <text class="next-time" style="color: {{ theme.accent }}">{{ nextTime }}</text>
-        </div>
+    <div class="row">
+      <div class="secondary" onclick="openTimetable">
+        <text class="secondary-text">{{ $t('launch.timetable') }}</text>
       </div>
-      <div class="phone-control" onclick="togglePhoneLink" style="background-color: {{ theme.surface }}">
-        <div class="phone-dot" style="background-color: {{ phoneState === 'online' ? theme.accent : theme.muted }}"></div>
-        <text class="phone-label" style="color: {{ theme.text }}">{{ phoneLabel }}</text>
-      </div>
-      <div class="actions">
-        <div class="action-row {{ theme.reducedMotion ? '' : 'actions-reveal' }}">
-          <div class="button timetable {{ theme.reducedMotion || pressedControl !== 'timetable' ? '' : 'pressed' }}" onclick="openTimetable" ontouchstart="pressControl('timetable')"
-               style="background-color: {{ theme.accent }}">
-            <text class="label" style="color: {{ theme.accentText }}">{{ labels.timetable }}</text>
-          </div>
-          <div class="button compact {{ theme.reducedMotion || pressedControl !== 'study' ? '' : 'pressed' }}" onclick="openStudy" ontouchstart="pressControl('study')"
-               style="background-color: {{ theme.tint }}">
-            <text class="label" style="color: {{ theme.accent }}">{{ labels.study }}</text>
-          </div>
-          <div class="button compact {{ theme.reducedMotion || pressedControl !== 'alerts' ? '' : 'pressed' }}" onclick="openAlerts" ontouchstart="pressControl('alerts')"
-               style="background-color: {{ alarmCount ? theme.accent : theme.tint }}">
-            <text class="label" style="color: {{ alarmCount ? theme.accentText : theme.accent }}">{{ labels.alerts }}{{ alarmCount ? ' ' + alarmCount : '' }}</text>
-          </div>
-        </div>
+      <div class="secondary last" onclick="openAlerts">
+        <text class="secondary-text">{{ $t('launch.alerts') }}</text>
       </div>
     </div>
   </div>
 </template>
 
 <script>
-import storage from '@system.storage'
-import router from '@system.router'
-import { createClockGesture } from '../../common/clock-gesture'
-import { peekSavedSchedule, readSavedSchedule } from '../../common/schedule-link'
-import { EDITED_WEEK_KEY, readEditedWeek, editedDay, getLessonPhase, lessonProgress, dateKey } from '../../common/schedule'
-import { readWearAppearance, rememberWearAppearance } from '../../common/wear-appearance'
-import { resolveWearTheme, wearDateLabel, wearMinute } from '../../common/wear-theme'
-
-// A fresh process starts from local data. Only a user-enabled session can start XMS here.
-let connectionRequested = false
-let clockGesture
-const clockStates = typeof WeakMap === 'function' ? new WeakMap() : new Map()
-const EMPTY_DAY = []
-const MAX_CONTINUOUS_TICK_MS = 2500
-const SCHEDULE_CACHE_DELAY_MS = 140
-const APPEARANCE_DEADLINE_MS = 1200
-const CONNECTION_RETURN_DELAY_MS = 500
-const STARTUP_THEME = resolveWearTheme(null)
-
-const LABELS = {
-  ru: { timetable: 'Расписание', study: 'Заметки', alerts: 'Сигналы', active: 'До конца урока', break: 'Перемена',
-    upcoming: 'До начала урока', finished: 'Уроки закончились', empty: 'Сегодня уроков нет', closed: 'Сегодня занятий нет',
-    next: 'Далее', room: 'Каб.', lesson: 'Урок', of: 'из', extra: 'Доп. урок', linkOff: 'Подключить телефон',
-    linkStarting: 'Подключение…', linkOnline: 'Телефон на связи', linkOffline: 'Телефон недоступен' },
-  ro: { timetable: 'Orar', study: 'Notițe', alerts: 'Alerte', active: 'Până la final', break: 'Pauză',
-    upcoming: 'Până la prima lecție', finished: 'Lecțiile s-au încheiat', empty: 'Nicio lecție azi', closed: 'Zi fără cursuri',
-    next: 'Urmează', room: 'Sala', lesson: 'Lecția', of: 'din', extra: 'Lecție suplimentară', linkOff: 'Conectează telefonul',
-    linkStarting: 'Se conectează…', linkOnline: 'Telefon conectat', linkOffline: 'Telefon indisponibil' },
-  en: { timetable: 'Timetable', study: 'Notes', alerts: 'Alerts', active: 'Time left in class', break: 'Break',
-    upcoming: 'Until first class', finished: 'Classes finished', empty: 'No classes today', closed: 'Classes closed today',
-    next: 'Next', room: 'Room', lesson: 'Class', of: 'of', extra: 'Extra class', linkOff: 'Connect phone',
-    linkStarting: 'Connecting…', linkOnline: 'Phone connected', linkOffline: 'Phone unavailable' }
-}
-
-function pad(value) { return String(value).padStart(2, '0') }
-
-function countdown(seconds) {
-  if (seconds <= 0) return ''
-  const time = pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60)
-  return seconds < 3600 ? time : pad(Math.floor(seconds / 3600)) + ':' + time
-}
-
 export default {
-  private: {
-    theme: STARTUP_THEME, labels: LABELS.ru,
-    appearanceReady: false, appearanceRevision: 0, lastDestinationTap: null, appearanceTimer: null, stopAppearanceRead: null, exitRequested: false,
-    dateLabel: '', clockLabel: '--:--', phaseLabel: '', subjectLabel: '',
-    remainingLabel: '', nextTime: '', nextLabel: '', nextMeta: '', lessonsLabel: '', pressedControl: '',
-    showProgress: false, progressWidth: '0%', progressAnimated: false,
-    phoneState: 'off', phoneLabel: LABELS.ru.linkOff, phoneTimer: null, phoneLink: null, alarmCount: 0,
-    week: {}, snapshot: null, timer: null, cacheTimer: null, active: false, generation: 0
-  },
+  private: { time: '', opening: false },
   onShow() {
-    this.stop()
-    this.exitRequested = false
-    this.lastDestinationTap = null
-    this.active = true
-    clockGesture = createClockGesture()
-    this.tick()
-    const generation = this.generation
-    const current = () => this.active && this.generation === generation
-    const apply = snapshot => { if (current()) this.applySchedule(snapshot) }
-    apply(peekSavedSchedule())
-    if (!this.appearanceReady) {
-      this.appearanceTimer = setTimeout(() => {
-        if (current() && !this.appearanceReady) this.applyAppearance(null, 0)
-      }, APPEARANCE_DEADLINE_MS)
-    }
-    this.stopAppearanceRead = readWearAppearance(storage, (value, revision) => {
-      if (current() && revision > this.appearanceRevision) this.applyAppearance(value, revision)
-    }) || null
-    this.cacheTimer = setTimeout(() => {
-      this.cacheTimer = null
-      if (!current()) return
-      readSavedSchedule(storage, snapshot => {
-        if (!current()) return
-        apply(snapshot)
-        if (this.snapshot) return
-        try {
-          storage.get({
-            key: EDITED_WEEK_KEY,
-            success: value => {
-              if (!current() || this.snapshot) return
-              this.week = readEditedWeek(value)
-              this.invalidateClockDay()
-              this.renderClock(new Date(Date.now()))
-            },
-            fail: () => {}
-          })
-        } catch (_) {}
-      })
-    }, SCHEDULE_CACHE_DELAY_MS)
-    if (connectionRequested) this.startPhoneLink(CONNECTION_RETURN_DELAY_MS)
-  },
-  onHide() { this.stop() },
-  onDestroy() { connectionRequested = false; this.stop() },
-  onBackPress() { return this.exitClock() },
-  stop() {
-    this.active = false
-    this.releaseControl()
-    this.stopPhoneLink()
-    this.progressAnimated = false
-    clockStates.delete(this)
-    if (clockGesture) clockGesture.reset()
-    this.generation++
-    if (this.timer !== null) clearTimeout(this.timer)
-    if (this.cacheTimer !== null) clearTimeout(this.cacheTimer)
-    if (this.appearanceTimer !== null) clearTimeout(this.appearanceTimer)
-    if (this.stopAppearanceRead) this.stopAppearanceRead()
-    this.timer = null
-    this.cacheTimer = null
-    this.appearanceTimer = null
-    this.stopAppearanceRead = null
-  },
-  applySchedule(snapshot) {
-    if (!snapshot || (this.snapshot && snapshot.revision <= this.snapshot.revision)) return
-    this.snapshot = snapshot
-    this.invalidateClockDay()
-    if (!this.appearanceReady || snapshot.revision > this.appearanceRevision) {
-      this.applyAppearance(snapshot.value, snapshot.revision)
-    } else {
-      this.renderClock(new Date(Date.now()))
-    }
-    rememberWearAppearance(storage, snapshot)
-  },
-  applyAppearance(value, revision) {
-    this.appearanceRevision = revision
-    this.theme = value && (value.appearance || value.accent) ? resolveWearTheme(value) : STARTUP_THEME
-    this.labels = LABELS[this.theme.language]
-    this.setPhoneState(this.phoneState)
-    this.renderClock(new Date(Date.now()))
-    this.appearanceReady = true
-    if (this.appearanceTimer !== null) clearTimeout(this.appearanceTimer)
-    this.appearanceTimer = null
-  },
-  setPhoneState(state) {
-    this.phoneState = state
-    const key = { off: 'linkOff', starting: 'linkStarting', online: 'linkOnline', offline: 'linkOffline' }
-    this.phoneLabel = this.labels[key[state]]
-  },
-  togglePhoneLink() {
-    if (!this.active || !this.appearanceReady) return
-    connectionRequested = !connectionRequested
-    if (connectionRequested) this.startPhoneLink(0)
-    else this.stopPhoneLink()
-  },
-  startPhoneLink(delay) {
-    this.setPhoneState('starting')
-    const generation = this.generation
-    const current = () => this.active && connectionRequested && this.generation === generation
-    this.phoneTimer = setTimeout(() => {
-      this.phoneTimer = null
-      if (!current()) return
-      try {
-        const { openClockPhone } = require('../../common/clock-phone')
-        this.phoneLink = openClockPhone(
-          storage, () => require('@system.interconnect'),
-          snapshot => { if (current()) this.applySchedule(snapshot) },
-          connected => { if (current()) this.setPhoneState(connected ? 'online' : 'offline') },
-          count => { if (current()) this.alarmCount = count },
-          () => { if (current()) { try { require('@system.vibrator').vibrate({ mode: 'short' }) } catch (_) {} } }
-        )
-      } catch (_) { if (current()) this.setPhoneState('offline') }
-    }, delay)
-  },
-  stopPhoneLink() {
-    if (this.phoneTimer !== null) clearTimeout(this.phoneTimer)
-    this.phoneTimer = null
-    if (this.phoneLink) this.phoneLink.stop()
-    this.phoneLink = null
-    this.alarmCount = 0
-    this.setPhoneState('off')
-  },
-  tick() {
-    if (!this.active) return
-    const now = new Date(Date.now())
-    const generation = this.generation
-    this.timer = setTimeout(() => {
-      if (this.active && this.generation === generation) this.tick()
-    }, 1004 - now.getMilliseconds())
-    this.renderClock(now)
-  },
-  invalidateClockDay() {
-    const cache = clockStates.get(this)
-    if (cache) cache.lessons = null
-  },
-  renderClock(now) {
-    let cache = clockStates.get(this)
-    if (!cache) {
-      cache = {}
-      clockStates.set(this, cache)
-    }
-    const stamp = now.getTime()
+    this.opening = false
+    const now = new Date()
     const hour = now.getHours()
     const minute = now.getMinutes()
-    const minuteOfDay = hour * 60 + minute
-    const secondsOfDay = minuteOfDay * 60 + now.getSeconds()
-    // Derive the start of the local day with the current UTC offset. Check the calendar
-    // day too because a change across the date line can keep the same wall-clock time.
-    const localDayStart = Math.floor(stamp / 1000) - secondsOfDay
-    const dayOfMonth = now.getDate()
-    const dayChanged = localDayStart !== cache.localDayStart || dayOfMonth !== cache.dayOfMonth
-    const language = this.theme.language
-    const languageChanged = language !== cache.language
-    const elapsed = stamp - cache.stamp
-    const continuous = !dayChanged && elapsed >= 0 && elapsed <= MAX_CONTINUOUS_TICK_MS
-    if (minuteOfDay !== cache.minuteOfDay) {
-      const time = pad(hour) + ':' + pad(minute)
-      if (time !== this.clockLabel) this.clockLabel = time
-      cache.minuteOfDay = minuteOfDay
-    }
-    if (dayChanged || languageChanged) {
-      const dayLabel = wearDateLabel(now, language)
-      if (dayLabel !== this.dateLabel) this.dateLabel = dayLabel
-      cache.language = language
-    }
-    const resolveDay = dayChanged || !cache.lessons
-    if (resolveDay) {
-      const date = dateKey(now)
-      const snapshot = this.snapshot
-      cache.localDayStart = localDayStart
-      cache.dayOfMonth = dayOfMonth
-      cache.phoneDay = snapshot && snapshot.value.days.find(day => day.date === date)
-      cache.lessons = snapshot ? (cache.phoneDay ? cache.phoneDay.lessons : EMPTY_DAY) :
-        editedDay(this.week, now.getDay() || 7)
-    }
-    const previous = cache.phase
-    // In start order, an overlapping row can take over only once the first active row ends.
-    const crossedBoundary = previous && previous.endsAt !== null && secondsOfDay >= previous.endsAt
-    if (resolveDay || !continuous || crossedBoundary) {
-      cache.phase = getLessonPhase(cache.lessons, secondsOfDay)
-    }
-    const phase = cache.phase
-    if (phase !== previous || languageChanged) this.renderClockPhase(phase, cache.phoneDay)
-    const showProgress = phase.progressFrom !== null
-    if (this.showProgress !== showProgress) this.showProgress = showProgress
-    // Consecutive ticks of the same period animate. A clock correction or resume snaps into place.
-    const animated = showProgress && !this.theme.reducedMotion && continuous &&
-      previous.phase === phase.phase && previous.progressFrom === phase.progressFrom && previous.endsAt === phase.endsAt
-    if (this.progressAnimated !== animated) this.progressAnimated = animated
-    cache.stamp = stamp
-    const progress = lessonProgress(phase.progressFrom, phase.endsAt, secondsOfDay)
-    if (progress !== cache.progress) {
-      const width = progress + '%'
-      if (width !== this.progressWidth) this.progressWidth = width
-      cache.progress = progress
-    }
-    const seconds = phase.endsAt === null ? 0 : phase.endsAt - secondsOfDay
-    if (seconds !== cache.remainingSeconds) {
-      const remaining = countdown(seconds)
-      if (remaining !== this.remainingLabel) this.remainingLabel = remaining
-      cache.remainingSeconds = seconds
-    }
+    this.time = (hour < 10 ? '0' : '') + hour + ':' + (minute < 10 ? '0' : '') + minute
   },
-  renderClockPhase(state, phoneDay) {
-    const current = state.lesson
-    const next = state.next
-    this.phaseLabel = this.labels[phoneDay && phoneDay.closed && state.phase === 'empty' ? 'closed' : state.phase]
-    this.subjectLabel = current ? current.subject : ''
-    this.nextTime = next ? wearMinute(next.start) : ''
-    this.nextLabel = next ? next.subject : ''
-    const upcoming = next && phoneDay && phoneDay.lessons.find(lesson => lesson.number === next.number && lesson.start === next.start)
-    this.nextMeta = upcoming && upcoming.room ? this.labels.next + ' · ' + this.labels.room + ' ' + upcoming.room : this.labels.next
-    const syncedLesson = current && phoneDay && phoneDay.lessons.find(lesson => lesson.number === current.number)
-    const position = current ? (syncedLesson && syncedLesson.extra ? this.labels.extra :
-      this.labels.lesson + ' ' + current.number + ' ' + this.labels.of + ' ' + state.lessonCount) : ''
-    this.lessonsLabel = syncedLesson && syncedLesson.room ? position + ' · ' + this.labels.room + ' ' + syncedLesson.room : position
-  },
-  pressControl(name) { if (this.active) this.pressedControl = name },
-  releaseControl() { if (this.pressedControl) this.pressedControl = '' },
-  resetClockGesture() { if (clockGesture) clockGesture.reset() },
-  handleClockSwipe(event) {
-    const direction = event && event.direction
-    this.releaseControl()
-    if (direction === 'right') {
-      this.exitClock()
-      return
+  openClock() { this.open('pages/clock') },
+  openTimetable() { this.open('pages/timetable') },
+  openAlerts() { this.open('pages/alerts') },
+  open(uri) {
+    if (this.opening) return
+    this.opening = true
+    try {
+      require('@system.router').push({ uri })
+    } catch (_) {
+      this.opening = false
     }
-    if (this.active && this.appearanceReady && clockGesture.swipe(direction)) this.openChat()
-  },
-  exitClock() {
-    // Some firmware delivers both the component swipe and the system back event.
-    if (this.exitRequested) return true
-    if (!this.active || !this.$app || typeof this.$app.exit !== 'function') return false
-    this.exitRequested = true
-    connectionRequested = false
-    this.stop()
-    this.$app.exit()
-    return true
-  },
-  openTimetable() { this.openClockDestination('pages/timetable') },
-  openAlerts() { this.openClockDestination('pages/alerts') },
-  openStudy() { this.openClockDestination('pages/study') },
-  openChat() { this.openClockDestination('pages/chat') },
-  openClockDestination(uri) {
-    const now = Date.now()
-    const elapsed = this.lastDestinationTap === null ? Infinity : now - this.lastDestinationTap
-    if (!this.active || !this.appearanceReady || (elapsed >= 0 && elapsed < 600)) return
-    this.lastDestinationTap = now
-    this.releaseControl()
-    try { router.push({ uri }) } catch (_) { this.lastDestinationTap = null }
   }
 }
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; flex-direction: column; background-color: #000000; }
-.body { width: 100%; flex: 1; padding: 0px 10px 5px; flex-direction: column; }
-.content { width: 100%; flex: 1; flex-direction: column; }
-.clock-heading { width: 100%; height: 38px; padding: 5px 10px 3px; flex-shrink: 0; background-color: #000000; }
-.clock-row { width: 100%; height: 30px; padding: 2px 9px; flex-direction: row; align-items: center; }
-.date { color: #C4C4C4; flex: 1; min-width: 0px; font-size: 10px; line-height: 13px; lines: 2; text-overflow: ellipsis; }
-.clock { color: #FFFFFF; width: 54px; height: 24px; margin-left: 4px; flex-shrink: 0; font-size: 17px; line-height: 24px; font-weight: bold; lines: 1; text-align: right; }
-.current { width: 100%; padding: 6px 9px; border-radius: 12px; flex-direction: column; flex-shrink: 0; }
-.phase-row { width: 100%; align-items: center; }
-.signal { width: 5px; height: 5px; border-radius: 2px; margin-right: 5px; flex-shrink: 0; }
-.phase { flex: 1; min-width: 0px; font-size: 11px; line-height: 14px; lines: 1; text-overflow: ellipsis; font-weight: bold; }
-.phase-idle { font-size: 16px; line-height: 20px; lines: 2; }
-.remaining { width: 100%; font-size: 38px; font-weight: bold; line-height: 43px; lines: 1; }
-.remaining-long { font-size: 28px; }
-.progress-track { width: 100%; height: 3px; border-radius: 2px; margin-top: 2px; }
-.progress-fill { height: 3px; border-radius: 2px; }
-.progress-motion { transition-property: width; transition-duration: 200ms; transition-timing-function: ease-out; }
-.subject { width: 100%; font-size: 15px; line-height: 16px; font-weight: bold; lines: 2; text-overflow: ellipsis; margin-top: 4px; }
-.detail { width: 100%; font-size: 9px; line-height: 11px; lines: 1; text-overflow: ellipsis; margin-top: 2px; }
-.next { width: 100%; padding: 3px 8px; margin-top: 4px; border-radius: 9px; align-items: center; flex-shrink: 0; }
-.next-details { flex: 1; min-width: 0px; flex-direction: column; }
-.next-label { width: 100%; font-size: 8px; line-height: 10px; lines: 1; text-overflow: ellipsis; }
-.next-title { width: 100%; font-size: 10px; line-height: 12px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
-.next-time { width: 31px; margin-left: 4px; flex-shrink: 0; font-size: 10px; font-weight: bold; lines: 1; text-align: right; }
-.phone-control { width: 100%; height: 21px; margin-top: 2px; padding: 0px 7px; flex-shrink: 0; align-items: center; border-radius: 7px; }
-.phone-dot { width: 5px; height: 5px; border-radius: 3px; margin-right: 5px; flex-shrink: 0; }
-.phone-label { font-size: 9px; lines: 1; text-overflow: ellipsis; }
-.actions { width: 100%; margin-top: 3px; flex-shrink: 0; }
-.action-row { width: 100%; flex-direction: row; }
-.timetable { flex: 1; }
-.compact { width: 42px; margin-left: 4px; flex-shrink: 0; }
-.button { height: 28px; border-radius: 9px; justify-content: center; align-items: center; }
-.label { font-size: 9px; font-weight: bold; lines: 1; }
-.pressed { transform: translateY(1px); animation-name: pressDown; animation-duration: 90ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
-.lesson-reveal { animation-name: lessonReveal; animation-duration: 230ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
-.actions-reveal { animation-name: actionsReveal; animation-duration: 260ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
-@keyframes lessonReveal {
-  0% { transform: translateY(4px); }
-  100% { transform: translateY(0px); }
-}
-@keyframes actionsReveal {
-  0% { transform: translateY(3px); }
-  100% { transform: translateY(0px); }
-}
-@keyframes pressDown {
-  0% { transform: translateY(0px); }
-  100% { transform: translateY(1px); }
-}
+.page { width: 100%; height: 100%; background-color: #000000; padding: 12px 10px; flex-direction: column; justify-content: center; }
+.title { color: #F4F4F4; font-size: 18px; font-weight: bold; text-align: center; }
+.time { color: #C4C4C4; font-size: 14px; text-align: center; margin-top: 3px; }
+.primary { width: 100%; height: 36px; margin-top: 9px; background-color: #A0DCC4; border-radius: 10px; justify-content: center; align-items: center; }
+.primary-text { color: #102C22; font-size: 13px; font-weight: bold; }
+.row { width: 100%; margin-top: 5px; flex-direction: row; }
+.secondary { height: 34px; flex: 1; min-width: 0px; background-color: #15211D; border-radius: 9px; justify-content: center; align-items: center; }
+.last { margin-left: 4px; }
+.secondary-text { color: #C7E6DA; font-size: 10px; text-align: center; lines: 1; }
 </style>

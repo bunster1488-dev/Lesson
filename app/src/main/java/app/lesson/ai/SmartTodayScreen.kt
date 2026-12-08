@@ -145,6 +145,7 @@ internal fun SmartTodayScreen(
     var chatModelId by rememberSaveable(active?.startedAt) { mutableStateOf<String?>(null) }
     var webResearch by rememberSaveable(active?.startedAt) { mutableStateOf(false) }
     var showTasks by rememberSaveable(active?.startedAt, active?.position) { mutableStateOf(false) }
+    var confirmFinish by rememberSaveable(active?.startedAt) { mutableStateOf(false) }
     val reportRun = finished?.takeIf { it.startedAt == reportSession }
     val tutorState = rememberSaveableStateHolder()
     val snoozed = smartSnoozed(state.snoozedUntil)
@@ -190,6 +191,34 @@ internal fun SmartTodayScreen(
         else planDraft = planDraft.addStudySubject(subject, name)
         addingSubject = false
     }
+    if (active != null && confirmFinish) {
+        val chatAi: AiViewModel = viewModel(key = LESSON_CHAT_AI_KEY)
+        val actionsAi: AiViewModel = viewModel(key = SMART_TODAY_ACTIONS_AI_KEY)
+        AlertDialog(
+            onDismissRequest = { confirmFinish = false },
+            title = { Text(words.t("Finish preparation?", "Завершить подготовку?", "Închei sesiunea de studiu?")) },
+            text = { Text(words.t(
+                "Your study time and progress will appear in the session results.",
+                "Время занятий и прогресс будут доступны в итогах подготовки.",
+                "Timpul de studiu și progresul vor apărea în rezultatele sesiunii.",
+            )) },
+            confirmButton = {
+                LessonTextButton(
+                    onClick = {
+                        confirmFinish = false
+                        vm.finish(active.startedAt)?.let { run ->
+                            val chatId = smartTodayChatId(run.startedAt, run.position)
+                            chatAi.cancelChatReply(chatId)
+                            actionsAi.cancelChatReply(chatId)
+                        }
+                    },
+                    modifier = Modifier.testTag("smart-today-confirm-finish"),
+                    enabled = !state.working,
+                ) { Text(words.t("Finish", "Завершить", "Încheie")) }
+            },
+            dismissButton = { LessonTextButton(onClick = { confirmFinish = false }) { Text(words.cancel) } },
+        )
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -201,11 +230,19 @@ internal fun SmartTodayScreen(
                 active != null -> words.t("Study session", "Подготовка", "Sesiune de studiu")
                 else -> words.smartTitle()
             }, actions = {
-                if (active != null && !history) LessonIconButton(
-                    onClick = { addingSubject = true },
-                    enabled = !state.working,
-                    modifier = Modifier.testTag("smart-today-add-session-subject"),
-                ) { Icon(Icons.Outlined.Add, words.smartAddSubject()) }
+                if (active != null && !history) {
+                    LessonIconButton(
+                        onClick = { addingSubject = true },
+                        enabled = !state.working,
+                        modifier = Modifier.testTag("smart-today-add-session-subject"),
+                    ) { Icon(Icons.Outlined.Add, words.smartAddSubject()) }
+                    LessonTextButton(
+                        onClick = { confirmFinish = true },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("smart-today-finish"),
+                        enabled = !state.working,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) { Text(words.t("Finish", "Завершить", "Încheie"), maxLines = 1) }
+                }
             }) {
                 LessonIconButton(onClick = ::back) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"))
@@ -490,7 +527,6 @@ private fun SmartActiveStep(run: SmartRun, state: SmartTodayState, vm: SmartToda
     val candidate = step?.let { target -> state.catalog.firstOrNull { it.id == target.targetId } }
     val active = run.timingStatus == SmartTimingStatus.ACTIVE
     val endingBreak = run.plannedBreak && run.timing?.open != null
-    var confirmFinish by rememberSaveable(run.startedAt) { mutableStateOf(false) }
     var adjustPlan by rememberSaveable(run.startedAt, run.position) { mutableStateOf(false) }
     SmartPanel {
         val stepCount = run.plan.steps.size
@@ -573,9 +609,6 @@ private fun SmartActiveStep(run: SmartRun, state: SmartTodayState, vm: SmartToda
             LessonTextButton(vm::skip, enabled = (active || endingBreak) && !state.working && step != null, modifier = Modifier.testTag("smart-today-skip")) {
                 Text(words.t("Skip step", "Пропустить шаг", "Sari peste pas"))
             }
-            LessonTextButton(onClick = { confirmFinish = true }, enabled = !state.working) {
-                Text(words.t("End session", "Завершить сессию", "Încheie sesiunea"))
-            }
         }
     }
     if (adjustPlan && step != null) SmartMinutesDialog(
@@ -584,16 +617,6 @@ private fun SmartActiveStep(run: SmartRun, state: SmartTodayState, vm: SmartToda
         range = 1..SmartTodayRules.MAX_STEP_MINUTES,
         onDismiss = { adjustPlan = false },
         onSave = { vm.adjustPlannedMinutes(run.startedAt, run.position, it); adjustPlan = false },
-    )
-    if (confirmFinish) AlertDialog(
-        onDismissRequest = { confirmFinish = false },
-        title = { Text(words.t("End this session?", "Завершить эту сессию?", "Închei această sesiune?")) },
-        confirmButton = {
-            LessonTextButton(onClick = { confirmFinish = false; vm.finish() }) {
-                Text(words.t("End session", "Завершить сессию", "Încheie sesiunea"))
-            }
-        },
-        dismissButton = { LessonTextButton(onClick = { confirmFinish = false }) { Text(words.cancel) } },
     )
 }
 

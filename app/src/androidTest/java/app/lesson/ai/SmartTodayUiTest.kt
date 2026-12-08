@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -29,11 +30,16 @@ import app.lesson.ui.LessonTheme
 import app.lesson.ui.LocalWords
 import app.lesson.ui.Preferences
 import app.lesson.ui.Words
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
@@ -104,6 +110,97 @@ class SmartTodayUiTest {
                 dao.homeworkForContext(id)?.let { dao.deleteHomework(it) }
                 dao.deleteSubject(subject)
                 store.save(before, before.plan)
+            }
+        }
+    }
+
+    @Test fun finishesFromTheTutorWhileAReplyIsInFlight() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = LessonDatabase.get(context).dao()
+        val store = SmartTodayStore(context)
+        val chats = LessonChatStore(context)
+        val before = runBlocking { store.load() }
+        val beforeChats = runBlocking { chats.snapshot() }
+        val id = System.currentTimeMillis()
+        val subject = SubjectEntity(id, "Finish preparation test")
+        val task = HomeworkEntity(id, id, "Review negative fractions", LocalDate.now().toEpochDay())
+        val provider = "Finish preparation test"
+        val modelName = "hold-reply"
+        val question = "Why is the product of two negative fractions positive?"
+        lateinit var model: SmartTodayViewModel
+        lateinit var chatModel: AiViewModel
+        try {
+            runBlocking {
+                store.save(SmartTodayState(options = SmartOptions(5, id)), null)
+                dao.upsertSubject(subject)
+                dao.upsertHomework(task)
+            }
+            // Keep the HTTPS handshake open until after the session has finished.
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 10_000
+                RemoteAiConfigStore.saveNamed(context, provider,
+                    "https://127.0.0.1:${server.localPort}/v1", modelName, "fixture-only")
+                compose.setContent {
+                    CompositionLocalProvider(LocalWords provides Words("en")) {
+                        LessonTheme(Preferences(reducedMotion = true)) {
+                            val vm: SmartTodayViewModel = viewModel()
+                            val chat: AiViewModel = viewModel(key = LESSON_CHAT_AI_KEY)
+                            SideEffect { model = vm; chatModel = chat }
+                            SmartTodayScreen(vm, onBack = {}, onManageProvider = {})
+                        }
+                    }
+                }
+                compose.waitUntil(10_000) { model.state.value.plan?.steps?.singleOrNull()?.targetId == "homework:$id" }
+                compose.onNodeWithTag("smart-today-start").performClick()
+                compose.waitUntil(10_000) { model.state.value.run?.timingStatus == SmartTimingStatus.ACTIVE }
+                val run = requireNotNull(model.state.value.run)
+                val chatId = smartTodayChatId(run.startedAt, run.position)
+                compose.onNodeWithContentDescription("Chat options").performClick()
+                compose.onNodeWithTag("smart-today-chat-model").performClick()
+                compose.onNodeWithText("$provider · $modelName").performClick()
+                compose.onNodeWithTag("lesson-chat-input").performClick().performTextInput(question)
+                compose.onNodeWithContentDescription("Send").performClick()
+                compose.onNodeWithText("Allow").performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithContentDescription("Stop").fetchSemanticsNodes().isNotEmpty()
+                }
+                server.accept().use {
+                    val finish = compose.onNodeWithTag("smart-today-finish")
+                    finish.assertIsDisplayed().performClick()
+                    compose.onNodeWithText("Cancel").performClick()
+                    compose.onNodeWithContentDescription("Stop").assertIsDisplayed()
+                    compose.runOnIdle {
+                        chatModel.cancelChatReply("another-chat")
+                        assertTrue(chatModel.state.value.busy)
+                        assertFalse(chatModel.state.value.stopping)
+                        assertFalse(requireNotNull(model.state.value.run).finished)
+                    }
+                    finish.performClick()
+                    compose.onNodeWithTag("smart-today-confirm-finish").performClick()
+                    compose.onNodeWithText("Session results").assertIsDisplayed()
+                    assertTrue(requireNotNull(model.state.value.run).finished)
+                }
+                compose.waitUntil(10_000) {
+                    runBlocking {
+                        chats.chats.first().firstOrNull { it.id == chatId }?.turns
+                            ?.any { it.question == question && it.interruption == "CANCELLED" } == true &&
+                            store.load().history.any {
+                                val timing = it.timing
+                                it.startedAt == run.startedAt && it.finished && it.outcomes.isEmpty() &&
+                                    timing != null && timing.open == null &&
+                                    timing.intervals.any { interval -> interval.kind == SmartIntervalKind.ACTIVE }
+                            }
+                    }
+                }
+                assertFalse(requireNotNull(runBlocking { dao.homeworkForContext(id) }).completed)
+            }
+        } finally {
+            RemoteAiConfigStore.deleteNamed(context, provider)
+            runBlocking {
+                dao.homeworkForContext(id)?.let { dao.deleteHomework(it) }
+                dao.deleteSubject(subject)
+                store.save(before, before.plan)
+                chats.restore(beforeChats)
             }
         }
     }

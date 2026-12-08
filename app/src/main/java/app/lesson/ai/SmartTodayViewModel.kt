@@ -250,10 +250,14 @@ internal class SmartTodayViewModel(application: Application) : AndroidViewModel(
             ?.let { advance(it, SmartOutcome.SKIPPED) }
     }
 
-    fun finish() {
-        if (current.value.working) return
-        val run = current.value.run?.takeUnless { it.finished } ?: return
-        updateRun(run.copy(finished = true, awaitingNext = false, timing = run.timing?.transition(run.position, null, clockReading())))
+    fun finish(startedAt: Long? = null): SmartRun? {
+        val state = current.value
+        if (state.working) return null
+        val run = state.run?.takeIf { !it.finished && (startedAt == null || it.startedAt == startedAt) } ?: return null
+        val finished = run.copy(finished = true, awaitingNext = false,
+            timing = run.timing?.transition(run.position, null, clockReading()))
+        updateRun(finished)
+        return finished
     }
 
     fun pause() {

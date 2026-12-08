@@ -2,15 +2,15 @@
 
 <img src="docs/brand/lesson-cover.png" alt="Lesson. Школьный день под рукой" width="880">
 
-<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.0/Lesson-9.0-universal.apk">
-  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.0 для Android" width="330">
+<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.8/Lesson-9.8-universal.apk">
+  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.8 для Android" width="330">
 </a>
 
-**[Предварительный выпуск 9.0](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.0)** · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
+**[Предварительный выпуск 9.8](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.8)** · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
 
 Android 8.0+ · Русский, română, English · Основные функции работают офлайн
 
-**Готовится Lesson 8.110 с универсальным APK.** [Что нового в 8.110](docs/release-notes-8.110.md)
+[Что нового в Lesson 9.8](docs/release-notes-9.8.md)
 
 </div>
 
@@ -34,7 +34,7 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 ## 📲 Как установить и обновить
 
-1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.0. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.0).
+1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.8. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.8).
 2. Открой скачанный файл и подтверди установку в Android. При обновлении с предыдущего совместимого APK данные остаются в Lesson.
 3. Для следующих версий открой **Настройки → Обновления**. Здесь видны установленная версия, примечания и ручная проверка. Lesson автоматически выбирает компактный пакет для твоего устройства.
 
@@ -44,7 +44,7 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 Браслет показывает текущий и следующий урок, кабинет и оставшееся время. Последнее принятое расписание доступно после отключения телефона. На совместимом канале доступны синхронизация с телефоном, заметки и учебные действия.
 
-APK устанавливается на **телефон**, RPK — отдельно на **браслет**. Для **LessWear 0.2.44** нужна подходящая пара пакетов. Физическая приёмка этой версии ещё открыта. [Установка, каналы обмена и проверка связи](wear/lesson-band9pro/README.md)
+APK устанавливается на **телефон**, RPK — отдельно на **браслет**. Для **LessWear 0.2.47** нужна подходящая пара пакетов. Физическая приёмка этой версии ещё открыта. [Установка, каналы обмена и проверка связи](wear/lesson-band9pro/README.md)
 
 ## 🧪 Что проверить после установки
 

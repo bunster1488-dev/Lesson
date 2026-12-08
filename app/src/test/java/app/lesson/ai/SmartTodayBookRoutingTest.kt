@@ -71,4 +71,21 @@ class SmartTodayBookRoutingTest {
         assertFalse(shouldLookUpChatMaterial("Добавь домашку по математике", "", false))
         assertFalse(shouldLookUpChatMaterial("Поищи в интернете изображение", "", false))
     }
+    @Test fun homeworkWithoutALocationDoesNotInventPages() {
+        val request = "Помоги мне решить домашку по математике из учебника"
+        assertTrue(needsHomeworkLocation(request, "Математика", emptyList()))
+        assertFalse(needsHomeworkLocation(request, "§ 3, упражнение 14", emptyList()))
+        assertFalse(needsHomeworkLocation(request, "Формулы сокращённого умножения", emptyList()))
+        assertFalse(needsHomeworkLocation("How does refraction work?", "", emptyList()))
+        assertEquals("14", textbookExerciseNumber("реши упражнение 14", ""))
+    }
+
+    @Test fun mathEvidenceKeepsTheOriginalPageWithoutTheFlattenedFormula() {
+        val source = StudySnippet(1L, "VII_Matematica.pdf", "14. Сравните: 3 3", 1L, 47)
+        val original = source.forTextbookChat("")
+        assertEquals("", original.text)
+        assertEquals(46, original.ref()?.page?.pdfIndex)
+        assertEquals("Refraction changes the direction of a light ray.",
+            source.copy(title = "Optics.pdf", text = "Refraction changes the direction of a light ray.").forTextbookChat("Physics").text)
+    }
 }
