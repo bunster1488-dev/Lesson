@@ -85,6 +85,8 @@ object LocalDocumentText {
     /** Read likely pages first and keep the amount of OCR work bounded for a chat turn. */
     internal suspend fun ocrPdfPages(
         context: Context, uri: Uri, preferredPages: List<Int>, maxPages: Int = 8,
+        stopWhen: (DocumentTextPage) -> Boolean = { false },
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
     ): List<DocumentTextPage> = withContext(Dispatchers.IO) {
         var copy: File? = null
         try {
@@ -105,11 +107,12 @@ object LocalDocumentText {
                 }
             }
             renderer.use { pdf ->
-                val limit = maxPages.coerceIn(1, 8)
+                val limit = minOf(pdf.pageCount, maxPages.coerceIn(1, LessonRepository.MAX_INDEXED_PAGES))
                 val indexes = (preferredPages.asSequence() + (0 until pdf.pageCount).asSequence())
                     .filter { it in 0 until pdf.pageCount }.distinct().take(limit)
                 val pages = mutableListOf<DocumentTextPage>()
-                for (index in indexes) {
+                onProgress(0, limit)
+                for ((position, index) in indexes.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     val recognized = pdf.openPage(index).use { page ->
                         val scale = minOf(1440f / page.width, 1900f / page.height)
@@ -122,7 +125,12 @@ object LocalDocumentText {
                             DiaryOcr.merge(result.cyrillic, result.latin).take(12_000)
                         } finally { bitmap.recycle() }
                     }
-                    if (recognized.isNotBlank()) pages += DocumentTextPage(index, recognized)
+                    onProgress(position + 1, limit)
+                    if (recognized.isNotBlank()) {
+                        val page = DocumentTextPage(index, recognized)
+                        pages += page
+                        if (stopWhen(page)) break
+                    }
                 }
                 pages
             }

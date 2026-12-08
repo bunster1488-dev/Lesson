@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +61,7 @@ import app.lesson.ui.accentAgainst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -149,6 +152,9 @@ private fun LessonChatConversation(
 ) {
     val context = LocalContext.current
     val w = LocalWords.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val localBookScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val reducedMotion = LocalLessonReducedMotion.current
     if (conversation?.fromWear == true) {
@@ -170,6 +176,8 @@ private fun LessonChatConversation(
     val studyAnalytics = remember(context) { StudyAnalyticsRepository(context) }
     var activeTurn by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var localBookJob by remember { mutableStateOf<Job?>(null) }
+    var localBookScan by remember { mutableStateOf<BookScanProgress?>(null) }
     var storageError by remember { mutableStateOf(false) }
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var modelMenuOpen by remember { mutableStateOf(false) }
@@ -400,7 +408,7 @@ private fun LessonChatConversation(
                 }
                 studyContext.copy(
                     topic = topic.ifBlank { turn.question }.take(240),
-                    textbook = studyContext.textbook ?: previous?.let { ChatTextbook(it) },
+                    textbook = studyContext.textbook ?: previous?.let { ChatTextbook(it, fullScan = false) },
                 ).withAutomaticStudyTextbook(allBooks, null, turn.question)
             }
             else -> studyContext
@@ -422,11 +430,12 @@ private fun LessonChatConversation(
             .firstOrNull { it.answer.isNotBlank() && it.attachments.isNotEmpty() }?.attachments.orEmpty()
         val explainRemotely = choice?.remote == true && analyticsRemoteConsent
         val canExplain = choice != null && (!choice.remote || explainRemotely)
-        scope.launch {
+        val job = (if (localBook) localBookScope else scope).launch {
             try {
                 val localMatches = if (!clarifyHomework && localBook && (smartToday != null || regularBook)) {
                     AiLibraryContext(context, LessonDatabase.get(context)).readChatTextbooks(
                         requestContext, turn.question, topic, smartToday?.subjectId, includeImageOnlyPages = true,
+                        onProgress = { processed, total -> localBookScan = BookScanProgress(processed, total) },
                     )
                 } else emptyList()
                 if (turn.tutorOpening && localBook && localMatches.isEmpty()) return@launch
@@ -511,6 +520,8 @@ private fun LessonChatConversation(
                 }
                 if (imageQuery != null) {
                     activeTurn = null
+                    focus.clearFocus()
+                    keyboard?.hide()
                     val result = try {
                         LessonImageSearch.search(imageQuery)
                     } catch (e: CancellationException) {
@@ -646,9 +657,14 @@ private fun LessonChatConversation(
                 if (error is CancellationException) throw error
                 storageError = true
             } finally {
+                if (localBook) {
+                    localBookScan = null
+                    localBookJob = null
+                }
                 saving = false
             }
         }
+        if (localBook && job.isActive) localBookJob = job
     }
 
     fun submit(turn: ChatTurn, allowLocalAction: Boolean = false) {
@@ -716,7 +732,7 @@ private fun LessonChatConversation(
             if (!canContinue) followSessionTail = true
         }
     }
-    LaunchedEffect(chatId, turns.size, isCurrentChatBusy, reducedMotion) {
+    LaunchedEffect(chatId, turns.size, turns.lastOrNull()?.foundImages?.size, isCurrentChatBusy, reducedMotion) {
         if (turns.isNotEmpty() && (smartToday == null || followSessionTail)) {
             if (reducedMotion) list.scrollToItem(turns.lastIndex)
             else list.animateScrollToItem(turns.lastIndex)
@@ -1228,6 +1244,13 @@ private fun LessonChatConversation(
                 val bookLookup = canReadBookLocally(draft, draftAttachments) && !requestVisual &&
                     !quizRequestWords.containsMatchIn(draft) && !flashcardRequestWords.containsMatchIn(draft) &&
                     (!isVisualQuestion(draft) || wantsBookImages(draft))
+                val scan = localBookScan ?: model.bookScanProgress.takeIf { isCurrentChatBusy }
+                if (scan != null) {
+                    Text(w.t("Searching the scanned book · ${scan.processed}/${scan.total}",
+                        "Поиск по скану учебника · ${scan.processed}/${scan.total}",
+                        "Căutare în manualul scanat · ${scan.processed}/${scan.total}"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 LessonChatComposer(
                     draft = draft,
                     onDraft = { draft = it.take(4000) },
@@ -1243,7 +1266,11 @@ private fun LessonChatConversation(
                     onTextbook = if (smartToday != null) ({ bookPickerOpen = true }) else null,
                     textbookSelected = studyContext.textbook != null || studyContext.sources.any { it.kind == AiSourceKind.TEXTBOOK },
                     canSend = (draft.isNotBlank() || draftAttachments.isNotEmpty()) && (readyToSend || regularLocalAction || bookLookup),
-                    onStop = if (isCurrentChatBusy) ({ vm.cancelChatReply(chatId) }) else null,
+                    onStop = when {
+                        localBookJob != null -> ({ localBookJob?.cancel() })
+                        isCurrentChatBusy -> ({ vm.cancelChatReply(chatId) })
+                        else -> null
+                    },
                     onSend = {
                         val question = draft.trim().ifBlank {
                             w.t("Help me study the attached material.",

@@ -45,11 +45,15 @@ internal fun LessonMainHeader(title: String, detail: String?, actions: @Composab
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             if (detail != null) {
                 val scheme = MaterialTheme.colorScheme
-                val dateInk = accentAgainst(scheme.primary, scheme.background, 4.5f)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(5.dp).background(dateInk, CircleShape))
-                    Text(detail, style = MaterialTheme.typography.labelMedium, color = dateInk)
-                }
+                val dateFill = scheme.primaryContainer
+                val dateInk = accentAgainst(scheme.primary, dateFill, 4.5f)
+                Text(
+                    detail,
+                    modifier = Modifier.background(dateFill, CircleShape).padding(horizontal = 9.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = dateInk,
+                )
+                Spacer(Modifier.height(3.dp))
             }
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)

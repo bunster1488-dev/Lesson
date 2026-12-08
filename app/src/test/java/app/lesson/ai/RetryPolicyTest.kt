@@ -20,4 +20,12 @@ class RetryPolicyTest {
         assertFalse(RemoteAiHttpException(401, "invalid key").retryable)
         assertFalse(RemoteAiHttpException(404, "model not found").retryable)
     }
+
+    @Test fun recoversOnlyMediaRelatedNotFoundResponses() {
+        assertTrue(rejectsRemoteMedia(404, "No endpoints found that support image input"))
+        assertTrue(rejectsRemoteMedia(404, "No endpoints found that support file input"))
+        assertTrue(rejectsRemoteMedia(415, "Unsupported media type"))
+        assertFalse(rejectsRemoteMedia(404, "Model not found"))
+        assertFalse(rejectsRemoteMedia(429, "Provider rate limited"))
+    }
 }

@@ -21,8 +21,8 @@ class SmartTodayBookRoutingTest {
 
     @Test fun selectsNamedOrSoleBooksWithoutEnablingUpload() {
         val local = AiStudyContext()
-        assertEquals(ChatTextbook(book.id), local.withAutomaticStudyTextbook(listOf(book), 1).textbook)
-        assertEquals(ChatTextbook(other.id), local.withAutomaticStudyTextbook(
+        assertEquals(ChatTextbook(book.id, fullScan = false), local.withAutomaticStudyTextbook(listOf(book), 1).textbook)
+        assertEquals(ChatTextbook(other.id, fullScan = false), local.withAutomaticStudyTextbook(
             listOf(book, other), 1, "Find the diagram in Algebra exercises",
         ).textbook)
         assertNull(local.withAutomaticStudyTextbook(listOf(book, other), 1).textbook)

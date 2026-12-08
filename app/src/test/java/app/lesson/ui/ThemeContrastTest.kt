@@ -36,4 +36,10 @@ class ThemeContrastTest {
         }
     }
 
+    @Test
+    fun lightOrangeProducesOrangeInkWhenDarkenedForContrast() {
+        val ink = accentAgainst(Color(0xFFFFC78E), Color(0xFFDEDEE2), 4.5f)
+        assertTrue("Expected a warm orange ink but got $ink", ink.red - ink.green > .25f && ink.green > ink.blue)
+    }
+
 }

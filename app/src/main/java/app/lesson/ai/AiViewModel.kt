@@ -39,6 +39,7 @@ import java.net.URL
 import java.io.ByteArrayOutputStream
 
 internal enum class WebSearchStatus { FOUND, EMPTY, FAILED }
+internal data class BookScanProgress(val processed: Int, val total: Int)
 
 internal enum class AiProblem { IMPORT, STORAGE, FORMAT, INFERENCE, PROMPT, MEMORY, REMOTE_CONFIG, REMOTE_CONSENT, ATTACHMENT }
 internal data class AiState(
@@ -59,6 +60,7 @@ internal data class AiState(
     val sources: List<StudySnippet> = emptyList(),
     val retrievalAttempted: Boolean = false,
     val webSearchStatus: WebSearchStatus? = null,
+    val bookScanProgress: BookScanProgress? = null,
     val phase: AiSessionPhase = AiSessionPhase.IDLE,
     val studySession: LessonStudySession? = null,
     val studyHistory: List<LessonStudySession> = emptyList(),
@@ -484,7 +486,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
             wearRemoteConfig, smartToday, saveStructured, chatInteractive, saveInterrupted, chatId, saveAnswer)
         pendingRequest = requestSpec
         generatingChatId = chatId
-        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, phase = AiSessionPhase.PREPARING) }
+        mutable.update { it.copy(busy = true, importing = false, stopping = false, stopped = false, retrying = false, retryAttempt = 0, retryDelayMillis = 0, errorDetail = null, problem = null, answer = "", sources = emptyList(), retrievalAttempted = useNotes || useTextbooks, webSearchStatus = null, bookScanProgress = null, phase = AiSessionPhase.PREPARING) }
         activeSession?.let { session ->
             val pending = session.copy(pendingQuestion = prompt.trim().take(4000), partialAnswer = "", draft = "", pendingAttachments = selectedAttachments)
             val history = persistStudySession(pending)
@@ -530,6 +532,9 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             libraryContext.readChatTextbooks(
                                 textContext, prompt, smartToday?.session?.assignment ?: textContext.topic, subjectId,
                                 includeImageOnlyPages = useRemote && includeVisualBookPages && selection?.sendFullPdf != true,
+                                onProgress = { processed, total ->
+                                    mutable.update { it.copy(bookScanProgress = BookScanProgress(processed, total)) }
+                                },
                             )
                         } else emptyList()
                         if (useRemote && includeVisualBookPages && textbookPdf == null) {
@@ -572,7 +577,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                             preferBookMatches -> (readable + trustedExplicit).distinctBy { it.sourceId }
                             else -> (readable.take(packSourceLimit - 1) + trustedExplicit + readable).distinctBy { it.sourceId }
                         }
-                    } finally { preparationJob = null }
+                    } finally {
+                        preparationJob = null
+                        mutable.update { it.copy(bookScanProgress = null) }
+                    }
                 }
                 if (operationCancellation.get()) throw CancellationException()
                 val explicitWeb = smartToday != null && LessonWebSearch.explicitlyRequested(prompt)
@@ -700,7 +708,7 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                 } catch (error: RemoteAiHttpException) {
                     val canReadPhotoText = mode == AiMode.TUTOR && selectedAttachments.isDirectPhotoMessage()
                     if (!(mode == AiMode.SMART_TODAY_SESSION_TUTOR && smartToday != null || canReadPhotoText) ||
-                        error.status !in setOf(400, 415, 422) ||
+                        !rejectsRemoteMedia(error.status, error.providerMessage) ||
                         (pageImages.isEmpty() && preparedAttachments.images.isEmpty() && textbookPdf == null)) throw error
                     val photoText = if (preparedAttachments.images.isEmpty()) preparedAttachments.text else {
                         val images = selectedAttachments.filter { it.mimeType.startsWith("image/", true) }

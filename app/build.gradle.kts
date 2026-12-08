@@ -61,8 +61,8 @@ android {
         manifestPlaceholders["wearPresenceEnabled"] = (!wearCompanion).toString()
         minSdk = 26
         targetSdk = 36
-        versionCode = 125
-        versionName = if (wearCompanion) "9.8-wear-xms" else "9.8"
+        versionCode = 126
+        versionName = if (wearCompanion) "9.9-wear-xms" else "9.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

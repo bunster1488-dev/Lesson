@@ -705,14 +705,19 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                             val isToday = day == today
                             val scheme = MaterialTheme.colorScheme
                             val shape = RoundedCornerShape(14.dp)
-                            val fill = if (selected) scheme.primaryContainer else scheme.background
-                            val ink = if (selected) scheme.onPrimaryContainer else scheme.onSurface
-                            val todayAccent = accentAgainst(scheme.primary, fill, 3f)
-                            val todayOutline = if (isToday) Modifier.border(1.5.dp, todayAccent, shape) else Modifier
+                            val fill = when {
+                                selected -> scheme.primary
+                                isToday -> scheme.primaryContainer
+                                else -> scheme.background
+                            }
+                            val ink = when {
+                                selected -> scheme.onPrimary
+                                isToday -> accentAgainst(scheme.primary, fill, 4.5f)
+                                else -> scheme.onSurface
+                            }
                             Column(
                                 Modifier.width(chipWidth).heightIn(min = 52.dp).clip(shape)
                                     .background(fill)
-                                    .then(todayOutline)
                                     .selectable(selected, onClick = { onDate(day.toEpochDay()) }, role = Role.RadioButton)
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = day.format(dayDescription)
@@ -727,7 +732,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                                     modifier = Modifier.clearAndSetSemantics {})
                                 Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium,
                                     color = ink, modifier = Modifier.clearAndSetSemantics {})
-                                Box(Modifier.size(4.dp).background(if (isToday) todayAccent else Color.Transparent, CircleShape))
+                                Box(Modifier.size(4.dp).background(if (isToday) ink else Color.Transparent, CircleShape))
                             }
                         }
                     }
@@ -1229,23 +1234,22 @@ private fun PlannerDateControls(date: LocalDate, onDate: (Long) -> Unit, onChoos
         date.format(DateTimeFormatter.ofPattern("LLLL yyyy", w.locale)).replaceFirstChar { it.titlecase(w.locale) }
     }
     val scheme = MaterialTheme.colorScheme
-    val fill = scheme.primaryContainer
-    val ink = scheme.onPrimaryContainer
-    val outline = accentAgainst(scheme.primary, fill, 3f)
+    val fill = scheme.surfaceContainerLow
+    val accent = accentAgainst(scheme.primary, fill, 4.5f)
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(
             onClick = onChooseMonth,
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, outline),
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = fill, contentColor = ink),
+            border = null,
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = fill, contentColor = scheme.onSurface),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Column(Modifier.weight(1f).padding(end = 4.dp)) {
                 Text(month, style = MaterialTheme.typography.titleMedium)
-                Text(w.lessonRecurrence(LessonTimetable.alternatingWeek(date)), style = MaterialTheme.typography.labelSmall)
+                Text(w.lessonRecurrence(LessonTimetable.alternatingWeek(date)), style = MaterialTheme.typography.labelSmall, color = accent)
             }
-            Icon(Icons.Outlined.ExpandMore, null, tint = outline)
+            Icon(Icons.Outlined.ExpandMore, null, tint = accent)
         }
         LessonIconButton(onClick = { onDate(date.minusWeeks(1).toEpochDay()) }) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, w.t("Previous week", "Предыдущая неделя", "Săptămâna precedentă"))

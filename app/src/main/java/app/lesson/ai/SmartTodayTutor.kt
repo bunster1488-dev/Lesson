@@ -38,6 +38,12 @@ import androidx.compose.material3.Checkbox
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val wholeBookRequest = Regex(
+    """(?iu)(?:весь|целый|всей|всему|whole|entire|full|tot)\s+(?:учебник\p{L}*|книг\p{L}*|textbook|book|manual\p{L}*)|(?:учебник\p{L}*|книг\p{L}*|textbook|manual\p{L}*)\s+целиком""",
+)
+
+internal fun requestsWholeStudyBook(question: String): Boolean = wholeBookRequest.containsMatchIn(question)
+
 private val textbookWords = Regex(
     """(?iu)(?<!\p{L})(?:учебник\p{L}*|книг\p{L}*|textbook|book|manual\p{L}*|carte\p{L}*|pdf)(?!\p{L})""",
 )
@@ -99,7 +105,7 @@ internal fun AiStudyContext.withAutomaticStudyTextbook(
     val bySubject = pdfs.singleOrNull { subjectId != null && it.subjectId == subjectId }
     val onlyAvailable = pdfs.singleOrNull()?.takeIf { subjectId == null || it.subjectId == null }
     val book = named ?: attached ?: bySubject ?: onlyAvailable ?: return this
-    return copy(textbook = ChatTextbook(book.id))
+    return copy(textbook = ChatTextbook(book.id, fullScan = false))
 }
 
 internal data class SmartTodayTutorContext(

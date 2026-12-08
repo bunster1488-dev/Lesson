@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -30,6 +31,7 @@ import app.lesson.ui.LocalWords
 import app.lesson.ui.PlannerScreen
 import app.lesson.ui.Preferences
 import app.lesson.ui.Words
+import app.lesson.ui.accentAgainst
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -45,21 +47,37 @@ class OrangeCalendarAppearanceTest {
     @Test fun lightOrangeCalendarKeepsTodayAndSelectionDistinct() = verifyCalendar("light")
     @Test fun amoledOrangeCalendarKeepsTodayAndSelectionDistinct() = verifyCalendar("amoled")
 
-    private fun verifyCalendar(theme: String) {
+    @Test fun lightPresetOrangeCalendarIsReadable() = verifyCalendar("light", preset = true)
+    @Test fun amoledPresetOrangeCalendarIsReadable() = verifyCalendar("amoled", preset = true)
+
+    private fun verifyCalendar(theme: String, preset: Boolean = false) {
         val words = Words("ru")
         val monday = LocalDate.of(2026, 12, 7)
         val tuesday = monday.plusDays(1)
         val clock = mutableStateOf(monday.atTime(16, 0))
         val selected = mutableStateOf(monday.toEpochDay())
         val fullDate = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(words.locale)
-        var actionContrast = 0f
+        var contrastBySurface = emptyMap<String, Float>()
         compose.setContent {
             CompositionLocalProvider(LocalWords provides words) {
-                LessonTheme(Preferences(theme = theme, customAccentColor = 0xFFFFC78E.toInt(), reducedMotion = true)) {
+                val customColor = if (preset) null else 0xFFFFC78E.toInt()
+                LessonTheme(Preferences(theme = theme, accent = 3, customAccentColor = customColor, reducedMotion = true)) {
                     val scheme = MaterialTheme.colorScheme
-                    val accent = scheme.primary.luminance() + .05f
-                    val neutral = (if (theme == "light") scheme.surfaceDim else scheme.surfaceBright).luminance() + .05f
-                    SideEffect { actionContrast = maxOf(neutral, accent) / minOf(neutral, accent) }
+                    fun contrast(ink: Color, fill: Color): Float {
+                        val first = ink.luminance() + .05f
+                        val second = fill.luminance() + .05f
+                        return maxOf(first, second) / minOf(first, second)
+                    }
+                    val dateInk = accentAgainst(scheme.primary, scheme.primaryContainer, 4.5f)
+                    val monthInk = accentAgainst(scheme.primary, scheme.surfaceContainerLow, 4.5f)
+                    SideEffect {
+                        contrastBySurface = mapOf(
+                            "date and current day" to contrast(dateInk, scheme.primaryContainer),
+                            "selected day" to contrast(scheme.onPrimary, scheme.primary),
+                            "month details" to contrast(monthInk, scheme.surfaceContainerLow),
+                            "action" to contrast(scheme.primary, if (theme == "light") scheme.surfaceDim else scheme.surfaceBright),
+                        )
+                    }
                     Column(Modifier.fillMaxSize().background(scheme.background).testTag("orange-calendar")) {
                         LessonMainHeader(words.today, "Пн, 7 дек.") {}
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
@@ -73,13 +91,18 @@ class OrangeCalendarAppearanceTest {
             }
         }
         compose.onNodeWithText("Пн, 7 дек.").assertIsDisplayed()
-        compose.runOnIdle { assertTrue("Action text contrast was $actionContrast", actionContrast >= 4.5f) }
+        compose.runOnIdle {
+            contrastBySurface.forEach { (area, ratio) ->
+                assertTrue("$theme $area text contrast was $ratio", ratio >= 4.5f)
+            }
+        }
         val current = compose.onNodeWithContentDescription(monday.format(fullDate)).assertIsSelected()
         val other = compose.onNodeWithContentDescription(tuesday.format(fullDate)).assertIsNotSelected()
         other.performClick().assertIsSelected()
         current.assertIsNotSelected()
         val image = compose.onNodeWithTag("orange-calendar").captureToImage()
-        InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("orange-calendar-$theme.png")
+        val colorName = if (preset) "$theme-preset" else theme
+        InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("orange-calendar-$colorName.png")
             .outputStream().use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
         current.performClick().assertIsSelected()
     }

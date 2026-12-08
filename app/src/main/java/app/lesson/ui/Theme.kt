@@ -11,9 +11,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
+import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 val SubjectColors = listOf(0xFFE7E7E9,0xFFBCED8F,0xFFABC5FF,0xFFFFC78E,0xFFD6B4FF,0xFFFFB3C1,0xFF91DFD2).map { Color(it) }
 val LocalLessonReducedMotion = staticCompositionLocalOf { false }
@@ -33,23 +35,28 @@ internal fun accentAgainst(accent: Color, background: Color, minimumContrast: Fl
         return max(luminance, backgroundLuminance) / min(luminance, backgroundLuminance)
     }
     if (contrast(accent) >= minimumContrast) return accent
-    val ink = contrastingAccentText(background)
+    val hsl = FloatArray(3)
+    ColorUtils.RGBToHSL((accent.red * 255).roundToInt(), (accent.green * 255).roundToInt(),
+        (accent.blue * 255).roundToInt(), hsl)
+    val targetLightness = if (contrastingAccentText(background) == Color.Black) 0f else 1f
+    fun shade(fraction: Float) =
+        Color.hsl(hsl[0], hsl[1], hsl[2] + (targetLightness - hsl[2]) * fraction)
     var low = 0f
     var high = 1f
     repeat(8) {
         val fraction = (low + high) / 2f
-        if (contrast(lerp(accent, ink, fraction)) >= minimumContrast) high = fraction
+        if (contrast(shade(fraction)) >= minimumContrast) high = fraction
         else low = fraction
     }
-    return lerp(accent, ink, high)
+    return shade(high)
 }
 
 // Define every surface role so dialogs, menus, pickers and sheets share Lesson's
 // neutral palette instead of inheriting the Material default purple containers.
 @Composable fun LessonTheme(preferences: Preferences, content:@Composable ()->Unit) {
     val dark = preferences.theme=="amoled" || preferences.theme=="system" && isSystemInDarkTheme()
-    val lightAccents = listOf(Color(0xFF262628),Color(0xFF385F22),Color(0xFF315BA8),Color(0xFF855000),Color(0xFF7642AD),Color(0xFF9E3858),Color(0xFF006C60))
-    val accents = if(dark) SubjectColors else lightAccents
+    val lightAccents = listOf(Color(0xFF262628),Color(0xFF385F22),Color(0xFF315BA8),Color(0xFFAA4318),Color(0xFF7642AD),Color(0xFF9E3858),Color(0xFF006C60))
+    val accents = if (dark) SubjectColors else lightAccents
     val context = LocalContext.current
     val systemScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -58,7 +65,8 @@ internal fun accentAgainst(accent: Color, background: Color, minimumContrast: Fl
     val customAccent = preferences.customAccentColor?.let { Color(it).copy(alpha = 1f) }
     val usesSystemAccent = customAccent == null && preferences.accent == 0
     val accent = customAccent ?: if (usesSystemAccent) systemScheme?.primary ?: accents.first()
-        else accents[preferences.accent.coerceIn(1,accents.lastIndex)]
+        else if (dark && preferences.accent == 3) Color(0xFFFFAE7A)
+        else accents[preferences.accent.coerceIn(1, accents.lastIndex)]
     // Primary is used on buttons, links, and icons over all of Lesson's neutral surfaces.
     val accentBackdrop = if (dark) Color(0xFF333336) else Color(0xFFDEDEE2)
     val primary = accentAgainst(accent, accentBackdrop, 4.5f)

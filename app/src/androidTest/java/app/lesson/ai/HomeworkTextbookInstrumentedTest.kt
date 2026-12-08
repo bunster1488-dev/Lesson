@@ -182,6 +182,48 @@ class HomeworkTextbookInstrumentedTest {
         }
     }
 
+    @Test fun explicitWholeBookSearchReachesALaterScannedPage() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val file = File.createTempFile("test-late-scan-", ".pdf", folder)
+        val images = mutableListOf<android.graphics.Bitmap>()
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 58f }
+        try {
+            val pdf = PdfDocument()
+            try {
+                for (number in 1..10) {
+                    val bitmap = android.graphics.Bitmap.createBitmap(640, 340, android.graphics.Bitmap.Config.ARGB_8888)
+                    images += bitmap
+                    val canvas = android.graphics.Canvas(bitmap)
+                    canvas.drawColor(Color.WHITE)
+                    val mainLine = if (number == 10) "Exercise 29" else "Exercise 2"
+                    canvas.drawText(mainLine, 48f, 105f, ink)
+                    if (number == 10) canvas.drawText("Area 14", 48f, 225f, ink)
+                    val page = pdf.startPage(PdfDocument.PageInfo.Builder(640, 340, number).create())
+                    page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                    pdf.finishPage(page)
+                }
+                file.outputStream().use(pdf::writeTo)
+            } finally { pdf.close() }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val book = db.dao().upsertBook(BookEntity(title = "Raster textbook", uri = uri.toString()))
+            val updates = mutableListOf<Pair<Int, Int>>()
+            val results = AiLibraryContext(context, db).searchWholeBook(
+                book, "Find exercise 29", "", selectedPage = 0, fullScan = true,
+                onProgress = { processed, total -> updates += processed to total },
+            )
+            assertEquals("Read ${updates.lastOrNull()} before resolving", listOf(10), results.map { it.pageNumber })
+            assertTrue(results.single().ocr)
+            assertEquals(0 to 10, updates.first())
+            assertEquals(10 to 10, updates.last())
+        } finally {
+            images.forEach(android.graphics.Bitmap::recycle)
+            file.delete()
+            db.close()
+        }
+    }
+
     @Test fun wholeTextbookSearchReachesLaterPagesAndRestoresTheSelection() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
@@ -197,7 +239,8 @@ class HomeworkTextbookInstrumentedTest {
             val firstPage = AiSourceRef(AiSourceKind.TEXTBOOK, id.toString(), book.title, AiPage(0))
             val selection = AiStudyContext(sources = listOf(firstPage)).withAutomaticStudyTextbook(listOf(book), null)
             assertEquals(listOf(firstPage), selection.sources)
-            assertEquals(ChatTextbook(id), selection.textbook)
+            assertEquals(ChatTextbook(id, fullScan = false), selection.textbook)
+            assertEquals(selection, AiContextCodec.decode(AiContextCodec.encode(selection)))
             val noSearch = AiStudyContext(sources = listOf(firstPage), searchLibrary = false)
             assertEquals(noSearch, noSearch.withAutomaticStudyTextbook(listOf(book), null))
             assertEquals(noSearch, AiContextCodec.decode(AiContextCodec.encode(noSearch)))
