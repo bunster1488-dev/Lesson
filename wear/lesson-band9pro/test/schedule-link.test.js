@@ -19,6 +19,55 @@ function parts(value, revision, messageId = id, sum = checksum(value), messageTy
   }))
 }
 
+test('phone connection from the clock saves a timetable and receives live alarm signals', async () => {
+  const { openClockPhone } = require('../src/common/clock-phone')
+  const { setTimeout: nextTick } = require('node:timers/promises')
+  const values = new Map()
+  const reports = []
+  const frames = []
+  const links = []
+  let alarmCount = 0
+  let vibrations = 0
+  const storage = {
+    get({ key, success }) { success(values.get(key) || '') },
+    set({ key, value, success }) { values.set(key, value); success() }
+  }
+  const native = {
+    getReadyState({ success }) { success({ status: 1 }) },
+    send({ data, success }) {
+      frames.push(data)
+      if (success) success()
+      if (data.messageType !== 'STATE_SYNC') return
+      const alarm = { id, title: 'Test alarm', text: '', time: 1786600000000,
+        occurrenceId: '01234567-89ab-4def-8123-456789abcdef', mode: 'NORMAL', vibrate: true }
+      const reply = { ...data, status: 'OK', count: data.kind === 'ALARM' ? 1 : 0,
+        item: data.kind === 'ALARM' ? alarm : undefined }
+      queueMicrotask(() => this.onmessage({ data: JSON.stringify(reply) }))
+    }
+  }
+  const link = openClockPhone(
+    storage, () => ({ instance() { return native } }),
+    saved => reports.push(saved), state => links.push(state), count => { alarmCount = count }, () => { vibrations++ }
+  )
+  try {
+    await nextTick(0)
+    assert.equal(values.get('lesson-link-enabled-v1'), 'yes')
+    assert.deepEqual(links, [true])
+    assert.equal(alarmCount, 1)
+    assert.equal(vibrations, 1)
+    for (const part of parts(body, 53)) native.onmessage({ data: part })
+    assert.equal(reports.at(-1).revision, 53)
+    assert.equal(decodeSaved(values.get('lesson-dated-schedule-v1')).value.days[0].lessons[0].subject, 'Математика')
+    assert.ok(frames.some(frame => frame.messageType === 'SCHEDULE_ACK' && frame.revision === 53))
+    native.onclose()
+    assert.deepEqual(links, [true, false])
+  } finally {
+    link.stop()
+  }
+  assert.equal(native.onopen, null)
+  assert.equal(native.onmessage, null)
+})
+
 test('UTF-16 checksum agrees with Android for Cyrillic and a surrogate pair', () => {
   assert.equal(checksum('Привет 🌍'), '499d105e')
 })

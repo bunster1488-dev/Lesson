@@ -61,8 +61,8 @@ android {
         manifestPlaceholders["wearPresenceEnabled"] = (!wearCompanion).toString()
         minSdk = 26
         targetSdk = 36
-        versionCode = 117
-        versionName = if (wearCompanion) "9.0-wear-xms" else "9.0"
+        versionCode = 124
+        versionName = if (wearCompanion) "9.7-wear-xms" else "9.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -110,7 +110,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.21.1")
-    implementation("org.opencv:opencv:4.10.0")
+    implementation("org.opencv:opencv:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.commonmark:commonmark:0.24.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")

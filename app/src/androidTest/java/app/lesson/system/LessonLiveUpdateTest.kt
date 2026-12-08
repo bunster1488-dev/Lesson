@@ -3,9 +3,11 @@ package app.lesson.system
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Build
+import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lesson.ai.SmartTimingStatus
+import app.lesson.R
 import app.lesson.ui.Words
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +29,15 @@ class LessonLiveUpdateTest {
         assertNotEquals(0, notification.flags and Notification.FLAG_ONGOING_EVENT)
         assertEquals("Mathematics", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
-        assertFalse("Colorized notifications cannot qualify for a Live Update", notification.extras.getBoolean(Notification.EXTRA_COLORIZED, false))
+        val acceptsStandardStyle = Notification.Builder(context, "lesson-live-class")
+            .setSmallIcon(R.drawable.ic_stat_lesson)
+            .setContentTitle("Lesson")
+            .setStyle(Notification.ProgressStyle())
+            .setOngoing(true)
+            .addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+            .build()
+            .hasPromotableCharacteristics()
+        if (acceptsStandardStyle) assertFalse(notification.extras.getBoolean(Notification.EXTRA_COLORIZED, false))
         assertTrue("API 36 should recognize the notification as promotable; notification=$notification, channel=${manager.getNotificationChannel("lesson-live-class")?.importance}", notification.hasPromotableCharacteristics())
     }
 

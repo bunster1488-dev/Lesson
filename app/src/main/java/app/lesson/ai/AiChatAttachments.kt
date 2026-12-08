@@ -10,6 +10,11 @@ internal data class AiChatAttachment(
     val uri: String, val name: String, val mimeType: String, val pdfPage: Int? = null, val sourceId: String? = null,
 )
 
+/** A sent photo can authorize just its own request to the selected model. */
+internal fun List<AiChatAttachment>.isDirectPhotoMessage(): Boolean =
+    isNotEmpty() && all { it.pdfPage == null && it.sourceId == null && it.mimeType.startsWith("image/", ignoreCase = true) }
+
+
 internal data class RemoteChatImage(val name: String, val mimeType: String, val jpegBytes: ByteArray, val sourceId: String? = null)
 
 internal data class OpenRouterModelInfo(val id: String, val name: String, val acceptsImages: Boolean)

@@ -3,10 +3,14 @@ package app.lesson
 import android.Manifest
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -24,6 +28,7 @@ class AiSettingsTest {
 
     @Test fun providerPresetsAndFieldsStayAvailableInsideCompactDisclosure() {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
+        compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("AI Engine"))
         compose.onNodeWithText("AI Engine").performClick()
 
         compose.onNodeWithText("Choose how Lesson AI runs").assertIsDisplayed()
@@ -34,7 +39,7 @@ class AiSettingsTest {
         compose.onNodeWithText("Set up or manage another provider").performClick()
         compose.onNodeWithText("OpenRouter").assertIsDisplayed()
         compose.onNodeWithText("Groq").assertIsDisplayed()
-        compose.onNodeWithText("HTTPS endpoint").assertIsDisplayed()
-        compose.onNodeWithText("Model ID").assertIsDisplayed()
+        compose.onNodeWithText("HTTPS endpoint").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Model ID").performScrollTo().assertIsDisplayed()
     }
 }

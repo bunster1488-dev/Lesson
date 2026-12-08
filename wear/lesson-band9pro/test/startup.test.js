@@ -240,6 +240,8 @@ test('the manifest opens the offline clock and links to timetable, study and cha
   assert.equal(manifest.features.filter(feature => feature.name === 'system.interconnect').length, 1)
   const application = readFileSync(join(__dirname, '../src/app.ux'), 'utf8')
   assert.doesNotMatch(application, /interconnect|link-probe/)
+  assert.doesNotMatch(source, /^import .*?(interconnect|clock-phone|vibrator)/m)
+  assert.match(source, /class="phone-control" onclick="togglePhoneLink"/)
   const template = source.split('</template>')[0]
   const actions = template.split('<div class="actions"')[1].match(/onclick="[^"]+"/g)
   assert.deepEqual(actions, ['onclick="openTimetable"', 'onclick="openStudy"', 'onclick="openAlerts"'])
@@ -266,10 +268,61 @@ test('the manifest opens the offline clock and links to timetable, study and cha
   assert.equal(page.timer, null)
 })
 
+test('clock startup stays offline until the user enables phone sync and releases it on hide', () => {
+  const timers = new Map()
+  let connection
+  let starts = 0
+  let stops = 0
+  const page = loadPage('index', {
+    require(name) {
+      assert.equal(name, '../../common/clock-phone')
+      return {
+        openClockPhone(_storage, _native, _schedule, reportConnection, reportAlarms) {
+          starts++
+          connection = reportConnection
+          reportAlarms(2)
+          return { stop() { stops++ } }
+        }
+      }
+    },
+    setTimeout(callback, delay) { timers.set(delay, callback); return delay },
+    clearTimeout(delay) { timers.delete(delay) }
+  })
+  function runTimer(delay) {
+    const run = timers.get(delay)
+    timers.delete(delay)
+    run()
+  }
+  page.onShow()
+  assert.equal(page.phoneState, 'off')
+  runTimer(140)
+  runTimer(1200)
+  assert.equal(timers.has(0), false)
+  assert.equal(starts, 0)
+  page.togglePhoneLink()
+  assert.equal(page.phoneState, 'starting')
+  runTimer(0)
+  connection(true)
+  assert.equal(page.phoneLabel, 'Телефон на связи')
+  assert.equal(page.alarmCount, 2)
+  page.onHide()
+  connection(false)
+  assert.equal(page.phoneState, 'off')
+  assert.equal(stops, 1)
+  assert.equal(page.alarmCount, 0)
+  page.onShow()
+  runTimer(500)
+  assert.equal(starts, 2)
+  page.onDestroy()
+  page.onShow()
+  assert.equal(timers.has(500), false)
+  assert.equal(page.phoneState, 'off')
+})
+
 test('the clock uses a solid black header and preserves the synced palette on the countdown and controls', () => {
   const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8')
   const template = source.split('</template>')[0]
-  assert.match(template, /<div class="clock-heading">\s*<div class="clock-row /)
+  assert.match(template, /<div class="clock-heading">\s*<div class="clock-row">/)
   assert.match(template, /<text class="date">[^<]*<\/text>\s*<text class="clock" onlongpress="openChat">/)
   assert.match(template, /class="body"[^>]*background-color: \{\{ theme.background \}\}/)
   assert.doesNotMatch(template, /onclick="openChat"|labels\.ai/)
@@ -290,7 +343,7 @@ test('the clock uses a solid black header and preserves the synced palette on th
   assert.match(template, /class="current[^>]*background-color: \{\{ theme.surface \}\}/)
   assert.match(template, /remaining'\s*\}\}"[^>]*color: \{\{ theme.accent \}\}/)
   assert.match(template, /class="button timetable[^>]*background-color: \{\{ theme.accent \}\}/)
-  for (const reveal of ['clock-reveal', 'lesson-reveal', 'actions-reveal']) {
+  for (const reveal of ['lesson-reveal', 'actions-reveal']) {
     assert.ok(template.includes("theme.reducedMotion ? '' : '" + reveal + "'"))
   }
   for (const item of ['next', 'timetable', 'study', 'alerts']) {
@@ -356,7 +409,7 @@ test('right swipe exits the clock during startup and handles a duplicate native 
   assert.equal(exits, 1)
   assert.equal(page.active, false)
   assert.equal(page.timer, null)
-  assert.equal(page.storageTimer, null)
+  assert.equal(page.cacheTimer, null)
   assert.equal(page.onBackPress(), true)
   assert.equal(exits, 1)
 })
@@ -432,7 +485,7 @@ test('the clock counts seconds and consumes saved lessons in read-only mode', ()
   assert.equal(page.remainingLabel, '05:59')
 })
 
-test('first launch after upgrade keeps the clock hidden until the old snapshot supplies its theme', () => {
+test('first launch shows the clock immediately and uses the old snapshot for the body theme', () => {
   const date = '2026-12-04'
   class FakeDate extends Date { static now() { return new Date(2026, 11, 4, 11).getTime() } }
   const value = {
@@ -444,24 +497,15 @@ test('first launch after upgrade keeps the clock hidden until the old snapshot s
   const body = JSON.stringify(value)
   const saved = JSON.stringify({ revision: 2, checksum: checksum(body), body })
   const reads = []
-  let deferred
   let cached
-  let chatStarted = false
   const page = loadPage('index', {
     Date: FakeDate,
-    openScheduleLink,
     readSavedSchedule,
     storage: {
       get(request) { reads.push(request) },
       set({ key, value, success }) { writes.set(key, value); success() }
     },
-    openQueuedChat() {
-      assert.equal(page.labels.timetable, 'Orar')
-      chatStarted = true
-      return { stop() {} }
-    },
     setTimeout(callback, delay) {
-      if (delay === 1500) deferred = callback
       if (delay === 140) cached = callback
       return 1
     }
@@ -471,19 +515,15 @@ test('first launch after upgrade keeps the clock hidden until the old snapshot s
   assert.equal(page.clockLabel, '11:00')
   assert.equal(page.appearanceReady, false)
   const source = readFileSync(join(__dirname, '../src/pages/index/index.ux'), 'utf8').split('</template>')[0]
-  assert.match(source, /class="clock-row[^>]*if="\{\{ appearanceReady \}\}"/)
+  assert.match(source, /<div class="clock-row">/)
   assert.match(source, /class="body"[^>]*if="\{\{ appearanceReady \}\}"/)
   assert.deepEqual(reads.map(read => read.key), ['lesson-wear-appearance-v1'])
   reads[0].success('')
   assert.equal(page.appearanceReady, false)
   cached()
   assert.deepEqual(reads.map(read => read.key), ['lesson-wear-appearance-v1', 'lesson-dated-schedule-v1'])
-  assert.equal(chatStarted, false)
   reads[1].success(saved)
-  assert.equal(chatStarted, false)
   assert.equal(page.appearanceReady, true)
-  deferred()
-  assert.equal(chatStarted, true)
   assert.equal(reads.filter(read => read.key === 'lesson-dated-schedule-v1').length, 1)
   assert.ok(writes.has('lesson-wear-appearance-v1'))
   assert.equal(page.theme.accent, wearTheme.resolveWearTheme(value).accent)
@@ -493,7 +533,6 @@ test('first launch after upgrade keeps the clock hidden until the old snapshot s
   page.onHide()
   page.onShow()
   assert.equal(page.labels.timetable, 'Orar')
-  deferred()
   reads.findLast(read => read.key === 'lesson-dated-schedule-v1').success('corrupt cache')
   assert.equal(page.theme.accent, wearTheme.resolveWearTheme(value).accent)
 })
@@ -653,12 +692,11 @@ test('closing the clock cancels deferred reads and prevents stale timer updates'
   let reads = 0
   const page = loadPage('index', {
     storage: { get() { reads++; throw new Error('Unavailable') } },
-    setTimeout(callback, delay) { if (delay === 1500) deferred = callback; return 1 }
+    setTimeout(callback, delay) { if (delay === 140) deferred = callback; return 1 }
   })
   page.onShow()
   assert.match(page.clockLabel, /^\d\d:\d\d$/)
   assert.doesNotThrow(deferred)
-  assert.equal(page.appearanceReady, true)
   page.onShow()
   page.onHide()
   const closedReads = reads
@@ -670,14 +708,12 @@ test('the clock becomes usable if native storage leaves a startup read unanswere
   const timers = new Map()
   const page = loadPage('index', {
     storage: { get() {} },
-    openScheduleLink() { return { stop() {} } },
     setTimeout(callback, delay) { timers.set(delay, callback); return delay },
     clearTimeout(delay) { timers.delete(delay) }
   })
   page.onShow()
-  timers.get(1500)()
   assert.equal(page.appearanceReady, false)
-  timers.get(3000)()
+  timers.get(1200)()
   assert.equal(page.appearanceReady, true)
   assert.match(page.clockLabel, /^\d\d:\d\d$/)
   assert.equal(page.appearanceTimer, null)

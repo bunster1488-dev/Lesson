@@ -119,6 +119,16 @@ interface LessonDao {
     suspend fun bookTextPage(bookId: Long, pageNumber: Int): BookTextPage?
 
     @Query("""
+        SELECT pages.pageNumber, pages.text FROM book_text_pages AS pages
+        JOIN book_text_indexes AS indexes ON indexes.bookId = pages.bookId
+        JOIN books ON books.id = indexes.bookId
+            AND books.uri = indexes.sourceUri AND books.mimeType = indexes.sourceMimeType
+        WHERE indexes.status = 'READY' AND pages.bookId = :bookId
+        ORDER BY pages.pageNumber
+    """)
+    suspend fun allIndexedPagesForBook(bookId: Long): List<BookTextPage>
+
+    @Query("""
         SELECT pages.pageNumber,
             CASE WHEN length(pages.text) <= 512 THEN pages.text
                  ELSE substr(pages.text, 1, 256) || char(10) || substr(pages.text, -256) END AS text

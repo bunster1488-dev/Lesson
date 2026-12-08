@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -43,7 +44,7 @@ class LessonCommonsChatUiTest {
                 }
             }
             compose.onNode(hasSetTextAction()).performTextInput("Show me an image of European kingfisher")
-            compose.onNodeWithText("Send").assertIsEnabled().performClick()
+            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
             fun result(): ChatTurn? = runBlocking {
                 LessonChatStore(context).chats.first().firstOrNull { it.id == chatId }?.turns?.singleOrNull()
             }

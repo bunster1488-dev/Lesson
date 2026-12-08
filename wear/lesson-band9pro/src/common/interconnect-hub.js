@@ -11,7 +11,10 @@ function sharedInterconnect(load) {
         hub = { native, listeners: new Set() }
       }
       const owner = hub
-      const listener = { send(options) { return owner.native.send(options) } }
+      const listener = {
+        send(options) { return owner.native.send(options) },
+        getReadyState(options) { return owner.native.getReadyState(options) }
+      }
       const callbacks = {}
       for (const name of EVENTS) {
         Object.defineProperty(listener, name, {

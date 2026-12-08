@@ -2,6 +2,9 @@ package app.lesson
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -24,6 +27,7 @@ class LessCardsNavigationTest {
 
     @Test fun mainMenuOpensLessCards() {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
+        compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("LessCards"))
         compose.onNodeWithText("LessCards").performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Create your first deck").fetchSemanticsNodes().isNotEmpty()

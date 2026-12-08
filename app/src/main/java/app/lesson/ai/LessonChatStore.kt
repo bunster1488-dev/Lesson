@@ -119,11 +119,13 @@ internal class LessonChatStore(context: Context) {
     }
 
     suspend fun answer(chatId: String, turnId: String, answer: String, visual: VisualSpec? = null, quiz: ChatQuiz? = null,
-        cards: List<AiBlockContent.Card> = emptyList(), scheduleProposal: String? = null) =
+        cards: List<AiBlockContent.Card> = emptyList(), scheduleProposal: String? = null,
+        usedSources: List<AiSourceRef>? = null) =
         update(chatId) { chat ->
             chat.copy(turns = chat.turns.map {
                 if (it.id == turnId) it.copy(answer = answer, visual = visual, quiz = quiz, cards = cards, interruption = null,
-                    scheduleProposal = scheduleProposal?.takeIf { candidate -> candidate.length <= 6_000 }, scheduleOutcome = null) else it
+                    scheduleProposal = scheduleProposal?.takeIf { candidate -> candidate.length <= 6_000 }, scheduleOutcome = null,
+                    context = usedSources?.let { sources -> it.context.copy(sources = sources) } ?: it.context) else it
             })
         }
 

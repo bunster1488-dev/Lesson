@@ -242,7 +242,7 @@ class LocalChatInferenceUiTest {
     private fun submit(prompt: String) {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Send").fetchSemanticsNodes().size == 1 }
         compose.onNode(hasSetTextAction()).performTextInput(prompt)
-        compose.onNodeWithText("Send").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
     }
 
     private fun awaitTurn(prompt: String): ChatTurn = runBlocking {

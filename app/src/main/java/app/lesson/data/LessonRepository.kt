@@ -199,7 +199,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
     companion object {
         const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
         const val MAX_INDEXED_PAGES = 1_000
-        const val MAX_BOOK_INDEX_CHARACTERS = 1_200_000
+        const val MAX_BOOK_INDEX_CHARACTERS = 4_000_000
         private const val MAX_INDEX_QUERY_CHARACTERS = 256
         private const val BACKUP_VERSION = 8
 
@@ -225,7 +225,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
         private fun JSONObject.boolean(key: String): Boolean = get(key).also {
             require(it is Boolean) { "Expected boolean field: $key" }
         } as Boolean
-        private fun checkJsonDepth(text: String) {
+        internal fun checkJsonDepth(text: String) {
             var depth = 0
             var quoted = false
             var escaped = false
@@ -238,6 +238,8 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
                 } else when (c) {
                     // Android's JSON parser also permits single-quoted strings.
                     '"', '\'' -> { quoted = true; quote = c }
+                    // Android skips comments. Quotes in them would confuse this depth check.
+                    '/', '#' -> throw IllegalArgumentException("Comments are not supported in backups")
                     '{', '[' -> { depth++; require(depth <= 16) { "Backup nesting too deep" } }
                     '}', ']' -> { depth--; require(depth >= 0) { "Unbalanced backup" } }
                 }

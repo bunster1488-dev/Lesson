@@ -65,6 +65,10 @@ for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
         --ks-pass env:LESSON_KEYSTORE_PASSWORD --key-pass env:LESSON_KEY_PASSWORD \
         --v4-signing-enabled false --out "$signed_apk" "$aligned_apk"
     certificate_report="$("$build_tools/apksigner" verify --print-certs "$signed_apk")"
+    if grep -Eq '^Signer #1 certificate DN: .*CN=Android Debug(,|$)' <<< "$certificate_report"; then
+        printf 'The Android debug certificate cannot sign the stable release APKs\n' >&2
+        exit 1
+    fi
     fingerprint="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certificate_report")"
     if [[ "$fingerprint" != "$expected_fingerprint" ]]; then
         printf 'Unexpected signing certificate for %s\n' "$abi" >&2

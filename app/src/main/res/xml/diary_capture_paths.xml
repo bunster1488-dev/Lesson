@@ -3,5 +3,7 @@
     <cache-path name="diary-captures" path="diary-captures/" />
     <cache-path name="math-captures" path="math-captures/" />
     <cache-path name="lesson-updates" path="lesson-updates/" />
+    <files-path name="chat-images" path="chat-images/" />
+    <files-path name="chat-attachments" path="chat-attachments/" />
     <files-path name="note-images" path="note-images/" />
 </paths>

@@ -2,6 +2,7 @@ package app.lesson.ui
 
 import android.content.Context
 import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.core.Preferences as StoredPreferences
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import java.io.IOException
 import kotlinx.coroutines.flow.catch
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONException
+import org.json.JSONObject
 
 private val Context.lessonPreferences by preferencesDataStore(
     name = "lesson-settings",
@@ -85,29 +87,61 @@ internal fun ExtraClassRepeat.label(w: Words): String = when (this) {
 data class Preferences(val theme:String="amoled",val language:String="system",val reducedMotion:Boolean=false,val haptics:Boolean=true,val accent:Int=0,val quickLessonGesture:Boolean=true,val homeTimetable:Boolean=true,val homeAssignments:Boolean=true,val silenceDuringLessons:Boolean=true,val homeAssignmentsFirst:Boolean=false,val homeWidgets:List<String> = HomeWidgetIds.defaults,val schoolClass:String="",val homeWidgetSizes:Map<String,Int> = emptyMap(),val awayDays:Set<Long> = emptySet(),val studentName:String="",val profileSetupComplete:Boolean=false,val customAccentColor:Int?=null,val customHomeWidgetTitle:String="",val customHomeWidgetBody:String="",val extraClasses:List<ExtraClassEntry> = emptyList(), val gradeScale: Int = 10, val assignmentView: String = "")
 class PreferencesStore(context:Context) {
     private val store = context.applicationContext.lessonPreferences
-    private val theme = stringPreferencesKey("theme")
-    private val language = stringPreferencesKey("language")
-    private val motion = booleanPreferencesKey("reducedMotion")
-    private val haptics = booleanPreferencesKey("haptics")
-    private val accent = intPreferencesKey("accent")
-    private val customAccentColor = intPreferencesKey("custom-accent-color")
-    private val quickLessonGesture = booleanPreferencesKey("quick-lesson-gesture")
-    private val homeTimetable = booleanPreferencesKey("home-timetable")
-    private val homeAssignments = booleanPreferencesKey("home-assignments")
-    private val silenceDuringLessons = booleanPreferencesKey("silence-during-lessons")
-    private val homeAssignmentsFirst = booleanPreferencesKey("home-assignments-first")
-    private val homeWidgetsKey = stringPreferencesKey("home-widgets")
-    private val homeWidgetSizesKey = stringPreferencesKey("home-widget-sizes")
-    private val schoolClassKey = stringPreferencesKey("school-class")
-    private val studentNameKey = stringPreferencesKey("student-name")
-    private val profileSetupCompleteKey = booleanPreferencesKey("profile-setup-complete")
-    private val calculatorHistoryKey = stringPreferencesKey("calculator-history")
-    private val awayDaysKey = stringPreferencesKey("away-days")
-    private val customHomeWidgetTitleKey = stringPreferencesKey("custom-home-widget-title")
-    private val customHomeWidgetBodyKey = stringPreferencesKey("custom-home-widget-body")
-    private val assignmentViewKey = stringPreferencesKey("assignment-view")
-    private val gradeScaleKey = intPreferencesKey("grade-scale")
-    private val extraClassesKey = stringPreferencesKey("extra-classes")
+
+    companion object {
+        private val theme = stringPreferencesKey("theme")
+        private val language = stringPreferencesKey("language")
+        private val motion = booleanPreferencesKey("reducedMotion")
+        private val haptics = booleanPreferencesKey("haptics")
+        private val accent = intPreferencesKey("accent")
+        private val customAccentColor = intPreferencesKey("custom-accent-color")
+        private val quickLessonGesture = booleanPreferencesKey("quick-lesson-gesture")
+        private val homeTimetable = booleanPreferencesKey("home-timetable")
+        private val homeAssignments = booleanPreferencesKey("home-assignments")
+        private val silenceDuringLessons = booleanPreferencesKey("silence-during-lessons")
+        private val homeAssignmentsFirst = booleanPreferencesKey("home-assignments-first")
+        private val homeWidgetsKey = stringPreferencesKey("home-widgets")
+        private val homeWidgetSizesKey = stringPreferencesKey("home-widget-sizes")
+        private val schoolClassKey = stringPreferencesKey("school-class")
+        private val studentNameKey = stringPreferencesKey("student-name")
+        private val profileSetupCompleteKey = booleanPreferencesKey("profile-setup-complete")
+        private val calculatorHistoryKey = stringPreferencesKey("calculator-history")
+        private val awayDaysKey = stringPreferencesKey("away-days")
+        private val customHomeWidgetTitleKey = stringPreferencesKey("custom-home-widget-title")
+        private val customHomeWidgetBodyKey = stringPreferencesKey("custom-home-widget-body")
+        private val assignmentViewKey = stringPreferencesKey("assignment-view")
+        private val gradeScaleKey = intPreferencesKey("grade-scale")
+        private val extraClassesKey = stringPreferencesKey("extra-classes")
+
+        private val backupStrings = listOf(theme, language, homeWidgetsKey, homeWidgetSizesKey, schoolClassKey,
+            studentNameKey, calculatorHistoryKey, awayDaysKey, customHomeWidgetTitleKey, customHomeWidgetBodyKey,
+            assignmentViewKey, extraClassesKey)
+        private val backupBooleans = listOf(motion, haptics, quickLessonGesture, homeTimetable, homeAssignments,
+            silenceDuringLessons, homeAssignmentsFirst, profileSetupCompleteKey)
+        private val backupInts = listOf(accent, customAccentColor, gradeScaleKey)
+
+        internal fun validateBackupSettings(values: JSONObject) {
+            decodeBackupSettings(values)
+        }
+
+        private fun decodeBackupSettings(values: JSONObject): StoredPreferences = mutablePreferencesOf().apply {
+            restoreValues(values, backupStrings)
+            restoreValues(values, backupBooleans)
+            restoreValues(values, backupInts)
+        }.toPreferences()
+
+        private inline fun <reified T : Any> MutablePreferences.restoreValues(
+            values: JSONObject, keys: List<StoredPreferences.Key<T>>,
+        ) {
+            for (key in keys) {
+                if (!values.has(key.name)) continue
+                val value = values.opt(key.name)
+                require(value is T) { "Invalid backup setting type: ${key.name}" }
+                this[key] = value
+            }
+        }
+    }
+
     private val data = store.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }
@@ -151,21 +185,9 @@ class PreferencesStore(context:Context) {
         }
     }
 
-    internal suspend fun restoreSettings(values: org.json.JSONObject) {
-        val allowed = listOf(theme, language, motion, haptics, accent, customAccentColor,
-            quickLessonGesture, homeTimetable, homeAssignments, silenceDuringLessons,
-            homeAssignmentsFirst, homeWidgetsKey, homeWidgetSizesKey, schoolClassKey,
-            studentNameKey, profileSetupCompleteKey, calculatorHistoryKey, awayDaysKey,
-            customHomeWidgetTitleKey, customHomeWidgetBodyKey, extraClassesKey, gradeScaleKey, assignmentViewKey)
-            .map { it.name }.toSet()
-        store.edit { target ->
-            target.clear()
-            for (name in allowed) when (val value = values.opt(name)) {
-                is String -> target[stringPreferencesKey(name)] = value
-                is Boolean -> target[booleanPreferencesKey(name)] = value
-                is Int -> target[intPreferencesKey(name)] = value
-            }
-        }
+    internal suspend fun restoreSettings(values: JSONObject) {
+        val restored = decodeBackupSettings(values)
+        store.updateData { restored }
     }
 
     suspend fun saveAssignmentView(view: String) { store.edit { it[assignmentViewKey] = view } }

@@ -27,7 +27,7 @@ case "$mode" in
         variant=release
         # Separate invocation guarantees this completes before release task execution.
         ./gradlew --no-daemon :app:verifyReleaseSigning
-        ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+        ./gradlew --no-daemon -PlessonRustOcr=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
         ;;
 esac
 mkdir -p artifacts

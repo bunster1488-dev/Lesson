@@ -145,28 +145,22 @@ fun Modifier.lessonReflectiveEdge(
     }
 }
 
-/** A subtle, slightly heavier upper contour for outlined matte cards. */
-fun Modifier.lessonTopRim(color: Color, cornerRadiusDp: Float): Modifier = drawWithCache {
-    val width = 1.35.dp.toPx()
-    val inset = 0.5.dp.toPx()
+/** A subtle, slightly heavier upper contour for cards and the dock. */
+fun Modifier.lessonTopRim(color: Color, cornerRadiusDp: Float, widthDp: Float = 1.35f): Modifier = drawWithCache {
+    val width = widthDp.dp.toPx()
+    val inset = width / 2f
+    val frame = Size((size.width - width).coerceAtLeast(0f), (size.height - width).coerceAtLeast(0f))
     val radius = CornerRadius(
-        (cornerRadiusDp.dp.toPx() - inset).coerceAtLeast(0f)
-            .coerceAtMost((size.minDimension - width).coerceAtLeast(0f) / 2f),
+        (cornerRadiusDp.dp.toPx() - inset).coerceIn(0f, frame.minDimension / 2f),
     )
-    val rim = Path().apply {
-        moveTo(inset, inset + radius.y)
-        quadraticTo(inset, inset, inset + radius.x, inset)
-        lineTo(size.width - inset - radius.x, inset)
-        quadraticTo(size.width - inset, inset, size.width - inset, inset + radius.y)
-    }
     val brush = Brush.verticalGradient(
         colors = listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0.08f), Color.Transparent),
         startY = inset,
-        endY = (inset + radius.y * 1.65f).coerceAtLeast(inset + 1f),
+        endY = inset + (radius.y * 1.65f).coerceIn(1f, frame.height.coerceAtLeast(1f)),
     )
     onDrawWithContent {
         drawContent()
-        drawPath(rim, brush, style = Stroke(width = width, cap = StrokeCap.Round))
+        drawRoundRect(brush, Offset(inset, inset), frame, radius, style = Stroke(width))
     }
 }
 

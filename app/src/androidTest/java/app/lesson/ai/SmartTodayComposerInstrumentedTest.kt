@@ -1,0 +1,341 @@
+package app.lesson.ai
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.FileProvider
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.lesson.data.BookEntity
+import app.lesson.data.LessonDatabase
+import app.lesson.ui.LessonTheme
+import app.lesson.ui.LocalWords
+import app.lesson.ui.Preferences
+import app.lesson.ui.Words
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SmartTodayComposerInstrumentedTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun cameraGalleryAndTemporaryDocumentReachTheDraftWhileTyping() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixturesDir = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val original = fixturesDir.listFiles().orEmpty().map { it.name }.toSet()
+        val attachmentsDir = File(context.filesDir, "chat-attachments")
+        val originalCopies = attachmentsDir.listFiles().orEmpty().map { it.name }.toSet()
+        val photo = File.createTempFile("study-gallery-", ".jpg", fixturesDir)
+        val document = File(fixturesDir, "study-composer-fixture.txt")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+        val fileUri = FileProvider.getUriForFile(context, "${context.packageName}.files", document)
+        val actions = mutableListOf<String>()
+        try {
+            val bitmap = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(android.graphics.Color.BLUE)
+                photo.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            document.writeText("Research notes for the test.")
+            val photoBytes = photo.readBytes()
+            val registry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?,
+                ) {
+                    val result = when (contract) {
+                        is ActivityResultContracts.TakePicture -> {
+                            actions += "camera"
+                            val target = requireNotNull(input as? Uri)
+                            context.contentResolver.openOutputStream(target).use { requireNotNull(it).write(photoBytes) }
+                            Intent()
+                        }
+                        is ActivityResultContracts.PickVisualMedia -> {
+                            actions += "gallery"
+                            Intent().setData(uri)
+                        }
+                        is ActivityResultContracts.OpenMultipleDocuments -> {
+                            actions += "file"
+                            Intent().setData(fileUri)
+                        }
+                        else -> error("Unexpected activity result contract: $contract")
+                    }
+                    Handler(Looper.getMainLooper()).post { dispatchResult(requestCode, Activity.RESULT_OK, result) }
+                }
+            }
+            val owner = object : ActivityResultRegistryOwner {
+                override val activityResultRegistry: ActivityResultRegistry = registry
+            }
+            compose.setContent {
+                CompositionLocalProvider(LocalWords provides Words("en"), LocalActivityResultRegistryOwner provides owner) {
+                    LessonTheme(Preferences(reducedMotion = true)) {
+                        LessonChatScreen(
+                            onManageProvider = {},
+                            smartToday = SmartTodayTutorContext(95L, 0, null, "Math", "Triangles", 10),
+                        )
+                    }
+                }
+            }
+
+            compose.onNodeWithTag("lesson-chat-input").performClick().performTextInput("Read my worksheet")
+            compose.onNodeWithContentDescription("Textbook").assertIsDisplayed()
+            fun attach(action: String) {
+                compose.onNodeWithContentDescription("Add an attachment").performClick()
+                compose.onNodeWithText(action).assertIsDisplayed().performClick()
+            }
+            attach("Take a photo")
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Photo").fetchSemanticsNodes().size == 1 }
+            attach("Choose a photo")
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Photo").fetchSemanticsNodes().size == 2 }
+            attach("Attach a file")
+            // A narrow display may keep the last chip offscreen. Its private copy still must exist.
+            compose.waitUntil(5_000) { attachmentsDir.listFiles().orEmpty().any { it.name !in originalCopies && it.length() == document.length() } }
+            val copied = attachmentsDir.listFiles().orEmpty().single { it.name !in originalCopies }
+            assertEquals(document.readText(), copied.readText())
+            compose.runOnIdle { assertEquals(listOf("camera", "gallery", "file"), actions.toList()) }
+            compose.onNodeWithText("Read my worksheet").assertIsDisplayed()
+        } finally {
+            fixturesDir.listFiles().orEmpty().filterNot { it.name in original }.forEach(File::delete)
+            attachmentsDir.listFiles().orEmpty().filterNot { it.name in originalCopies }.forEach(File::delete)
+        }
+    }
+
+    @Test fun rendersTheRequestedPicturesFromLaterPdfPages() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val file = File.createTempFile("study-pages-", ".pdf", folder)
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        try {
+            val colors = listOf(Color.GRAY, Color.MAGENTA, Color.RED, Color.BLACK, Color.GREEN, Color.BLUE)
+            val pdf = PdfDocument()
+            try {
+                colors.forEachIndexed { index, color ->
+                    val page = pdf.startPage(PdfDocument.PageInfo.Builder(160, 120, index + 1).create())
+                    page.canvas.drawColor(color)
+                    pdf.finishPage(page)
+                }
+                file.outputStream().use(pdf::writeTo)
+            } finally {
+                pdf.close()
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val bookId = db.dao().upsertBook(BookEntity(title = "Picture atlas.pdf", uri = uri.toString(), mimeType = "application/pdf"))
+            val indices = listOf(2, 4, 5)
+            val sources = indices.map { AiSourceRef(AiSourceKind.TEXTBOOK, bookId.toString(), "Picture atlas", AiPage(it)) }
+            val images = renderBookPageImages(context, db, sources, AtomicBoolean(false), limit = 3)
+            assertEquals(indices.map { bookId to it }, images.keys.toList())
+            indices.forEach { index ->
+                val image = images.getValue(bookId to index)
+                assertEquals(index + 1, image.pageNumber)
+                val bitmap = requireNotNull(BitmapFactory.decodeByteArray(image.jpegBytes, 0, image.jpegBytes.size))
+                try {
+                    val sample = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
+                    val expected = colors[index]
+                    assertTrue(kotlin.math.abs(Color.red(sample) - Color.red(expected)) <= 4)
+                    assertTrue(kotlin.math.abs(Color.green(sample) - Color.green(expected)) <= 4)
+                    assertTrue(kotlin.math.abs(Color.blue(sample) - Color.blue(expected)) <= 4)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } finally {
+            db.close()
+            file.delete()
+        }
+    }
+
+    @Test fun searchesAnUnindexedLibraryPdfWithoutSelectingIt() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val file = File.createTempFile("study-library-index-", ".pdf", folder)
+        val db = Room.inMemoryDatabaseBuilder(context, LessonDatabase::class.java).build()
+        try {
+            val pdf = PdfDocument()
+            try {
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(480, 320, 1).create())
+                val text = android.graphics.Paint().apply { textSize = 22f }
+                page.canvas.drawText("Vector orthogonality is a property of perpendicular directions.", 20f, 70f, text)
+                pdf.finishPage(page)
+                file.outputStream().use(pdf::writeTo)
+            } finally {
+                pdf.close()
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val book = db.dao().upsertBook(BookEntity(title = "New lesson.pdf", uri = uri.toString()))
+            val sources = AiLibraryContext(context, db).searchStudyLibrary("Explain vector orthogonality", "", null)
+            assertTrue(sources.any { it.bookId == book && it.text.contains("orthogonality", ignoreCase = true) })
+            assertEquals(app.lesson.data.BookTextIndexStatus.READY, db.dao().bookTextIndex(book)?.status)
+        } finally {
+            db.close()
+            file.delete()
+        }
+    }
+
+    @Test fun usesLibraryPdfAtTheStartAndForSmartTodayFollowUps() = checksAutomaticTextbookSearch(inSession = true)
+
+    @Test fun usesLibraryPdfForOrdinaryStudyQuestionsAndFollowUps() = checksAutomaticTextbookSearch(inSession = false)
+
+    private fun checksAutomaticTextbookSearch(inSession: Boolean) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = LessonDatabase.get(context).dao()
+        val tutor = SmartTodayTutorContext(System.currentTimeMillis(), 0, null, "Physics", "Read about refraction", 10)
+        val store = LessonChatStore(context)
+        val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val file = File.createTempFile("study-library-local-", ".pdf", folder)
+        val phrase = "Refraction changes the direction of a light ray."
+        val title = "Lesson optics fixture"
+        val pdf = PdfDocument()
+        try {
+            val page = pdf.startPage(PdfDocument.PageInfo.Builder(480, 320, 1).create())
+            page.canvas.drawText(phrase, 20f, 70f, android.graphics.Paint().apply { textSize = 22f })
+            pdf.finishPage(page)
+            file.outputStream().use(pdf::writeTo)
+        } finally {
+            pdf.close()
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val book = BookEntity(title = "$title.pdf", uri = uri.toString())
+        val bookId = runBlocking { dao.upsertBook(book) }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalWords provides Words("en")) {
+                    LessonTheme(Preferences(reducedMotion = true)) {
+                        LessonChatScreen(
+                            onManageProvider = {}, initialChatId = tutor.chatId,
+                            smartToday = tutor.takeIf { inSession },
+                        )
+                    }
+                }
+            }
+            fun checkedAnswer(find: (ChatTurn) -> Boolean) {
+                val answer = { runBlocking {
+                    store.chats.first().firstOrNull { it.id == tutor.chatId }?.turns
+                        ?.singleOrNull { find(it) && it.answer.isNotBlank() }
+                } }
+                compose.waitUntil(10_000) { answer() != null }
+                val turn = requireNotNull(answer())
+                assertTrue(turn.answer.contains(phrase))
+                val source = turn.context.sources.single()
+                assertEquals(bookId.toString(), source.objectId)
+                assertEquals(0, source.page?.pdfIndex)
+            }
+            if (inSession) checkedAnswer { it.tutorOpening }
+            val questions = if (inSession) {
+                listOf("Help me with my homework", "I need to get ready for the test", "Where should I start?")
+            } else listOf("How does refraction work?", "Explain that in simpler words", "Why?")
+            for (question in questions) {
+                compose.onNodeWithTag("lesson-chat-input").performTextInput(question)
+                compose.onNodeWithContentDescription("Send").performClick()
+                checkedAnswer { it.question == question }
+            }
+        } finally {
+            runBlocking { dao.deleteBook(book.copy(id = bookId)) }
+            file.delete()
+        }
+    }
+
+    @Test fun sentPhotoShowsTheRecipientAndDoesNotGrantStudyContextAccess() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tutor = SmartTodayTutorContext(System.currentTimeMillis(), 0, null, "Private subject", "Private assignment", 10)
+        val store = LessonChatStore(context)
+        val provider = "Photo consent test"
+        val folder = File(context.filesDir, "chat-images").apply { mkdirs() }
+        val file = File.createTempFile("photo-consent-", ".jpg", folder)
+        try {
+            // This fixture uses a closed loopback port and carries no real provider credentials.
+            RemoteAiConfigStore.saveNamed(context, provider, "https://127.0.0.1:1/v1", "vision-fixture", "fixture-only")
+            runBlocking {
+                store.setContext(tutor.chatId, AiStudyContext(topic = "Private notes",
+                    textbook = ChatTextbook(901, sendFullPdf = true)))
+            }
+            val bitmap = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.BLUE)
+                file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val owner = object : ActivityResultRegistryOwner {
+                override val activityResultRegistry = object : ActivityResultRegistry() {
+                    override fun <I, O> onLaunch(
+                        requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
+                        options: ActivityOptionsCompat?,
+                    ) {
+                        check(contract is ActivityResultContracts.PickVisualMedia)
+                        Handler(Looper.getMainLooper()).post {
+                            dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(uri))
+                        }
+                    }
+                }
+            }
+            var broadAccessChanged = false
+            compose.setContent {
+                CompositionLocalProvider(LocalWords provides Words("en"), LocalActivityResultRegistryOwner provides owner) {
+                    LessonTheme(Preferences(reducedMotion = true)) {
+                        LessonChatScreen(
+                            onManageProvider = {}, smartToday = tutor,
+                            smartTodayActions = SmartTodayTutorActions(chatModelId = "named:$provider",
+                                webResearch = true, onCloudAccess = { broadAccessChanged = true }),
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("Add an attachment").performClick()
+            compose.onNodeWithText("Choose a photo").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Send shares this photo and message with", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("lesson-chat-input").performTextInput("Read this photo")
+            compose.onNodeWithContentDescription("Send").performClick()
+            val savedTurn = { runBlocking {
+                store.chats.first().firstOrNull { it.id == tutor.chatId }?.turns
+                    ?.singleOrNull { it.question == "Read this photo" }
+            } }
+            compose.waitUntil(5_000) { savedTurn() != null }
+            val saved = requireNotNull(savedTurn())
+            assertTrue(saved.attachments.isDirectPhotoMessage())
+            assertEquals(AiStudyContext(language = "en"), saved.context)
+            compose.runOnIdle { assertTrue(!broadAccessChanged) }
+            compose.onNodeWithText("Allow", substring = false).assertDoesNotExist()
+        } finally {
+            RemoteAiConfigStore.deleteNamed(context, provider)
+            file.delete()
+        }
+    }
+
+}

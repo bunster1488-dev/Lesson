@@ -4,6 +4,7 @@ package app.lesson.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -42,10 +43,16 @@ internal fun LessonMainHeader(title: String, detail: String?, actions: @Composab
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            if (detail != null) Text(detail, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (detail != null) {
+                val scheme = MaterialTheme.colorScheme
+                val dateInk = accentAgainst(scheme.primary, scheme.background, 4.5f)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(5.dp).background(dateInk, CircleShape))
+                    Text(detail, style = MaterialTheme.typography.labelMedium, color = dateInk)
+                }
+            }
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }

@@ -1,5 +1,9 @@
 # Lesson Wear · Xiaomi Smart Band 9 Pro CN
 
+## LessWear 0.2.46
+
+The clock starts with local time, appearance, and the last saved timetable before any connection. Tap **Connect phone** on the clock to enable timetable sync, queued chat, and phone signals for the current app session. Connection status comes from Xiaomi XMS. The selected sections can also connect independently. A fresh app process starts offline so opening the clock never automatically retries a firmware-level connection failure.
+
 ## LessWear 0.2.44
 
 The watch updates the countdown every second and reuses the current timetable day and lesson or break until the relevant boundary. A new schedule, a clock change, or returning to the clock refreshes the display.
@@ -38,9 +42,9 @@ From **Signals**, the band can create one-time alarms and reminders. In **Notes 
 
 In 0.2.33, hold a timetable row to edit an eligible lesson or extra class. For a recurring extra class, start and end change for the selected weekday. Editing the name changes the series. The separate Study shelf receives the last explicitly shared notes, TXT/Markdown text, or compressed photos. Android confirms a transfer after the band saves the shelf and returns its receipt. An explicit share requests the Study page through Xiaomi XMS. A pending shelf can be delivered again when the receiver becomes available.
 
-0.2.29 refreshes the clock, timetable, and AI chat for the Band 9 Pro, adds Study from the clock, and lets you request timetable edits through the phone. 0.2.28 fixes the symbols keyboard. 0.2.27 added separate wrist-created chats and on-band text entry. The 0.2.24 hardware run verified timetable and diagnostics. Lesson XMS uses `app.lesson.wearxms` on Android and Vela, while offline 0.2.18 uses `app.lesson`. Install the matching Android companion alongside standard Lesson. To receive the timetable, open **Расписание → Включить обмен** and stay on the timetable or clock while refreshing on Android. The timetable wraps long titles and shows the room on its own line. It shows whether the watch is waiting for the phone or has saved a timetable and displays the local XMS send result for the reply.
+0.2.29 refreshes the clock, timetable, and AI chat for the Band 9 Pro, adds Study from the clock, and lets you request timetable edits through the phone. 0.2.28 fixes the symbols keyboard. 0.2.27 added separate wrist-created chats and on-band text entry. The 0.2.24 hardware run verified timetable and diagnostics. Lesson XMS uses `app.lesson.wearxms` on Android and Vela, while offline 0.2.18 uses `app.lesson`. Install the matching Android companion alongside standard Lesson. To receive the timetable, open **Расписание → Включить обмен** and stay on the timetable while refreshing on Android. The timetable wraps long titles and shows the room on its own line. It shows whether the watch is waiting for the phone or has saved a timetable and displays the local XMS send result for the reply.
 
-**Расписание → Проверка связи → Начать** opens a separate manual diagnostic page. It expects a synthetic PING and the exact test text `Lesson link test` from the Android **Проверить связь (PING)** action. To resume timetable transfer, return to the timetable or clock.
+**Расписание → Проверка связи → Начать** opens a separate manual diagnostic page. It expects a synthetic PING and the exact test text `Lesson link test` from the Android **Проверить связь (PING)** action. To resume timetable transfer, return to the timetable.
 
 ## Wrist layout
 
@@ -52,7 +56,7 @@ Timetable sync carries the phone's light, dark or AMOLED theme, accent, language
 
 Enable Wear AI Chat once in **Settings → Lesson Wear** in the matching Android build. On the band, open **AI** and tap an AI command. Lesson starts its receiver automatically, and the band connects without opening a conversation. Lesson reads school data and runs AI on the phone. Cloud AI requires its own Wear opt-in and a configured phone provider.
 
-The band saves one pending command for up to two hours and retries the same request when the phone becomes available while Chat, Clock, or Timetable is visible. It also resumes on reopening Lesson Wear after the band app was closed. The phone replays a completed request for up to 24 hours without repeating generation. The band saves a received answer for two minutes and restores it only after confirming the same Wear chat on the phone. Disabling or resetting Wear chat revokes replies in the previous context. Timetable sync can continue while Chat is open.
+The band saves one pending command for up to two hours and retries the same request when the phone becomes available while a connected section such as Chat or Timetable is visible. It also resumes on reopening Lesson Wear after the band app was closed. The phone replays a completed request for up to 24 hours without repeating generation. The band saves a received answer for two minutes and restores it only after confirming the same Wear chat on the phone. Disabling or resetting Wear chat revokes replies in the previous context. Timetable sync can continue while Chat is open.
 
 **New chat** creates a separate conversation on the band. Use the grouped keyboard, the nine-key keypad or an editable starter. The nine-key keypad opens the letter chooser just above the selected row. Both keyboards support English, Russian (including ё) and Romanian (including ă, â, î, ș and ț). You can switch languages and layouts while typing. Review the text before sending. The band accepts up to 120 UTF-16 units and 360 UTF-8 bytes of text in one question.
 

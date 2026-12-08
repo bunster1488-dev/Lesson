@@ -64,10 +64,13 @@ internal object WearPresence {
     }
 
     private fun associationRequest(context: Context): AssociationRequest {
-        val bondedBand = runCatching {
+        val bondedBand = try {
             context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices
                 ?.singleOrNull { bandName.matcher(it.name.orEmpty()).matches() }
-        }.getOrNull()
+        } catch (_: SecurityException) {
+            // The system chooser can still find an advertising band without app Bluetooth access.
+            null
+        }
         val request = AssociationRequest.Builder()
         if (bondedBand != null) {
             // The system can offer a bonded device by address even when it is not advertising over BLE.
@@ -110,7 +113,7 @@ internal object WearPresence {
     }
 
     fun disable(context: Context) {
-        if (!supported(context)) return
+        if (Build.VERSION.SDK_INT < 31 || !supported(context)) return
         val prefs = preferences(context)
         val id = prefs.getInt(ASSOCIATION, 0)
         val address = prefs.getString(ADDRESS, null)

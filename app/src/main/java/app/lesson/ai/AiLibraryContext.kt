@@ -5,17 +5,78 @@ import android.net.Uri
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lesson.data.BookEntity
 import app.lesson.data.BookTextIndexStatus
+import app.lesson.data.BookTextPage
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonRepository
 import app.lesson.data.HomeworkEntity
 import app.lesson.data.hasDeadline
 import app.lesson.library.LocalDocumentText
+import app.lesson.library.DocumentTextExtraction
 import app.lesson.lesscards.LessCardsCardEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+
+private enum class BookTargetKind { PRINTED_PAGE, PDF_PAGE, SECTION }
+
+private data class BookTarget(val kind: BookTargetKind, val number: String) {
+    val pdfOrdinal get() = if (kind == BookTargetKind.SECTION) null else number.toIntOrNull()
+
+    fun match(notes: List<StudyNote>, ocr: Boolean = false): StudySnippet? {
+        if (kind == BookTargetKind.SECTION) return notes.firstNotNullOfOrNull { note ->
+            val excerpt = NotesRetriever.sectionExcerpt(number, note) ?: return@firstNotNullOfOrNull null
+            excerpt.copy(ocr = ocr, explicitRef = excerpt.ref()?.copy(section = number))
+        }
+        val printed = if (kind == BookTargetKind.PRINTED_PAGE) notes.firstOrNull { hasPrintedPage(it.text, number) } else null
+        val note = printed ?: notes.firstOrNull { it.pageNumber == pdfOrdinal } ?: return null
+        return StudySnippet(note.id, note.title, note.text.take(AiContextEngine.MAX_EXCERPT), note.bookId, note.pageNumber,
+            printedPage = number.takeIf { printed != null }, ocr = ocr)
+    }
+}
+
+private const val pageWord = """(?:стр(?:аниц(?:[ауыей]|ах|ами|ам)?)?\.?|с\.|pages?|p\.|pag\.?|pagin(?:a|ă|i|ile))"""
+private const val sectionWord = """(?:§{1,2}|параграф[ауеомы]*|раздел[ауеомы]*|sections?|paragraphs?|paragraf(?:ul|ele|e)?)"""
+private const val targetNumber = """[0-9]{1,6}(?:\.[0-9]{1,3}){0,3}(?![0-9]|\.[0-9])"""
+private const val targetRange = """[ \t]*[-–—][ \t]*"""
+private const val targetItem = """$targetNumber(?:$targetRange$targetNumber)?"""
+private val bookTargetMention = Regex(
+    """(?iu)(?<![\p{L}\d])(?:($sectionWord)|(pdf\s+$pageWord|$pageWord\s+pdf)|$pageWord)""" +
+        """(?!\p{L})\s*[:№]?\s*($targetItem(?:(?:[ \t]*[,/&][ \t]*|[ \t]+(?:and|и|și|si)[ \t]+)$targetItem)*)""",
+)
+private val bookTargetItem = Regex("""($targetNumber)(?:$targetRange($targetNumber))?""")
+private val bookSectionNumber = Regex("""[0-9]{1,3}(?:\.[0-9]{1,3}){0,3}""")
+
+private fun requestedBookTargets(text: String): List<BookTarget> = sequence {
+    for (mention in bookTargetMention.findAll(text.take(4000))) {
+        val (section, pdfPage, items) = mention.destructured
+        val kind = when {
+            section.isNotEmpty() -> BookTargetKind.SECTION
+            pdfPage.isNotEmpty() -> BookTargetKind.PDF_PAGE
+            else -> BookTargetKind.PRINTED_PAGE
+        }
+        for (item in bookTargetItem.findAll(items)) {
+            val (first, last) = item.destructured
+            val start = first.toIntOrNull()
+            val end = last.toIntOrNull()
+            if (start != null && end != null && start in 1..end) {
+                for (number in start..minOf(end, start + NotesRetriever.MAX_SOURCES - 1)) {
+                    yield(BookTarget(kind, number.toString()))
+                }
+            } else {
+                yield(BookTarget(kind, first))
+                if (last.isNotEmpty()) yield(BookTarget(kind, last))
+            }
+        }
+    }
+}.mapNotNull { target ->
+    if (target.kind == BookTargetKind.SECTION) target.takeIf { bookSectionNumber.matches(it.number) }
+    else target.pdfOrdinal?.takeIf { it in 1..100_001 }?.let { target.copy(number = it.toString()) }
+}.distinct().take(NotesRetriever.MAX_SOURCES).toList()
+
+internal fun hasExplicitWholeBookTargets(question: String): Boolean = requestedBookTargets(question).isNotEmpty()
 
 /** Resolves references against the current local library. Deleted sources are never sent. */
 internal class AiLibraryContext(private val app: Context, private val database: LessonDatabase) {
@@ -107,9 +168,129 @@ internal class AiLibraryContext(private val app: Context, private val database: 
             NotesRetriever.select(query, candidates).distinctBy { it.sourceId }
         }
 
+    suspend fun readChatTextbooks(
+        context: AiStudyContext, question: String, topic: String, subjectId: Long?, includeImageOnlyPages: Boolean,
+    ): List<StudySnippet> {
+        val bookId = context.textbook?.id
+        val selectedPage = context.sources.firstOrNull {
+            it.kind == AiSourceKind.TEXTBOOK && it.objectId == bookId?.toString()
+        }?.page?.pdfIndex
+        val matches = bookId?.let {
+            searchWholeBook(it, question, topic, selectedPage, includeImageOnlyPages)
+        }.orEmpty()
+        if (bookId != null && hasExplicitWholeBookTargets(question)) return matches
+        return (matches + searchStudyLibrary(question, topic, subjectId, searchedBookId = bookId))
+            .distinctBy(StudySnippet::sourceId).take(NotesRetriever.MAX_SOURCES)
+    }
+
+    suspend fun searchStudyLibrary(
+        question: String, assignment: String, subjectId: Long?, searchedBookId: Long? = null,
+    ): List<StudySnippet> =
+        withContext(Dispatchers.IO) {
+            val terms = (homeworkPageTerms(question) + homeworkPageTerms(assignment))
+                .filterNot { it in setOf("учебнику", "найди", "поищи", "посмотри", "textbooks", "search", "look", "manualul") }
+                .distinct().take(8)
+            val query = "$question\n$assignment"
+            suspend fun candidates(scope: Long?) =
+                terms.flatMap { repository.searchBookText(it, subjectId = scope, limit = 40) }
+
+            val focused = if (subjectId == null) emptyList() else candidates(subjectId)
+            val pages = (focused + candidates(null)).distinctBy { it.bookId to it.pageNumber }
+            val notes = pages.mapIndexed { index, page ->
+                StudyNote(index.toLong(), page.title, page.text, page.bookId, page.pageNumber)
+            }
+            val section = NotesRetriever.requestedSection(question) ?: NotesRetriever.requestedSection(assignment)
+            val headings = section?.let { value -> notes.mapNotNull { NotesRetriever.sectionExcerpt(value, it) } }.orEmpty()
+            val indexed = headings.ifEmpty { NotesRetriever.select(query, notes, wholeBook = true) }
+            if (indexed.isNotEmpty()) return@withContext indexed.take(NotesRetriever.MAX_SOURCES)
+
+            // Add the relevant books without a usable index on demand, using their saved read grants.
+            val dao = database.dao()
+            val unindexedBooks = dao.allBooks().filter { book ->
+                book.id != searchedBookId && book.isHomeworkPdf() &&
+                    (subjectId == null || book.subjectId == null || book.subjectId == subjectId)
+            }.sortedBy { it.subjectId != subjectId }
+            val recovered = mutableListOf<StudySnippet>()
+            var attempted = 0
+            for (book in unindexedBooks) {
+                if (attempted >= 2 || recovered.size >= NotesRetriever.MAX_SOURCES) break
+                currentCoroutineContext().ensureActive()
+                val index = dao.bookTextIndex(book.id)
+                if (index?.status == BookTextIndexStatus.READY && !index.truncated &&
+                    index.sourceUri == book.uri && index.sourceMimeType == book.mimeType) continue
+                attempted++
+                recovered += searchWholeBook(book.id, question, assignment)
+            }
+            recovered.distinctBy { it.sourceId }.take(NotesRetriever.MAX_SOURCES)
+        }
+
+    suspend fun searchWholeBook(
+        bookId: Long, question: String, assignment: String, selectedPage: Int? = null,
+        includeImageOnlyPages: Boolean = false,
+    ): List<StudySnippet> = withContext(Dispatchers.IO) {
+        val dao = database.dao()
+        val book = dao.book(bookId) ?: return@withContext emptyList()
+        val uri = Uri.parse(book.uri)
+        val index = dao.bookTextIndex(book.id)
+        if (index?.status != BookTextIndexStatus.READY || index.truncated ||
+            index.sourceUri != book.uri || index.sourceMimeType != book.mimeType) {
+            val extraction = LocalDocumentText.extract(app, uri, book.mimeType, book.title, wholeBook = true)
+            if (extraction is DocumentTextExtraction.Success) {
+                val pages = extraction.pages.map {
+                    BookTextPage(it.pageIndex + 1, it.text.take(BookTextPage.MAX_PAGE_CHARACTERS))
+                }
+                val truncated = extraction.truncated || extraction.pages.any { it.text.length > BookTextPage.MAX_PAGE_CHARACTERS }
+                if (pages.isNotEmpty()) repository.replaceBookTextIndex(book, BookTextIndexStatus.READY, pages, truncated)
+            }
+        }
+        val requested = requestedBookTargets(question)
+        val targets = requested.ifEmpty { requestedBookTargets(assignment) }
+        val indexed = dao.allIndexedPagesForBook(book.id).map {
+            StudyNote(book.id, book.title, it.text, book.id, it.pageNumber)
+        }
+        fun rank(notes: List<StudyNote>) = NotesRetriever.select("$question\n$assignment", notes, wholeBook = true)
+        val indexedMatches = targets.associateWith { target ->
+            currentCoroutineContext().ensureActive()
+            target.match(indexed)
+        }
+        val missing = targets.filter { indexedMatches[it] == null }
+        val indexedRanked = if (targets.isEmpty()) rank(indexed) else emptyList()
+        if (indexedRanked.isNotEmpty()) return@withContext indexedRanked
+        if (targets.isNotEmpty() && missing.isEmpty()) {
+            return@withContext indexedMatches.values.filterNotNull().distinctBy(StudySnippet::sourceId)
+        }
+
+        val pdf = book.isHomeworkPdf()
+        val anchors = missing.mapNotNull { it.pdfOrdinal?.minus(1) } + listOfNotNull(selectedPage)
+        val preferred = anchors + anchors.flatMap { page -> listOf(page - 1, page + 1) }
+        val scanned = if (pdf) LocalDocumentText.ocrPdfPages(app, uri, preferred).map {
+            StudyNote(book.id, book.title, it.text, book.id, it.pageIndex + 1)
+        } else emptyList()
+        // An image-only source needs a verified PDF position and a caller that can render the page.
+        val pdfPageCount by lazy {
+            try {
+                LocalDocumentText.openPdfRenderer(app, uri).use { it.pageCount }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                0
+            }
+        }
+        val exact = targets.mapNotNull { target ->
+            val ocrMatch = target.match(scanned, ocr = true)
+            ocrMatch?.takeIf { it.printedPage != null } ?: indexedMatches[target] ?: ocrMatch ?:
+                target.pdfOrdinal?.takeIf { includeImageOnlyPages && requested.isNotEmpty() && pdf && it <= pdfPageCount }?.let {
+                    StudySnippet(book.id, book.title, "", book.id, it)
+                }
+        }.distinctBy(StudySnippet::sourceId)
+        if (requested.isNotEmpty() || exact.isNotEmpty()) exact
+        else rank(indexed).ifEmpty { rank(scanned).map { it.copy(ocr = true) } }
+    }
+
     suspend fun resolve(
         question: String, context: AiStudyContext, supplied: List<AiSourceMaterial>, limit: Int = AiContextEngine.MAX_SELECTED,
         indexedOnly: Boolean = false,
+        illustratedPages: Set<Pair<Long, Int>> = emptySet(),
     ): List<StudySnippet> = withContext(Dispatchers.IO) {
         val section = if (indexedOnly) null else section(context, question)
         val selected = context.sources.distinctBy { it.id }.take(limit)
@@ -128,13 +309,19 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                         (LocalDocumentText.extract(app, Uri.parse(book.uri), book.mimeType, book.title) as? app.lesson.library.DocumentTextExtraction.Success)
                             ?.pages?.firstOrNull { it.pageIndex == page.pdfIndex }?.text
                     } else null
-                    val scanned = if (indexed.isNullOrBlank() && fromFile.isNullOrBlank() &&
+                    val hasPageImage = (book.id to page.pdfIndex) in illustratedPages
+                    val scanned = if (!hasPageImage && indexed.isNullOrBlank() && fromFile.isNullOrBlank() &&
                         (book.mimeType.equals("application/pdf", true) || book.title.endsWith(".pdf", true)))
                         LocalDocumentText.ocrPdfPage(app, Uri.parse(book.uri), page.pdfIndex) else null
-                    val extracted = indexed ?: fromFile ?: scanned ?: return@mapNotNull null
-                    val note = StudyNote(book.id, book.title, extracted, book.id, page.filePage)
-                    excerpt(question, context, note, ref.section ?: section.takeIf { limit == AiContextEngine.MAX_SELECTED })
-                        ?.copy(printedPage = page.printedLabel, ocr = scanned != null, explicitRef = ref)
+                    val extracted = indexed ?: fromFile ?: scanned
+                    val snippet = extracted?.let {
+                        val note = StudyNote(book.id, book.title, it, book.id, page.filePage)
+                        excerpt(question, context, note, ref.section ?: section.takeIf { limit == AiContextEngine.MAX_SELECTED })
+                    }
+                    if (snippet != null) snippet.copy(printedPage = page.printedLabel, ocr = scanned != null, explicitRef = ref)
+                    else if (hasPageImage) StudySnippet(book.id, book.title, "", book.id, page.filePage,
+                        printedPage = page.printedLabel, explicitRef = ref)
+                    else null
                 }
                 AiSourceKind.NOTE -> {
                     val note = id?.let { readNotes(it).singleOrNull() } ?: return@mapNotNull null

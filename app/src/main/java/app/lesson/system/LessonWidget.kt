@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.os.Bundle
 import android.graphics.Color
@@ -137,7 +138,9 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
                     views.setChronometer(R.id.widget_time, SystemClock.elapsedRealtime() + remaining * 1000L, format, true)
                 }
             }
-            val widgetTypeface = Typeface.create(applicationContext.resources.getFont(R.font.unbounded_variable), 650, false)
+            val font = applicationContext.resources.getFont(R.font.unbounded_variable)
+            val widgetTypeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(font, 650, false)
+                else Typeface.create(font, Typeface.BOLD)
             fun title(views: RemoteViews, id: Int, text: String, maxWidthDp: Int) {
                 val density = applicationContext.resources.displayMetrics.density
                 val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

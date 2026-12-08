@@ -102,7 +102,7 @@ class VisualLessonUiTest {
             compose.onNodeWithContentDescription("Full screen").assertIsDisplayed().performClick()
             compose.onNodeWithText("Close").assertIsDisplayed().performClick()
             compose.onNode(hasSetTextAction()).performTextInput("Show its cross-section.")
-            compose.onNodeWithText("Send").assertIsEnabled().performClick()
+            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
             val turn = runBlocking {
                 withTimeout(10_000) {
                     store.chats.first { chats ->
