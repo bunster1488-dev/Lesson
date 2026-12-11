@@ -74,7 +74,7 @@ export default {
       this.updateFields()
       if (this.field) this.refreshKeys()
     })
-    this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => {})
+    this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => {})
   },
   onHide() { this.stop() },
   onDestroy() { this.stop() },

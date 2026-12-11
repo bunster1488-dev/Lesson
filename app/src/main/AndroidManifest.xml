@@ -1,13 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <permission android:name="${applicationId}.permission.LESSON_BRIDGE" android:protectionLevel="signature" />
-    <uses-permission android:name="app.lesson.permission.LESSON_BRIDGE" />
-    <uses-permission android:name="app.lesson.wearxms.permission.LESSON_BRIDGE" />
     <!-- Xiaomi Mi Fitness / Xiaomi Wear host the XMS companion service. -->
     <queries>
-        <package android:name="app.lesson" />
-        <package android:name="app.lesson.wearxms" />
         <package android:name="com.xiaomi.wearable" />
         <package android:name="com.mi.health" />
         <intent>
@@ -23,7 +18,6 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
@@ -38,27 +32,15 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-    <application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:fullBackupContent="@xml/lesson_backup_rules" android:dataExtractionRules="@xml/lesson_data_extraction" android:label="${lessonLabel}" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.Lesson" android:supportsRtl="true">
-        <provider android:name=".system.WearBridgeProvider"
-            android:authorities="${applicationId}.wear-bridge"
-            android:exported="true"
-            android:permission="${applicationId}.permission.LESSON_BRIDGE" />
+    <application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:fullBackupContent="@xml/lesson_backup_rules" android:dataExtractionRules="@xml/lesson_data_extraction" android:label="Lesson" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.Lesson" android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/diary_capture_paths"/>
         </provider>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-        <activity android:name=".ui.WearConnectActivity"
-            android:exported="true"
-            android:permission="${applicationId}.permission.LESSON_BRIDGE" />
-        <service android:name=".system.WearChatReceiverService"
-            android:enabled="${wearLegacyEnabled}"
-            android:exported="true"
-            android:foregroundServiceType="connectedDevice"
-            android:permission="${applicationId}.permission.LESSON_BRIDGE"/>
+        <activity android:name=".ui.WearConnectActivity" android:exported="false" />
         <service android:name=".system.WearPresenceService"
-            android:enabled="${wearPresenceEnabled}"
             android:exported="true"
             android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE"
             tools:targetApi="31">
@@ -66,9 +48,6 @@
                 <action android:name="android.companion.CompanionDeviceService"/>
             </intent-filter>
         </service>
-        <service android:name=".system.WearChatHostService"
-            android:exported="true"
-            android:permission="${applicationId}.permission.LESSON_BRIDGE"/>
         <receiver android:name=".update.UpdateInstallStatusReceiver" android:exported="false" />
         <receiver android:name=".system.HomeworkSnoozeReceiver" android:exported="false" />
         <activity android:name=".alarmless.AlarmRingingActivity" android:exported="false" android:excludeFromRecents="true"/>

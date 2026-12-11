@@ -25,8 +25,8 @@ internal fun LessonHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         navigationIcon()
-        Text(title, Modifier.weight(1f).padding(start = 2.dp, end = 8.dp)
-            .lessonHeadingMarker().semantics { heading() }, color = colors.onBackground,
+        Text(title, Modifier.weight(1f).padding(start = 4.dp, end = 8.dp)
+            .semantics { heading() }, color = colors.onBackground,
             maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
         actions()
     }
@@ -36,10 +36,10 @@ internal fun LessonHeader(
 internal fun LessonMainHeader(title: String, detail: String?, actions: @Composable RowScope.() -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-            .padding(start = 8.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 8.dp).lessonHeadingMarker()) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
             if (detail != null) {
                 Text(
                     detail,

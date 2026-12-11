@@ -2,8 +2,6 @@ package app.lesson.ui
 
 import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,8 +20,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.lifecycleScope
-import app.lesson.system.WearBridgeProvider
-import app.lesson.system.WearChatReceiverService
+import app.lesson.system.WearConnection
 import app.lesson.system.WearChatRelay
 import app.lesson.system.WearPresence
 import app.lesson.system.WearScheduleWorker
@@ -38,11 +35,8 @@ class WearConnectActivity : ComponentActivity() {
     private var requestingAssociation by mutableStateOf(false)
     private var presenceConfigured by mutableStateOf(false)
     private var associationFailed by mutableStateOf(false)
-    private val chatSession get() = intent.getBooleanExtra(WEAR_CHAT_SESSION, false)
-    private val local get() = packageName == WearBridgeProvider.MAIN
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (WearChatReceiverService.hasPermission(this)) authorize()
-        else if (local) authorized = false
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) authorize() else authorized = false
     }
     private val picker = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         completeAssociation(result.resultCode == Activity.RESULT_OK && WearPresence.accept(this, result.data))
@@ -54,13 +48,9 @@ class WearConnectActivity : ComponentActivity() {
         presenceConfigured = WearPresence.configured(this)
         enableEdgeToEdge()
         setContent {
-            WearCompanionApp(
-                connectOnOpen = true,
-                language = intent.getStringExtra(WEAR_CONNECT_LANGUAGE),
-                onCloseConnection = ::finish,
-                chatSession = chatSession,
-                localConnection = if (local) ({ LocalConnection() }) else null,
-            )
+            WearConnectionPage(language = intent.getStringExtra(WEAR_CONNECT_LANGUAGE)) {
+                ConnectionContent()
+            }
         }
     }
 
@@ -71,7 +61,7 @@ class WearConnectActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if ((!local && !chatSession) || (local && authorized != null)) return
+        if (authorized != null) return
         beginAuthorization()
     }
 
@@ -86,17 +76,14 @@ class WearConnectActivity : ComponentActivity() {
     }
 
     private fun beginAuthorization() {
-        val missing = buildList {
-            if (!WearChatReceiverService.hasPermission(this@WearConnectActivity)) add(Manifest.permission.BLUETOOTH_CONNECT)
-            if (!local && Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (missing.isNotEmpty() && !askedForPermissions) {
+        if (WearConnection.hasBluetoothPermission(this)) {
+            authorize()
+        } else if (!askedForPermissions) {
             askedForPermissions = true
-            permissions.launch(missing.toTypedArray())
-        } else if (WearChatReceiverService.hasPermission(this)) authorize()
-        else if (local) authorized = false
+            permissions.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            authorized = false
+        }
     }
 
     private fun authorize() {
@@ -104,11 +91,10 @@ class WearConnectActivity : ComponentActivity() {
         starting = true
         lifecycleScope.launch {
             try {
-                val granted = WearScheduleWorker.authorize(this@WearConnectActivity, sendTimetable = false)
-                authorized = granted && (!local || WearBridgeProvider.selectTransport(this@WearConnectActivity, useLegacy = false))
+                authorized = WearScheduleWorker.authorize(this@WearConnectActivity)
                 if (authorized == true) {
-                    WearBridgeProvider.startChatRelay(this@WearConnectActivity)
-                    if (local && WearBridgeProvider.enabled(this@WearConnectActivity)) {
+                    WearConnection.startChatRelay(this@WearConnectActivity)
+                    if (WearConnection.enabled(this@WearConnectActivity)) {
                         WearScheduleWorker.refresh(this@WearConnectActivity, force = true)
                     }
                 }
@@ -140,7 +126,7 @@ class WearConnectActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun LocalConnection() {
+    private fun ConnectionContent() {
         val w = LocalWords.current
         Text(when (authorized) {
             true -> w.t("Lesson has access to your band.", "Lesson получил доступ к браслету.", "Lesson are acces la brățară.")

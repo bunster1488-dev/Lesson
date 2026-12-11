@@ -114,7 +114,7 @@ export default {
     this.stop()
     this.syncState = 'loading'
     const generation = this.generation
-    const load = () => sharedInterconnect(() => require('@system.interconnect'))
+    const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
     this.scheduleLink = openScheduleLink(storage, load, (saved, enabled, state, _ack, shelf) => {
       if (generation !== this.generation) return
       this.syncState = state

@@ -15,7 +15,7 @@ import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonTheme
 import app.lesson.ui.Preferences
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +42,7 @@ class LessonHeaderAppearanceTest {
             assertEquals("Header background at row $y", expected, pixels[pixels.width - 8, y].toArgb())
         }
         assertEquals("Header bottom edge", expected, pixels[pixels.width / 2, pixels.height - 1].toArgb())
-        assertTrue("Heading marker in the leading margin", (0 until pixels.height).any { y ->
+        assertFalse("The leading margin must be free of decorative ink", (0 until pixels.height).any { y ->
             (0 until pixels.width / 4).any { x -> pixels[x, y].toArgb() == marker.toArgb() }
         })
     }

@@ -20,8 +20,6 @@ val releaseAlias = signingValue("keyAlias", "LESSON_KEY_ALIAS")
 val releaseKeyPassword = signingValue("keyPassword", "LESSON_KEY_PASSWORD")
 val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseAlias, releaseKeyPassword).all { it != null }
 
-val wearCompanion = providers.gradleProperty("lessonWearCompanion").orNull == "true"
-
 val lessonRustOcr = providers.gradleProperty("lessonRustOcr").map(String::toBoolean).orElse(false)
 val nativeOcrLibraries = layout.buildDirectory.dir("lessonRustOcr/jniLibs")
 if (lessonRustOcr.get()) {
@@ -55,14 +53,11 @@ android {
         }
     }
     defaultConfig {
-        applicationId = if (wearCompanion) "app.lesson.wearxms" else "app.lesson"
-        manifestPlaceholders["lessonLabel"] = if (wearCompanion) "Lesson Wear XMS" else "Lesson"
-        manifestPlaceholders["wearLegacyEnabled"] = wearCompanion.toString()
-        manifestPlaceholders["wearPresenceEnabled"] = (!wearCompanion).toString()
+        applicationId = "app.lesson"
         minSdk = 26
         targetSdk = 36
-        versionCode = 128
-        versionName = if (wearCompanion) "9.11-wear-xms" else "9.11"
+        versionCode = 129
+        versionName = "9.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

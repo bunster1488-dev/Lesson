@@ -25,7 +25,6 @@ test('phone connection from the clock saves a timetable and receives live alarm 
   const values = new Map()
   const reports = []
   const frames = []
-  const links = []
   let alarmCount = 0
   let vibrations = 0
   const storage = {
@@ -47,20 +46,17 @@ test('phone connection from the clock saves a timetable and receives live alarm 
   }
   const link = openClockPhone(
     storage, () => ({ instance() { return native } }),
-    saved => reports.push(saved), state => links.push(state), count => { alarmCount = count }, () => { vibrations++ }
+    saved => reports.push(saved), count => { alarmCount = count }, () => { vibrations++ }
   )
   try {
     await nextTick(0)
     assert.equal(values.get('lesson-link-enabled-v1'), 'yes')
-    assert.deepEqual(links, [true])
     assert.equal(alarmCount, 1)
     assert.equal(vibrations, 1)
     for (const part of parts(body, 53)) native.onmessage({ data: part })
     assert.equal(reports.at(-1).revision, 53)
     assert.equal(decodeSaved(values.get('lesson-dated-schedule-v1')).value.days[0].lessons[0].subject, 'Математика')
     assert.ok(frames.some(frame => frame.messageType === 'SCHEDULE_ACK' && frame.revision === 53))
-    native.onclose()
-    assert.deepEqual(links, [true, false])
   } finally {
     link.stop()
   }
@@ -70,6 +66,39 @@ test('phone connection from the clock saves a timetable and receives live alarm 
 
 test('UTF-16 checksum agrees with Android for Cyrillic and a surrogate pair', () => {
   assert.equal(checksum('Привет 🌍'), '499d105e')
+})
+
+test('automatic schedule activation recovers from one native startup failure', () => {
+  const timers = new Map()
+  let timerId = 0
+  const runtime = {
+    module: { exports: {} },
+    require: name => require('../src/common/' + name.slice(2)),
+    setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId },
+    clearTimeout(id) { timers.delete(id) }
+  }
+  vm.runInNewContext(readFileSync(require.resolve('../src/common/schedule-link'), 'utf8'), runtime)
+  const native = { send() {} }
+  const states = []
+  let opens = 0
+  const storage = {
+    get({ key, success }) { success(key === 'lesson-link-enabled-v1' ? 'yes' : '') },
+    set() { assert.fail('The enabled flag was already saved') }
+  }
+  const link = runtime.module.exports.openScheduleLink(storage, () => ({
+    instance() {
+      if (++opens === 1) throw new Error('Native module is not ready')
+      return native
+    }
+  }), (_snapshot, _enabled, status) => states.push(status), false, undefined, true)
+  const [id, retry] = [...timers.entries()].find(([, timer]) => timer.delay === 2000)
+  timers.delete(id)
+  retry.fn()
+  assert.equal(opens, 2)
+  assert.deepEqual(states, ['failed', 'waiting'])
+  assert.equal(typeof native.onmessage, 'function')
+  link.stop()
+  assert.equal(native.onmessage, null)
 })
 
 test('an extra class uses its own edit reference on an editable date', () => {

@@ -2,15 +2,15 @@
 
 <img src="docs/brand/lesson-cover.png" alt="Lesson. Школьный день под рукой" width="880">
 
-<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.11/Lesson-9.11-universal.apk">
-  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.11 для Android" width="330">
+<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.12/Lesson-9.12-universal.apk">
+  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.12 для Android" width="330">
 </a>
 
-**[Предварительный выпуск 9.11](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.11)** · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
+**[Предварительный выпуск 9.12](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.12)** · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
 
 Android 8.0+ · Русский, română, English · Основные функции работают офлайн
 
-[Что нового в Lesson 9.11](docs/release-notes-9.11.md)
+[Что нового в Lesson 9.12](docs/release-notes-9.12.md)
 
 </div>
 
@@ -34,7 +34,7 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 ## 📲 Как установить и обновить
 
-1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.11. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.11).
+1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.12. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.12).
 2. Открой скачанный файл и подтверди установку в Android. При обновлении с предыдущего совместимого APK данные остаются в Lesson.
 3. Для следующих версий открой **Настройки → Обновления**. Здесь видны установленная версия, примечания и ручная проверка. Lesson автоматически выбирает компактный пакет для твоего устройства.
 
@@ -42,9 +42,9 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 ## ⌚ Lesson на Xiaomi Smart Band 9 Pro CN
 
-Браслет показывает текущий и следующий урок, кабинет и оставшееся время. Последнее принятое расписание доступно после отключения телефона. На совместимом канале доступны синхронизация с телефоном, заметки и учебные действия.
+Браслет показывает текущий и следующий урок, кабинет и оставшееся время. Последнее принятое расписание доступно после отключения телефона. При подключении к телефону доступны синхронизация, заметки и учебные действия.
 
-APK устанавливается на **телефон**, RPK — отдельно на **браслет**. Для **LessWear 0.2.47** нужна подходящая пара пакетов. Пакеты браслета доступны в [предварительном выпуске 9.8](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.8). Физическая приёмка этой версии ещё открыта. [Установка, каналы обмена и проверка связи](wear/lesson-band9pro/README.md)
+На телефон установи обычный **Lesson 9.12**. Для браслета доступен [Direct RPK 0.2.57](https://github.com/bunster1488-dev/Lesson/releases/download/v9.12/Lesson-Wear-direct-0.2.57.rpk). На телефоне открой **Меню → LessWear → Браслет**. Bluetooth-обмен этой пары на физическом браслете ещё предстоит подтвердить. [Подключение и проверка связи](docs/Wear/SCHEDULE_SYNC.md)
 
 ## 🧪 Что проверить после установки
 

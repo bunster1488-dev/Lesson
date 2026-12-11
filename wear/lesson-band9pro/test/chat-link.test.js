@@ -114,6 +114,35 @@ test('automatically handshakes without showing OPEN or its response, then correl
   assert.equal(timers.size, 0)
 })
 
+test('a confirmed phone context releases a queued question even when the OPEN reply was lost', () => {
+  const disk = memoryStorage()
+  const client = sample(createChatState(), { chatStore: createChatStore(disk.native) })
+  const opening = client.sent[0]
+  client.handle.askText('Explain this formula.')
+  const queued = disk.saved().pending
+  assert.equal(queued.selection, null)
+  assert.equal(client.sent.some(frame => frame.action === 'CUSTOM'), false)
+  client.select(selection)
+  const sent = client.sent.find(frame => frame.action === 'CUSTOM')
+  assert.equal(sent.requestId, queued.id)
+  assert.equal(sent.threadId, queued.threadId)
+  assert.equal(sent.selectionId, selection)
+  client.read('CHAT_RESPONSE', opening.requestId, paragraph('Lesson готов', 'CONTEXT'))
+  assert.equal(client.state.pending.id, queued.id)
+  client.read('CHAT_RESPONSE', sent.requestId, { ...paragraph('A real response would be displayed here.'), threadId: sent.threadId })
+  assert.equal(client.state.pending, null)
+  client.handle.stop()
+})
+
+test('a question typed after unsolicited phone confirmation skips an unanswered OPEN', () => {
+  const client = sample()
+  client.select(selection)
+  client.handle.request('EXPLAIN')
+  assert.equal(client.sent.at(-1).action, 'EXPLAIN')
+  assert.equal(client.sent.at(-1).selectionId, selection)
+  client.handle.stop()
+})
+
 test('resumes a pending user request across page reopen and cancels the original ID', () => {
   const first = sample()
   confirm(first)
@@ -428,13 +457,14 @@ test('receiver readiness resumes a pinned request without repeating it for an id
   assert.equal(resume.sent.length, afterReadiness)
 })
 
-test('an announcement during automatic OPEN waits for OPEN before transmitting the saved command', () => {
+test('a disabled context announcement does not release a saved command', () => {
   const client = sample()
   client.handle.request('EXPLAIN')
-  client.select(selection)
+  client.select(selection, false)
   assert.equal(client.sent.some(packet => packet.action === 'EXPLAIN'), false)
-  confirm(client)
-  assert.equal(client.sent.at(-1).action, 'EXPLAIN')
+  assert.equal(client.state.status, 'DISABLED')
+  assert.equal(client.state.pending.selection, null)
+  client.handle.stop()
 })
 
 test('clock and timetable pending-only startup leaves the chat channel idle when the queue is empty', () => {

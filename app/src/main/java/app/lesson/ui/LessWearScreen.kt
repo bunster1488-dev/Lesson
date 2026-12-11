@@ -59,7 +59,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.lesson.system.WearScheduleEdit
 import app.lesson.system.WearStudyStore
-import app.lesson.system.WearBridgeProvider
+import app.lesson.system.WearConnection
 import app.lesson.system.WearStudyStore.Delivery
 import app.lesson.system.WearStudyStore.Result
 import kotlinx.coroutines.CancellationException
@@ -90,7 +90,7 @@ internal fun LessWearScreen(onBack: () -> Unit, onOpenTimetable: (() -> Unit)? =
     var textImportFailed by remember { mutableStateOf(false) }
     var editor by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(LessWearPage.Band) }
-    var scheduledItems by remember { mutableStateOf(WearBridgeProvider.scheduledEnabled(context)) }
+    var scheduledItems by remember { mutableStateOf(WearConnection.scheduledEnabled(context)) }
     var scheduleEdits by remember { mutableStateOf(WearScheduleEdit.enabled(context)) }
     var savingScheduleEdits by remember { mutableStateOf(false) }
     var removeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -290,7 +290,7 @@ internal fun LessWearScreen(onBack: () -> Unit, onOpenTimetable: (() -> Unit)? =
                                     "Передаёт активные будильники и текст напоминаний по связи с браслетом.",
                                     "Partajează alarmele active și textul mementourilor prin conexiunea cu brățara."),
                             ) { checked ->
-                                WearBridgeProvider.setScheduledEnabled(context, checked)
+                                WearConnection.setScheduledEnabled(context, checked)
                                 scheduledItems = checked
                             }
                         }

@@ -1,8 +1,14 @@
 # Lesson Wear · Xiaomi Smart Band 9 Pro CN
 
+Use ordinary Lesson on Android and the direct Lesson RPK on the band. Both use `app.lesson` and must have matching signing certificates. Set up the connection in **Lesson → LessWear** after pairing in Mi Fitness. [Connection and verification](../../docs/Wear/SCHEDULE_SYNC.md)
+
+## LessWear 0.2.57
+
+The clock opens immediately. In Timetable, scroll through lessons for the selected day and use the arrows to change days. The clock progress bar updates between lesson boundaries. The saved AI question resumes once the phone confirms the chat context, with the original request and thread IDs.
+
 ## LessWear 0.2.47
 
-The launcher renders the local time and destinations independently of the clock and phone modules. Open **Clock** for the full clock, saved lesson and phone connection, or go directly to **Timetable** or **Alerts**. XMS and saved schedule parsing do not run on the first screen. Both regular package IDs keep their original signatures and data.
+The launcher renders the local time and destinations independently of the clock and phone modules. Open **Clock** for the full clock, saved lesson and phone connection, or go directly to **Timetable** or **Alerts**. XMS and saved schedule parsing do not run on the first screen. The direct package keeps its original signature and data.
 
 If the firmware reboots even on the first screen, a separate **Lesson Test** package can isolate a minimal Vela launch. It declares no native modules and does not replace Lesson. Report whether the reboot happens at the app icon, after opening Clock, or when connecting the phone.
 
@@ -42,7 +48,7 @@ Swipe from left to right on the main Lesson clock to close the app. The system B
 
 ## LessWear 0.2.37
 
-The direct build uses `app.lesson` and the ordinary Lesson APK. The compatible channel uses `app.lesson.wearxms` on both sides and needs the matching Android Wear XMS companion. Build the compatible channel from the same sources with its package set to `app.lesson.wearxms` and the display name set to `Lesson XMS`. Both channels require matching signing certificates across the APK and RPK.
+The direct build uses `app.lesson` and the ordinary Lesson APK. Older compatible builds used the separate `app.lesson.wearxms` package.
 
 From **Signals**, the band can create one-time alarms and reminders. In **Notes → LessCards**, it can add a card to an existing or new deck when the corresponding phone permissions are enabled. The AI menu uses the current lesson and indexed homework paragraphs. Its source button can open the original PDF page on the band.
 
@@ -60,7 +66,7 @@ Timetable sync carries the phone's light, dark or AMOLED theme, accent, language
 
 ## Wear AI Chat
 
-Enable Wear AI Chat once in **Settings → Lesson Wear** in the matching Android build. On the band, open **AI** and tap an AI command. Lesson starts its receiver automatically, and the band connects without opening a conversation. Lesson reads school data and runs AI on the phone. Cloud AI requires its own Wear opt-in and a configured phone provider.
+Enable Wear AI Chat in **LessWear** in ordinary Lesson on Android. On the band, open **AI** and tap an AI command. Lesson starts its receiver automatically, and the band connects without opening a conversation. Lesson reads school data and runs AI on the phone. Cloud AI requires its own Wear opt-in and a configured phone provider.
 
 The band saves one pending command for up to two hours and retries the same request when the phone becomes available while a connected section such as Chat or Timetable is visible. It also resumes on reopening Lesson Wear after the band app was closed. The phone replays a completed request for up to 24 hours without repeating generation. The band saves a received answer for two minutes and restores it only after confirming the same Wear chat on the phone. Disabling or resetting Wear chat revokes replies in the previous context. Timetable sync can continue while Chat is open.
 
@@ -68,7 +74,7 @@ The band saves one pending command for up to two hours and retries the same requ
 
 Once a new chat is active, **Write a question** and the quick commands continue it. The watch resumes the last active chat after reopening. Use **Daily chat** to return to the original conversation. Earlier independent chats are available in **AI Chat → Watch chats** on Android.
 
-Use the current RPK with matching Android Lesson and XMS companion builds. For physical acceptance, generate a real answer with the phone screen off, send questions with both layouts, and verify that two chats appear separately on Android. Queue a question with Bluetooth unavailable, and check that the same request and chat resume after reconnect. Repeat with the band app closed and reopened, then sync a new timetable revision while Chat is visible. An Android Force Stop or a fully closed band app needs the owner to reopen the app.
+Use the direct RPK with the matching Android Lesson build. For physical acceptance, generate a real answer with the phone screen off, send questions with both layouts, and verify that two chats appear separately on Android. Queue a question with Bluetooth unavailable, and check that the same request and chat resume after reconnect. Repeat with the band app closed and reopened, then sync a new timetable revision while Chat is visible. An Android Force Stop or a fully closed band app needs the owner to reopen the app.
 
 The keyboards use Vela's application components. Xiaomi documents [an app-rendered input method](https://iot.mi.com/vela/quickapp/en/guide/developer-materials/extension-components.html) and lists the Band 9 Pro as unsupported for [Vela audio recording](https://iot.mi.com/vela/quickapp/en/features/system/record.html).
 

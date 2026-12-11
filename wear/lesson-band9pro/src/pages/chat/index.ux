@@ -331,10 +331,10 @@ export default {
         if (snapshot.value.appearance) this.applyInterfaceLanguage(this.theme.language)
       }
       readSavedSchedule(storage, applySnapshot)
-      this.link = openChatLink(() => sharedInterconnect(() => require('@system.interconnect')), session, state => this.render(state), {
+      this.link = openChatLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), session, state => this.render(state), {
         storage, chatStore, scheduleSnapshot: applySnapshot
       })
-      this.studyLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => this.loadLessonQuestions())
+      this.studyLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => this.loadLessonQuestions())
       this.loadLessonQuestions()
     }, 600)
   },
@@ -506,7 +506,7 @@ export default {
     this.utility = 'bookView'
     this.photoLoading = true
     this.photoMessage = this.lessonLabels.loading
-    this.photoLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => {})
+    this.photoLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => {})
     const run = this.photoRun
     const token = this.bookToken
     let chunks = ''

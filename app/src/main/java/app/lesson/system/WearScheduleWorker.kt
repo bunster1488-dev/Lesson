@@ -40,12 +40,12 @@ import kotlin.coroutines.resumeWithException
 class WearScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext
-        if (WearBridgeProvider.mainSharingEnabled(app) != true) return@withContext Result.success()
+        if (!WearConnection.enabled(app)) return@withContext Result.success()
         lock.withLock {
             val prefs = preferences(app)
             val openStudy = inputData.getBoolean("open-study", false) && runAttemptCount == 0
-            val timetable = readTransfer { WearBridgeProvider.mainSnapshot(app) }
-            val shelf = readTransfer { WearBridgeProvider.mainStudySnapshot(app) }
+            val timetable = readTransfer(app) { WearScheduleSync.snapshot(app) }
+            val shelf = readTransfer(app) { WearStudyStore(app).outgoingBody() }
             val timetableDigest = timetable.body?.let(WearScheduleWire::checksum)
             val shelfDigest = shelf.body?.let(WearScheduleWire::checksum)
             val now = System.currentTimeMillis()
@@ -90,9 +90,9 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
                         WearScheduleWire.Transfer.SCHEDULE)
                     pending = pending || !sent
                 }
-                if (WearBridgeProvider.mainSharingEnabled(app) == true) {
-                    pending = pending || readTransfer { WearBridgeProvider.mainSnapshot(app) } != timetable ||
-                        readTransfer { WearBridgeProvider.mainStudySnapshot(app) } != shelf
+                if (WearConnection.enabled(app)) {
+                    pending = pending || readTransfer(app) { WearScheduleSync.snapshot(app) } != timetable ||
+                        readTransfer(app) { WearStudyStore(app).outgoingBody() } != shelf
                 }
                 if (pending) retry() else Result.success()
             } catch (_: TimeoutCancellationException) {
@@ -109,8 +109,8 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
 
     private data class TransferSource(val body: String?, val failed: Boolean = false)
 
-    private suspend fun readTransfer(read: suspend () -> String?): TransferSource = try {
-        TransferSource(read())
+    private suspend fun readTransfer(context: Context, read: suspend () -> String?): TransferSource = try {
+        TransferSource(if (WearConnection.enabled(context)) read() else null)
     } catch (error: CancellationException) {
         throw error
     } catch (_: Exception) {
@@ -160,14 +160,14 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
                         scheduleListener = listener
                         withTimeout(7_000) { listener.registration.await() }
                     } else scheduleReceiver = receive
-                    if (openStudy && WearBridgeProvider.mainSharingEnabled(app) == true) {
+                    if (openStudy && WearConnection.enabled(app)) {
                         openStudyPage(node, ready)
                     }
                     stage = "send"
                     report("sending", study)
                     WearScheduleWire.frames(revision, body, messageId, transfer).forEach { frame ->
                         val sent = transmit(app, node, frame) {
-                            WearBridgeProvider.mainSharingEnabled(app) == true
+                            WearConnection.enabled(app)
                         }
                         if (!sent) return@withTimeout false
                         delay(25)
@@ -373,7 +373,6 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
         }
 
         internal fun refresh(context: Context, force: Boolean = false) {
-            if (context.packageName == WearBridgeProvider.MAIN && WearBridgeProvider.usesLegacy(context)) return
             val manager = WorkManager.getInstance(context)
             if (force) preferences(context).edit().putString("state", "queued").apply()
             manager.enqueueUniqueWork("lesson-wear-refresh", if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
@@ -385,7 +384,6 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
         }
 
         internal fun refreshStudy(context: Context) {
-            if (context.packageName == WearBridgeProvider.MAIN && WearBridgeProvider.usesLegacy(context)) return
             val manager = WorkManager.getInstance(context)
             preferences(context).edit().putString("study-state", "queued").apply()
             manager.enqueueUniqueWork("lesson-wear-study-refresh", ExistingWorkPolicy.REPLACE,
@@ -404,11 +402,7 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
             preferences(context).edit().putString("state", "disabled").apply()
         }
 
-        internal suspend fun authorize(context: Context, sendTimetable: Boolean = true): Boolean = withContext(Dispatchers.IO) {
-            if (sendTimetable && WearBridgeProvider.mainSharingEnabled(context) != true) {
-                preferences(context).edit().putString("state", "disabled").apply()
-                return@withContext true
-            }
+        internal suspend fun authorize(context: Context): Boolean = withContext(Dispatchers.IO) {
             val allowed = withTimeoutOrNull(30_000) {
                 val node = installedNode(context) ?: return@withTimeoutOrNull false
                 val auth = Wearable.getAuthApi(context)
@@ -418,7 +412,6 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
             } ?: false
             if (allowed) {
                 preferences(context).edit().putLong("authorized-at", System.currentTimeMillis()).apply()
-                if (sendTimetable) refresh(context, force = true)
             }
             allowed
         }

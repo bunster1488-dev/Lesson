@@ -490,7 +490,13 @@ function openChatLink(loadInterconnect, state, report, options = {}) {
     const pending = state.pending
     if (!pending && promote()) return
     if (pending && !validPending(pending, now())) return expirePending()
-    if (probe && confirmed) return
+    if (probe && confirmed) {
+      if (!pending) return
+      // A context from this connection already confirms the phone's selection.
+      // An unanswered OPEN should not block a pending user request.
+      probe = null
+      if (!options.pendingOnly && !state.phoneLanguage) refreshLanguageAfterPending = true
+    }
     if (pending && pending.selection === null && confirmed) {
       if (pending.cancel) {
         return commit({ pending: null }, () => { state.status = 'CANCELLED'; expirePending() })
@@ -605,7 +611,8 @@ function openChatLink(loadInterconnect, state, report, options = {}) {
         if (retired && correlated && final) acknowledge(frame)
         if (disabled) scheduleRetry()
         else if (retired && refreshLanguage()) return
-        else if (!probe && ((state.pending && (state.pending.selection === null || !wasConfirmed)) || state.waiting.length)) pump()
+        else if ((state.pending && (state.pending.selection === null || !wasConfirmed)) ||
+            (!probe && state.waiting.length)) pump()
         else showReceipts()
         expirePending()
       })

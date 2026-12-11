@@ -31,7 +31,7 @@ class WearStudyStoreTest {
 
     @Before fun reset() {
         AtomicFile(File(context.noBackupFilesDir, "lesson-wear-study-v1.json")).delete()
-        WearBridgeProvider.setEnabled(context, false)
+        WearConnection.setEnabled(context, false)
         context.getSharedPreferences("lesson-wear-schedule-relay", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -42,7 +42,7 @@ class WearStudyStoreTest {
         assertEquals(Result.SHARING_OFF, writer.sendToBand())
         assertEquals(0, transferRequests)
 
-        WearBridgeProvider.setEnabled(context, true)
+        WearConnection.setEnabled(context, true)
         assertEquals(Result.QUEUED, writer.sendToBand())
         val saved = store().shelf().items.single()
         assertEquals("Line one\nLinia doi", store().snapshot().getJSONObject(0).getString("text"))
@@ -77,7 +77,7 @@ class WearStudyStoreTest {
         assertNull(writer.outgoingBody())
         assertEquals(WearStudyStore.Delivery.NONE, writer.shelf().delivery)
         assertEquals(Result.SAVED, writer.save("Test review", "Offline notes"))
-        WearBridgeProvider.setEnabled(context, true)
+        WearConnection.setEnabled(context, true)
         assertEquals(Result.QUEUED, writer.sendToBand())
         assertEquals(WearStudyStore.Delivery.QUEUED, store().shelf().delivery)
         val digest = WearScheduleWire.checksum(checkNotNull(writer.outgoingBody()))
@@ -98,7 +98,7 @@ class WearStudyStoreTest {
         assertEquals(Result.SAVED, writer.save("Keep private", "Private text"))
         assertEquals(Result.SAVED, writer.save("Share", "More practice"))
         val id = writer.shelf().items.first().id
-        WearBridgeProvider.setEnabled(context, true)
+        WearConnection.setEnabled(context, true)
         assertEquals(Result.QUEUED, writer.sendItem(id))
         assertEquals("Share", writer.snapshot().getJSONObject(0).getString("title"))
         assertEquals(Result.SAVED, writer.save("Revised", "Updated examples", id = id))
@@ -130,7 +130,7 @@ class WearStudyStoreTest {
     fun sceneTransferQueuesABoundedJpegAndKeepsOtherDraftsPrivate() {
         val store = store()
         assertEquals(Result.SAVED, store.save("Private", "Private note"))
-        WearBridgeProvider.setEnabled(context, true)
+        WearConnection.setEnabled(context, true)
         val source = Bitmap.createBitmap(600, 320, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.WHITE)
             for (line in 0 until height step 16) {

@@ -88,7 +88,6 @@ import app.lesson.ui.LocalWords
 import app.lesson.ui.Words
 import app.lesson.ui.accentAgainst
 import app.lesson.ui.cameraPermissionDenied
-import app.lesson.ui.lessonHeadingMarker
 import app.lesson.ui.lessonTabShape
 import app.lesson.ui.rememberLessonCameraRequest
 import kotlinx.coroutines.CancellationException
@@ -1064,7 +1063,7 @@ private fun LessonChatConversation(
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text(intro, Modifier.weight(1f).lessonHeadingMarker().semantics { heading() },
+                            Text(intro, Modifier.weight(1f).semantics { heading() },
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
                         }
                     }

@@ -24,11 +24,7 @@ import java.time.ZoneId
 object WearScheduleSync {
     fun syncIfEnabled(context: Context, force: Boolean = false) {
         val app = context.applicationContext
-        if (app.packageName == WearBridgeProvider.MAIN && WearBridgeProvider.enabled(app)) {
-            WearBridgeProvider.refreshCompanion(app, force)
-        } else if (app.packageName == WearBridgeProvider.COMPANION) {
-            WearScheduleWorker.refresh(app, force)
-        }
+        if (WearConnection.enabled(app)) WearScheduleWorker.refresh(app, force)
     }
 
     internal suspend fun snapshot(context: Context, preferences: Preferences? = null): String {

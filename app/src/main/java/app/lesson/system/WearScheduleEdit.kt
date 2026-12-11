@@ -41,8 +41,8 @@ internal object WearScheduleEdit {
     fun setEnabled(context: Context, enabled: Boolean) {
         if (!settings(context).edit().putBoolean("schedule-edit", enabled).commit()) return
         WearScheduleSync.syncIfEnabled(context, force = true)
-        if (enabled) WearBridgeProvider.startChatRelay(context)
-        else if (!WearChatPhone.enabled(context)) WearBridgeProvider.stopChatRelay(context, WearChatPhone.selection(context).id)
+        if (enabled) WearConnection.startChatRelay(context)
+        else if (!WearChatPhone.enabled(context)) WearChatRelay.disable(context, WearChatPhone.selection(context).id)
     }
 
     fun decode(data: ByteArray): Request? {
@@ -108,14 +108,14 @@ internal object WearScheduleEdit {
     private fun validRef(value: String) = rowRef.matches(value) && value.toLongOrNull() != null
 
     suspend fun apply(context: Context, request: Request): Status {
-        if (!enabled(context) || !WearBridgeProvider.enabled(context)) return Status.DISABLED
+        if (!enabled(context) || !WearConnection.enabled(context)) return Status.DISABLED
         val db = LessonDatabase.get(context)
         try {
             val result = db.withTransaction {
                 val preferencesStore = PreferencesStore(context)
                 val preferences = preferencesStore.flow.first()
                 val body = WearScheduleSync.snapshot(context, preferences)
-                if (!enabled(context) || !WearBridgeProvider.enabled(context)) return@withTransaction Status.DISABLED
+                if (!enabled(context) || !WearConnection.enabled(context)) return@withTransaction Status.DISABLED
                 if (WearScheduleWire.checksum(body) != request.checksum) return@withTransaction Status.STALE
                 val days = JSONObject(body).getJSONArray("days")
                 val day = (0 until days.length()).map(days::getJSONObject)
@@ -137,11 +137,11 @@ internal object WearScheduleEdit {
                     val edited = if (request.action == Action.DELETE_EXTRA) null
                     else editExtraClass(current, request) ?: return@withTransaction Status.STALE
                     val updated = preferencesStore.replaceExtraClass(current, edited, request.date.toEpochDay()) {
-                        enabled(context) && WearBridgeProvider.enabled(context)
+                        enabled(context) && WearConnection.enabled(context)
                     }
                     return@withTransaction when {
                         updated -> Status.SAVED
-                        !enabled(context) || !WearBridgeProvider.enabled(context) -> Status.DISABLED
+                        !enabled(context) || !WearConnection.enabled(context) -> Status.DISABLED
                         else -> Status.STALE
                     }
                 }
@@ -207,7 +207,7 @@ internal object WearScheduleEdit {
                 Status.SAVED
             }
             if (result == Status.SAVED) {
-                runCatching { WearBridgeProvider.refreshCompanion(context, force = true) }
+                runCatching { WearScheduleWorker.refresh(context, force = true) }
                 if (request.action == Action.COLOR) return result
                 runCatching { StudyAnalyticsRepository(context).captureToday() }.onFailure {
                     if (it is CancellationException) throw it

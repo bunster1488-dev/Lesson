@@ -53,7 +53,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lesson.lesscards.LessCardsDao
 import app.lesson.lesscards.LessCardsDeckEntity
-import app.lesson.system.WearBridgeProvider
+import app.lesson.system.WearConnection
 import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonIconButton
@@ -108,7 +108,7 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
         mutableStateOf(notificationManager.areNotificationsEnabled())
     }
     var wearSharingEnabled by remember(context) {
-        mutableStateOf(WearBridgeProvider.scheduledEnabled(context))
+        mutableStateOf(WearConnection.scheduledEnabled(context))
     }
     fun reviewChannelBlocked() = notificationManager.getNotificationChannel(LessUpdateStore.CARDS_CHANNEL)
         ?.importance == NotificationManager.IMPORTANCE_NONE
@@ -119,7 +119,7 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsEnabled = notificationManager.areNotificationsEnabled()
-                wearSharingEnabled = WearBridgeProvider.scheduledEnabled(context)
+                wearSharingEnabled = WearConnection.scheduledEnabled(context)
                 rotationBlocked = reviewChannelBlocked()
                 scope.launch {
                     try {

@@ -36,7 +36,6 @@ import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
-import app.lesson.ui.lessonHeadingMarker
 import app.lesson.visual.VisualLibraryButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -108,7 +107,7 @@ internal fun LessonChatHistory(
                 if (drawerVisible) {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(historyTitle, Modifier.weight(1f).lessonHeadingMarker().semantics { heading() },
+                        Text(historyTitle, Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleLarge)
                         LessonIconButton(onClick = { setDrawer(DrawerValue.Closed) }) {
                             Icon(Icons.Outlined.Close, w.t("Close history", "Закрыть историю", "Închide istoricul"))
@@ -211,7 +210,7 @@ internal fun LessonChatHistory(
                     Icon(Icons.Outlined.Menu, historyTitle)
                 }
                 Text(active?.title?.takeIf(String::isNotBlank) ?: showTitle,
-                    Modifier.weight(1f).padding(horizontal = 5.dp).lessonHeadingMarker().semantics { heading() },
+                    Modifier.weight(1f).padding(horizontal = 5.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 LessonIconButton(onClick = startNew) { Icon(Icons.Outlined.Edit, newTitle) }
             }

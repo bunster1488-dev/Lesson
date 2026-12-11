@@ -32,11 +32,10 @@ internal object WearPresence {
     private fun preferences(context: Context) = context.getSharedPreferences("lesson-wear-export", Context.MODE_PRIVATE)
 
     fun supported(context: Context): Boolean = Build.VERSION.SDK_INT >= 31 &&
-        context.packageName == WearBridgeProvider.MAIN &&
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
 
     fun configured(context: Context): Boolean {
-        if (!supported(context) || WearBridgeProvider.usesLegacy(context)) return false
+        if (!supported(context)) return false
         val manager = context.getSystemService(CompanionDeviceManager::class.java) ?: return false
         return runCatching {
             if (Build.VERSION.SDK_INT >= 33) manager.myAssociations.any { matches(context, it.id) }
@@ -49,7 +48,7 @@ internal object WearPresence {
         onPicker: (IntentSender) -> Unit,
         onComplete: (Boolean) -> Unit,
     ) {
-        if (!supported(context) || WearBridgeProvider.usesLegacy(context)) return onComplete(false)
+        if (!supported(context)) return onComplete(false)
         val manager = context.getSystemService(CompanionDeviceManager::class.java) ?: return onComplete(false)
         val callback = object : CompanionDeviceManager.Callback() {
             override fun onDeviceFound(chooserLauncher: IntentSender) = onPicker(chooserLauncher)
@@ -98,7 +97,7 @@ internal object WearPresence {
     }
 
     private fun observe(context: Context, id: Int, address: String?): Boolean {
-        if (!supported(context) || WearBridgeProvider.usesLegacy(context)) return false
+        if (!supported(context)) return false
         if (address == null || (Build.VERSION.SDK_INT >= 33 && id <= 0)) return false
         val manager = context.getSystemService(CompanionDeviceManager::class.java) ?: return false
         if (configured(context)) return if (Build.VERSION.SDK_INT >= 33) matches(context, id) else matches(context, address)
@@ -194,7 +193,7 @@ class WearPresenceService : CompanionDeviceService() {
             present = detected
             WearChatRelay.setPresent(this, detected)
         }
-        if (previous == 0 && detected && WearBridgeProvider.mainSharingEnabled(this) == true) {
+        if (previous == 0 && detected && WearConnection.enabled(this)) {
             WearScheduleWorker.refresh(this, force = true)
         }
     }

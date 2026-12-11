@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -62,6 +63,7 @@ private val minimumExpandedDockHeight = 62.dp
 private val compactDockHeight = 49.dp
 private val expandedDockPadding = 10.dp
 private val expandedTabPadding = 4.dp
+private val dockPanelShape = RoundedCornerShape(percent = 50)
 private val dockIconSize = 23.dp
 private val dockIconLabelGap = 3.dp
 private val dockLabelLineHeight = 12.sp
@@ -169,7 +171,6 @@ internal fun LessonDock(
     val lensFill = lerp(scheme.surfaceContainerHighest, mark, 0.28f)
     val lensInk = contrastingAccentText(lerp(lensFill, ink, 0.16f))
     val lensEdge = lerp(edge, mark, 0.42f).copy(alpha = 0.88f)
-    val pillShape = lessonTabShape(38.dp)
     val collapse = collapseProgress.value.coerceIn(0f, 1f)
     val labelHeight = with(LocalDensity.current) { dockLabelLineHeight.toDp() * dockLabelMaxLines }
     val dockHeight = lerp(expandedDockHeight(labelHeight), compactDockHeight, collapse)
@@ -213,9 +214,9 @@ internal fun LessonDock(
                 Modifier.weight(1f)
                     .height(dockHeight)
                     .onSizeChanged { pillWidth = it.width }
-                    .clip(pillShape)
+                    .clip(dockPanelShape)
                     .dockGlass(backdrop, panel)
-                    .border(0.75.dp, edge.copy(alpha = 0.38f), pillShape)
+                    .border(0.75.dp, edge.copy(alpha = 0.38f), dockPanelShape)
                     .selectableGroup()
                     .pointerInput(reducedMotion, rtl) {
                         if (reducedMotion) return@pointerInput
@@ -280,36 +281,34 @@ internal fun LessonDock(
                     val direction = if (reducedMotion) 0f else (velocity / 7f).coerceIn(-1f, 1f) * edgeEase
                     val stretch = abs(direction) * 0.31f
                     val cell = size.width / 3f
-                    val edgeInset = lerp(12.dp, 9.dp, collapse).toPx()
-                    val width = (cell - lerp(12.dp, 16.dp, collapse).toPx()) * (1f + stretch + 0.12f * press * edgeEase)
-                    val height = (size.height - edgeInset) * (1f - 0.21f * stretch - 0.09f * press)
+                    val inset = lerp(6.dp, 8.dp, collapse).toPx()
+                    val restingWidth = cell - inset * 2
+                    val restingHeight = size.height - inset * 2
+                    if (restingWidth <= 0f || restingHeight <= 0f) return@Canvas
+                    val width = restingWidth * (1f + stretch + 0.12f * press * edgeEase)
+                    val height = restingHeight * (1f - 0.21f * stretch - 0.09f * press)
                     val centerX = (index + 0.5f + direction * 0.07f) * cell
                     val left = (centerX - width / 2f)
-                        .coerceIn(6.dp.toPx(), (size.width - width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
+                        .coerceIn(inset, size.width - width - inset)
                     val right = left + width
                     val top = (size.height - height) / 2f
                     val bottom = top + height
-                    val leftCurve = (height * (0.48f - 0.11f * direction)).coerceAtMost(width / 2f)
-                    val rightCurve = (height * (0.48f + 0.11f * direction)).coerceAtMost(width / 2f)
-                    val middle = size.height / 2f
-                    // The tighter trailing corner follows the shared Lesson shape.
-                    val leftRatio = if (rtl) 0.42f else 1f
-                    val rightRatio = if (rtl) 1f else 0.42f
                     val halfHeight = height / 2f
-                    val bottomLeftStart = bottom - halfHeight * leftRatio
-                    val bottomRightStart = bottom - halfHeight * rightRatio
+                    val leftCurve = CornerRadius(
+                        (halfHeight - height * 0.11f * direction).coerceAtMost(width / 2f), halfHeight,
+                    )
+                    val rightCurve = CornerRadius(
+                        (halfHeight + height * 0.11f * direction).coerceAtMost(width / 2f), halfHeight,
+                    )
                     val alpha = visibility.value
                     lensPath.reset()
-                    lensPath.moveTo(left + leftCurve, top)
-                    lensPath.lineTo(right - rightCurve, top)
-                    lensPath.quadraticTo(right, top, right, middle)
-                    lensPath.lineTo(right, bottomRightStart)
-                    lensPath.quadraticTo(right, bottom, right - rightCurve * rightRatio, bottom)
-                    lensPath.lineTo(left + leftCurve * leftRatio, bottom)
-                    lensPath.quadraticTo(left, bottom, left, bottomLeftStart)
-                    lensPath.lineTo(left, middle)
-                    lensPath.quadraticTo(left, top, left + leftCurve, top)
-                    lensPath.close()
+                    lensPath.addRoundRect(RoundRect(
+                        left, top, right, bottom,
+                        topLeftCornerRadius = leftCurve,
+                        topRightCornerRadius = rightCurve,
+                        bottomRightCornerRadius = rightCurve,
+                        bottomLeftCornerRadius = leftCurve,
+                    ))
                     val fill = lerp(lensFill, ink, 0.12f + 0.08f * press)
                     drawPath(lensPath, fill, alpha = alpha)
                     // Brief accent pulse on release: a crisp local rim, with no blur/backdrop.

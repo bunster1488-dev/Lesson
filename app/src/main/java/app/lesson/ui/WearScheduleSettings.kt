@@ -1,7 +1,6 @@
 package app.lesson.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -41,7 +40,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.lesson.system.WearBridgeProvider
+import app.lesson.system.WearConnection
 import app.lesson.system.WearPresence
 import app.lesson.system.WearProbeOutcome
 import app.lesson.system.WearScheduleWorker
@@ -58,42 +57,26 @@ internal const val WEAR_CONNECT_LANGUAGE = "app.lesson.ui.WEAR_CONNECT_LANGUAGE"
 @Composable
 internal fun WearScheduleSettings(
     onOpenTimetable: (() -> Unit)? = null,
-    connectOnOpen: Boolean = false,
-    onCloseConnection: (() -> Unit)? = null,
     showChat: Boolean = true,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext
     val w = LocalWords.current
-    val companion = app.packageName == WearBridgeProvider.COMPANION
-    if (companion && connectOnOpen) {
-        WearBandConnection(onCloseConnection)
-        return
-    }
-    if (showChat) {
-        if (companion) WearChatReceiver() else WearChatSettings()
-    }
+    if (showChat) WearChatSettings()
     val scope = rememberCoroutineScope()
-    var enabled by remember { mutableStateOf(WearBridgeProvider.enabled(app)) }
+    var enabled by remember { mutableStateOf(WearConnection.enabled(app)) }
     var connectUnavailable by rememberSaveable { mutableStateOf(false) }
-    var authorizing by remember { mutableStateOf(false) }
-    var authorizationFailed by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var probeReport by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<Bundle?>(null) }
     var statusRead by remember { mutableStateOf(false) }
-    var legacy by remember(app) { mutableStateOf(WearBridgeProvider.usesLegacy(app)) }
-    var legacyAvailable by remember(app) { mutableStateOf(WearBridgeProvider.legacyAvailable(app)) }
     var background by remember(app) { mutableStateOf(WearPresence.configured(app)) }
     LifecycleResumeEffect(app) {
-        legacy = WearBridgeProvider.usesLegacy(app)
-        legacyAvailable = WearBridgeProvider.legacyAvailable(app)
         background = WearPresence.configured(app)
         onPauseOrDispose {}
     }
-    fun openConnection(packageName: String) {
-        val intent = Intent()
-            .setComponent(ComponentName(packageName, WearConnectActivity::class.java.name))
+    fun openConnection() {
+        val intent = Intent(context, WearConnectActivity::class.java)
             .putExtra(WEAR_CONNECT_LANGUAGE, w.language)
         connectUnavailable = try {
             context.startActivity(intent)
@@ -104,182 +87,133 @@ internal fun WearScheduleSettings(
             true
         }
     }
-    LaunchedEffect(app, companion, enabled, legacy) {
+    LaunchedEffect(app, enabled) {
         while (true) {
-            status = withContext(Dispatchers.IO) {
-                if (companion) WearScheduleWorker.status(app) else WearBridgeProvider.companionStatus(app)
-            }
+            status = withContext(Dispatchers.IO) { WearScheduleWorker.status(app) }
             statusRead = true
             delay(2_000)
         }
     }
-    if (companion) {
-        Text(w.t("Enable sharing in the normal Lesson. Turn on sync on the band and leave Timetable open.",
-            "Включите передачу в обычном Lesson. На браслете включите обмен и оставьте «Расписание» открытым.",
-            "Activează partajarea în Lesson. Pornește sincronizarea pe brățară și lasă deschis ecranul Orar."))
-        LessonOutlinedButton(enabled = !authorizing && !testing, modifier = Modifier.fillMaxWidth(), onClick = {
-            authorizing = true
-            authorizationFailed = false
-            scope.launch {
-                try {
-                    authorizationFailed = !WearScheduleWorker.authorize(app)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    authorizationFailed = true
-                } finally {
-                    authorizing = false
-                }
-            }
-        }) {
-            Text(if (authorizing) w.t("Connecting…", "Подключаемся…", "Se conectează…")
-                else w.t("Send timetable", "Отправить расписание", "Trimite orarul"))
+    val authorizedAt = status?.getLong("authorized-at") ?: 0L
+    WearConnectionOverview(
+        w.t("Direct connection", "Прямое подключение", "Conexiune directă"),
+        if (background) w.t("Background access configured", "Фоновый доступ настроен", "Acces în fundal configurat")
+        else w.t("Via Bluetooth and Mi Fitness", "Через Bluetooth и Mi Fitness", "Prin Bluetooth și Mi Fitness"),
+        background,
+    )
+    if (authorizedAt == 0L && !background) {
+        Text(w.t("Pair the band in Mi Fitness, then connect Lesson.",
+            "Сначала подключите браслет в Mi Fitness. Затем подключите Lesson.",
+            "Asociază brățara în Mi Fitness, apoi conectează Lesson."),
+            style = MaterialTheme.typography.bodyMedium)
+        LessonButton(onClick = { openConnection() }) {
+            Text(w.t("Connect band", "Подключить браслет", "Conectează brățara"))
         }
-        if (authorizationFailed) Text(w.t("No authorized band found in Mi Fitness.",
-            "Нет браслета с разрешением в Mi Fitness.", "Nu s-a găsit o brățară autorizată în Mi Fitness."))
-        Text(w.t("For the connection test, open Connection test on the band and tap Start.",
-            "Для теста откройте на браслете «Проверка связи» и нажмите «Начать».",
-            "Pentru test, deschide Test conexiune pe brățară și apasă Începe."),
-            style = MaterialTheme.typography.bodySmall)
-        LessonOutlinedButton(enabled = !authorizing && !testing, modifier = Modifier.fillMaxWidth(), onClick = {
-            testing = true
-            probeReport = ""
-            scope.launch {
-                try {
-                    val result = WearScheduleWorker.diagnose(app) { event ->
-                        probeReport = "${event.stage} · ${event.code}"
-                    }
-                    probeReport = if (result.outcome == WearProbeOutcome.BUSY) {
-                        w.t("Timetable transfer is running. Retry in a moment.", "Идёт передача расписания. Повторите проверку чуть позже.",
-                            "Orarul se transmite. Reîncearcă în scurt timp.")
-                    } else result.diagnosticsText()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    probeReport = w.t("Could not run the connection test", "Не удалось запустить проверку связи", "Testul conexiunii nu a putut porni")
-                } finally {
-                    testing = false
-                }
-            }
-        }) {
-            Text(if (testing) w.t("Testing…", "Проверяем…", "Se testează…")
-                else w.t("Test connection (PING)", "Проверить связь (PING)", "Testează conexiunea (PING)"))
-        }
-        if (probeReport.isNotBlank()) Text(probeReport, style = MaterialTheme.typography.bodySmall)
     } else {
-        val authorizedAt = status?.getLong("authorized-at") ?: 0L
-        WearConnectionOverview(
-            if (legacy) "Lesson Wear XMS" else w.t("Direct connection", "Прямое подключение", "Conexiune directă"),
-            if (background) w.t("Background access configured", "Фоновый доступ настроен", "Acces în fundal configurat")
-            else w.t("Via Bluetooth and Mi Fitness", "Через Bluetooth и Mi Fitness", "Prin Bluetooth și Mi Fitness"),
-            background,
-        )
-        if (authorizedAt == 0L && !background) {
-            Text(w.t("Pair the band in Mi Fitness, then connect Lesson.",
-                "Сначала подключите браслет в Mi Fitness. Затем подключите Lesson.",
-                "Asociază brățara în Mi Fitness, apoi conectează Lesson."),
-                style = MaterialTheme.typography.bodyMedium)
-            LessonButton(onClick = { openConnection(WearBridgeProvider.selectedPackage(app)) }) {
-                Text(w.t("Connect band", "Подключить браслет", "Conectează brățara"))
-            }
-        } else {
-            LessonTextButton(onClick = { openConnection(WearBridgeProvider.selectedPackage(app)) }) {
-                Text(w.t("Connection settings", "Настроить подключение", "Setările conexiunii"))
-            }
+        LessonTextButton(onClick = { openConnection() }) {
+            Text(w.t("Connection settings", "Настроить подключение", "Setările conexiunii"))
         }
-        if (legacy) {
-            Text(w.t("Lesson Wear XMS is selected. Its receiver uses a waiting notification.",
-                "Выбран Lesson Wear XMS. Его приёмник показывает уведомление об ожидании.",
-                "Este selectat Lesson Wear XMS. Receptorul său afișează o notificare de așteptare."),
-                style = MaterialTheme.typography.bodySmall)
-            LessonOutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { openConnection(WearBridgeProvider.MAIN) }) {
-                Text(w.t("Connect directly in Lesson", "Подключить напрямую в Lesson", "Conectează direct în Lesson"))
-            }
-        } else {
-            if (WearPresence.supported(app) && !background) Text(
-                w.t("To receive band requests while Lesson is closed, set up background access in Connect band.",
-                    "Для приёма запросов при закрытом Lesson настройте фоновый доступ в «Подключить браслет».",
-                    "Pentru a primi cereri cu Lesson închis, configurează accesul în fundal din Conectează brățara."),
-                style = MaterialTheme.typography.bodySmall)
-            if (legacyAvailable) {
-                LessonOutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                    if (WearBridgeProvider.selectTransport(context, useLegacy = true)) {
-                        legacy = true
-                        openConnection(WearBridgeProvider.COMPANION)
-                    }
-                }) {
-                    Text(w.t("Use installed Lesson Wear XMS", "Использовать установленный Lesson Wear XMS",
-                        "Folosește Lesson Wear XMS instalat"))
-                }
-            }
-        }
-        if (connectUnavailable) {
-            Text(
-                w.t(
-                    "Could not open band setup.",
-                    "Не удалось открыть настройку браслета.",
-                    "Configurarea brățării nu s-a putut deschide.",
-                ),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        } else if (authorizedAt > 0) {
-            val time = formatWearTimestamp(app, authorizedAt)
-            Text(
-                w.t(
-                    "Band access last confirmed · $time",
-                    "Доступ к браслету подтверждён · $time",
-                    "Ultima confirmare a accesului la brățară · $time",
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        if (onOpenTimetable != null) {
-            LessonTextButton(onClick = onOpenTimetable) {
-                Text(w.t("Open timetable", "Открыть расписание", "Deschide orarul"))
-            }
-        }
-        WearSettingSwitch(
-            w.t("Sync timetable", "Синхронизировать расписание", "Sincronizează orarul"),
-            enabled,
-            description = w.t("Shares the next seven days via Bluetooth.", "Передаёт ближайшие семь дней по Bluetooth.",
-                "Trimite următoarele șapte zile prin Bluetooth."),
-        ) { allow ->
-            enabled = allow
-            WearBridgeProvider.setEnabled(app, allow)
-            scope.launch(Dispatchers.IO) { WearBridgeProvider.applyEnabledState(app) }
-        }
-        if (!enabled) return
+    }
+    if (WearPresence.supported(app) && !background) {
+        Text(w.t(
+            "To receive band requests while Lesson is closed, set up background access in Connect band.",
+            "Для приёма запросов при закрытом Lesson настройте фоновый доступ в «Подключить браслет».",
+            "Pentru a primi cereri cu Lesson închis, configurează accesul în fundal din Conectează brățara.",
+        ), style = MaterialTheme.typography.bodySmall)
+    }
+    if (connectUnavailable) {
         Text(
             w.t(
-                "On the band, turn on sync and leave Timetable open.",
-                "На браслете включите синхронизацию и оставьте «Расписание» открытым.",
-                "Pe brățară, pornește sincronizarea și lasă deschis ecranul Orar.",
+                "Could not open band setup.",
+                "Не удалось открыть настройку браслета.",
+                "Configurarea brățării nu s-a putut deschide.",
+            ),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    } else if (authorizedAt > 0) {
+        val time = formatWearTimestamp(app, authorizedAt)
+        Text(
+            w.t(
+                "Band access last confirmed · $time",
+                "Доступ к браслету подтверждён · $time",
+                "Ultima confirmare a accesului la brățară · $time",
             ),
             style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        LessonTextButton(onClick = {
-            scope.launch(Dispatchers.IO) { WearBridgeProvider.refreshCompanion(app, force = true) }
-        }) {
-            Text(w.t("Send timetable", "Отправить расписание", "Trimite orarul"))
+    }
+    if (onOpenTimetable != null) {
+        LessonTextButton(onClick = onOpenTimetable) {
+            Text(w.t("Open timetable", "Открыть расписание", "Deschide orarul"))
         }
+    }
+    WearSettingSwitch(
+        w.t("Sync timetable", "Синхронизировать расписание", "Sincronizează orarul"),
+        enabled,
+        description = w.t("Shares the next seven days via Bluetooth.", "Передаёт ближайшие семь дней по Bluetooth.",
+            "Trimite următoarele șapte zile prin Bluetooth."),
+    ) { allow ->
+        enabled = allow
+        WearConnection.setEnabled(app, allow)
+        scope.launch(Dispatchers.IO) {
+            if (allow) WearScheduleWorker.refresh(app) else WearScheduleWorker.pause(app)
+        }
+    }
+    Text(w.t("For the connection test, open Connection test on the band and tap Start.",
+        "Для теста откройте на браслете «Проверка связи» и нажмите «Начать».",
+        "Pentru test, deschide Test conexiune pe brățară și apasă Începe."),
+        style = MaterialTheme.typography.bodySmall)
+    LessonOutlinedButton(enabled = !testing, modifier = Modifier.fillMaxWidth(), onClick = {
+        testing = true
+        probeReport = ""
+        scope.launch {
+            try {
+                val result = WearScheduleWorker.diagnose(app) { event ->
+                    probeReport = "${event.stage} · ${event.code}"
+                }
+                probeReport = if (result.outcome == WearProbeOutcome.BUSY) {
+                    w.t("Timetable transfer is running. Retry in a moment.", "Идёт передача расписания. Повторите проверку чуть позже.",
+                        "Orarul se transmite. Reîncearcă în scurt timp.")
+                } else result.diagnosticsText()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                probeReport = w.t("Could not run the connection test", "Не удалось запустить проверку связи", "Testul conexiunii nu a putut porni")
+            } finally {
+                testing = false
+            }
+        }
+    }) {
+        Text(if (testing) w.t("Testing…", "Проверяем…", "Se testează…")
+            else w.t("Test connection (PING)", "Проверить связь (PING)", "Testează conexiunea (PING)"))
+    }
+    if (probeReport.isNotBlank()) Text(probeReport, style = MaterialTheme.typography.bodySmall)
+    if (!enabled) return
+    Text(
+        w.t(
+            "On the band, turn on sync and leave Timetable open.",
+            "На браслете включите синхронизацию и оставьте «Расписание» открытым.",
+            "Pe brățară, pornește sincronizarea și lasă deschis ecranul Orar.",
+        ),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    LessonTextButton(onClick = {
+        scope.launch(Dispatchers.IO) { WearScheduleWorker.refresh(app, force = true) }
+    }) {
+        Text(w.t("Send timetable", "Отправить расписание", "Trimite orarul"))
     }
     val reported = status
     val state = reported?.getString("state")
     Text(when (state) {
-        "disabled" -> w.t("Timetable sharing is off in the normal Lesson", "Передача расписания выключена в обычном Lesson",
-            "Partajarea orarului este oprită în Lesson")
+        "disabled" -> w.t("Timetable sharing is off", "Передача расписания выключена", "Partajarea orarului este oprită")
         "queued" -> w.t("Timetable queued for delivery", "Расписание в очереди на отправку", "Orarul este în coadă pentru trimitere")
         "connecting" -> w.t("Looking for the band…", "Ищем браслет…", "Se caută brățara…")
         "watch-unavailable", "discovery-timeout" -> w.t("Band unavailable", "Браслет недоступен", "Brățara este indisponibilă")
         "sending" -> w.t("Sending timetable…", "Передаём расписание…", "Se trimite orarul…")
-        "permission", "permission-timeout" -> if (companion) {
-            w.t("Tap Send timetable to grant access.", "Нажмите «Отправить расписание», чтобы дать доступ.",
-                "Apasă Trimite orarul pentru a acorda acces.")
-        } else {
-            w.t("Tap Connect band to grant access.", "Нажмите «Подключить браслет», чтобы дать доступ.",
-                "Apasă Conectează brățara pentru a acorda acces.")
-        }
+        "permission", "permission-timeout" -> w.t(
+            "Tap Connect band to grant access.", "Нажмите «Подключить браслет», чтобы дать доступ.",
+            "Apasă Conectează brățara pentru a acorda acces.",
+        )
         "waiting-ack" -> w.t("Waiting for the band to save the timetable…", "Ждём сохранения расписания на браслете…", "Se așteaptă salvarea orarului pe brățară…")
         "no-ack" -> w.t("No confirmation. Leave Timetable open on the band.", "Нет подтверждения. Оставьте «Расписание» открытым на браслете.",
             "Nu există confirmare. Lasă deschis ecranul Orar pe brățară.")
@@ -289,7 +223,6 @@ internal fun WearScheduleSettings(
         "error" -> w.t("Could not send the timetable", "Не удалось отправить расписание", "Orarul nu a putut fi trimis")
         else -> when {
             !statusRead -> w.t("Checking timetable status…", "Проверяем статус расписания…", "Verificăm starea orarului…")
-            reported == null && legacy -> w.t("Lesson Wear XMS unavailable", "Lesson Wear XMS недоступен", "Lesson Wear XMS este indisponibil")
             else -> w.t("Waiting for the first sync", "Ожидаем первую синхронизацию", "Se așteaptă prima sincronizare")
         }
     }, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -333,86 +266,16 @@ private fun formatWearTimestamp(context: Context, time: Long): String {
 }
 
 @Composable
-private fun WearBandConnection(onClose: (() -> Unit)?) {
-    val app = LocalContext.current.applicationContext
-    val w = LocalWords.current
-    var resumed by remember { mutableStateOf(false) }
-    var attempt by remember { mutableStateOf(0) }
-    var authorized by rememberSaveable { mutableStateOf<Boolean?>(null) }
-
-    LifecycleResumeEffect(app) {
-        resumed = true
-        onPauseOrDispose {}
-    }
-    LaunchedEffect(app, resumed, attempt) {
-        if (!resumed || authorized != null) return@LaunchedEffect
-        authorized = try {
-            WearScheduleWorker.authorize(app, sendTimetable = false)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            false
-        }
-    }
-    Text(
-        when (authorized) {
-            true -> w.t(
-                "Lesson Wear XMS has access to your band.",
-                "Lesson Wear XMS получил доступ к браслету.",
-                "Lesson Wear XMS are acces la brățară.",
-            )
-            false -> w.t(
-                "Could not get access. Check that your band is connected in Mi Fitness and Lesson Wear is installed on the band.",
-                "Не удалось получить доступ. Проверьте, что браслет подключён в Mi Fitness и на нём установлен Lesson Wear.",
-                "Nu s-a putut obține accesul. Verifică dacă brățara este conectată în Mi Fitness și dacă Lesson Wear este instalat pe brățară.",
-            )
-            null -> w.t(
-                "Requesting access to the band…",
-                "Запрашиваем доступ к браслету…",
-                "Se solicită acces la brățară…",
-            )
-        },
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-    if (authorized == false) {
-        LessonButton(modifier = Modifier.fillMaxWidth(), onClick = {
-            authorized = null
-            attempt++
-        }) {
-            Text(w.t("Try again", "Попробовать снова", "Încearcă din nou"))
-        }
-    }
-    if (onClose != null) {
-        LessonOutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onClose) {
-            Text(w.t("Back to Lesson", "Вернуться в Lesson", "Înapoi la Lesson"))
-        }
-    }
-}
-
-@Composable
-internal fun WearCompanionApp(
-    connectOnOpen: Boolean = false,
-    language: String? = null,
-    onCloseConnection: (() -> Unit)? = null,
-    chatSession: Boolean = false,
-    localConnection: (@Composable () -> Unit)? = null,
-) {
-    val app = LocalContext.current.applicationContext
-    if (!connectOnOpen && !chatSession) {
-        LifecycleResumeEffect(app) {
-            WearScheduleWorker.refresh(app)
-            onPauseOrDispose {}
-        }
-    }
+internal fun WearConnectionPage(language: String?, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalWords provides Words(language ?: Locale.getDefault().language)) {
         LessonTheme(Preferences()) {
             Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(if (localConnection != null) "Lesson Wear" else "Lesson Wear XMS", style = MaterialTheme.typography.headlineMedium)
-                    if (localConnection != null) localConnection()
-                    else if (chatSession) WearChatReceiver(onCloseConnection)
-                    else WearScheduleSettings(connectOnOpen = connectOnOpen, onCloseConnection = onCloseConnection)
+                Column(
+                    Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text("Lesson Wear", style = MaterialTheme.typography.headlineMedium)
+                    content()
                 }
             }
         }

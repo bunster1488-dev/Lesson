@@ -1,7 +1,6 @@
 package app.lesson.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,15 +26,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lesson.ai.RemoteAiConfigStore
-import app.lesson.system.WearBridgeProvider
+import app.lesson.system.WearConnection
 import app.lesson.system.WearChatPhone
 import app.lesson.system.WearChatRelay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal const val WEAR_CHAT_SESSION = "app.lesson.ui.WEAR_CHAT_SESSION"
 
 @Composable
 internal fun WearChatSettings() {
@@ -59,17 +56,15 @@ internal fun WearChatSettings() {
         cloudSetupFailed = false
         val monitor = if (enabled) scope.launch {
             while (true) {
-                val status = withContext(Dispatchers.IO) { WearBridgeProvider.companionChatStatus(app) }
-                accessReady = status?.getBoolean("permission-granted") == true &&
-                    status.getString("state") in setOf("CONNECTING", "LISTENING")
+                accessReady = WearConnection.hasBluetoothPermission(app) &&
+                    WearChatRelay.state.value in setOf(WearChatRelay.State.CONNECTING, WearChatRelay.State.LISTENING)
                 delay(1_500)
             }
         } else null
         onPauseOrDispose { monitor?.cancel() }
     }
     fun openSetup() {
-        val intent = Intent().setComponent(ComponentName(WearBridgeProvider.selectedPackage(app), WearConnectActivity::class.java.name))
-            .putExtra(WEAR_CONNECT_LANGUAGE, w.language).putExtra(WEAR_CHAT_SESSION, true)
+        val intent = Intent(context, WearConnectActivity::class.java).putExtra(WEAR_CONNECT_LANGUAGE, w.language)
         unavailable = try {
             context.startActivity(intent)
             false
@@ -88,7 +83,7 @@ internal fun WearChatSettings() {
         if (WearChatPhone.setEnabled(app, allow)) enabled = allow
         remote = WearChatPhone.remoteEnabled(app)
         customRemote = WearChatPhone.customRemoteEnabled(app)
-        if (enabled && !WearBridgeProvider.startChatRelay(context)) openSetup()
+        if (enabled && !WearConnection.startChatRelay(context)) openSetup()
     }
     if (!enabled) return
 
@@ -150,6 +145,7 @@ internal fun WearChatSettings() {
             "Pe ceas glisează în jos de trei ori. Deschide Model → Actualizează lista."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    WearSharedDeliveryStatus()
     if (!accessReady) {
         LessonOutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = ::openSetup) {
             Text(w.t("Set up band access", "Настроить доступ к браслету", "Configurează accesul la brățară"))
@@ -183,24 +179,9 @@ internal fun WearSettingSwitch(
 }
 
 @Composable
-internal fun WearChatReceiver(onClose: (() -> Unit)? = null) {
+private fun WearSharedDeliveryStatus() {
     val w = LocalWords.current
-    val state by WearChatRelay.state.collectAsStateWithLifecycle()
     val delivery by WearChatRelay.sharedDelivery.collectAsStateWithLifecycle()
-    Text(w.t("Wear AI Chat", "ИИ-чат на браслете", "Chat IA pe brățară"),
-        style = MaterialTheme.typography.titleMedium)
-    Text(when (state) {
-        WearChatRelay.State.OFF -> w.t(
-            "Allow Nearby devices to set up automatic reception on this phone.",
-            "Разрешите доступ к устройствам поблизости для автоматического приёма.",
-            "Permite accesul la dispozitivele din apropiere pentru recepția automată.")
-        WearChatRelay.State.CONNECTING -> w.t("Connecting to the band…", "Подключаемся к браслету…", "Se conectează la brățară…")
-        WearChatRelay.State.LISTENING -> w.t("Waiting for requests from the band", "Ждём запросов с браслета", "Se așteaptă cereri de la brățară")
-        WearChatRelay.State.NOT_ENABLED -> w.t("Turn on Wear chat in Lesson settings.",
-            "Включите чат на браслете в настройках Lesson.", "Activează chatul pe brățară în setările Lesson.")
-        WearChatRelay.State.UNAVAILABLE -> w.t("Waiting to reconnect to the band", "Ждём переподключения браслета",
-            "Se așteaptă reconectarea brățării")
-    }, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     if (delivery != WearChatRelay.SharedDelivery.NONE) {
         Text(when (delivery) {
             WearChatRelay.SharedDelivery.SENDING -> w.t("Sending a shared answer…", "Отправляем выбранный ответ…", "Se trimite răspunsul ales…")
@@ -208,8 +189,5 @@ internal fun WearChatReceiver(onClose: (() -> Unit)? = null) {
             WearChatRelay.SharedDelivery.NO_ACK -> w.t("The band did not confirm the shared answer.", "Браслет не подтвердил выбранный ответ.", "Brățara nu a confirmat răspunsul ales.")
             WearChatRelay.SharedDelivery.NONE -> ""
         }, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    }
-    if (onClose != null) LessonOutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onClose) {
-        Text(w.t("Back to Lesson", "Вернуться в Lesson", "Înapoi la Lesson"))
     }
 }

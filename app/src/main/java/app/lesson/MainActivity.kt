@@ -14,8 +14,6 @@ import app.lesson.lessupdate.CardReviewTarget
 import app.lesson.lessupdate.LessUpdateLink
 import app.lesson.lessupdate.LessUpdateStore
 import app.lesson.ui.LessonApp
-import app.lesson.ui.WearCompanionApp
-import app.lesson.system.WearBridgeProvider
 import app.lesson.system.WearChatRelay
 import app.lesson.update.StartupMaintenance
 import app.lesson.update.UpdateAutomation
@@ -41,12 +39,9 @@ class MainActivity: ComponentActivity() {
             window.isStatusBarContrastEnforced = false
         }
         setContent {
-            if (packageName == WearBridgeProvider.COMPANION) WearCompanionApp()
-            else LessonApp(smartTodayRequest = smartTodayRequest, lessUpdateLink = lessUpdateLink, updatesRequest = updatesRequest)
+            LessonApp(smartTodayRequest = smartTodayRequest, lessUpdateLink = lessUpdateLink, updatesRequest = updatesRequest)
         }
-        if (packageName != WearBridgeProvider.COMPANION) {
-            StartupMaintenance.scheduleAfterDisplay(window.decorView, applicationContext)
-        }
+        StartupMaintenance.scheduleAfterDisplay(window.decorView, applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -62,20 +57,12 @@ class MainActivity: ComponentActivity() {
         WearChatRelay.setVisible(this, this, true)
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (packageName == WearBridgeProvider.MAIN && WearBridgeProvider.usesLegacy(this)) {
-            WearBridgeProvider.startChatRelay(this)
-        }
-    }
-
     override fun onStop() {
         WearChatRelay.setVisible(this, this, false)
         super.onStop()
     }
 
     private fun openLessUpdateIfRequested(intent: Intent?) {
-        if (packageName == WearBridgeProvider.COMPANION) return
         val data = intent?.data ?: return
         when (intent.action) {
             LessUpdateStore.OPEN_REMINDER -> if (data.scheme == "lesson-reminder") {
@@ -94,13 +81,13 @@ class MainActivity: ComponentActivity() {
     }
 
     private fun openUpdatesIfRequested(intent: Intent?) {
-        if (packageName != WearBridgeProvider.COMPANION && intent?.action == UpdateAutomation.notificationAction &&
+        if (intent?.action == UpdateAutomation.notificationAction &&
             UpdateAutomation.validNotificationVersion(intent.getStringExtra(UpdateAutomation.versionExtra))
         ) updatesRequest++
     }
 
     private fun openSmartTodayIfRequested(intent: Intent?) {
-        if (packageName != WearBridgeProvider.COMPANION && LessonLiveUpdate.opensSmartToday(intent)) {
+        if (LessonLiveUpdate.opensSmartToday(intent)) {
             smartTodayRequest++
         }
     }

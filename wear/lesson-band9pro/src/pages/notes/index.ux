@@ -103,7 +103,7 @@ export default {
     notesLink: null, chatLink: null, appearance: null
   },
   onShow() {
-    const load = () => sharedInterconnect(() => require('@system.interconnect'))
+    const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
     this.appearance = readWearAppearance(storage, value => {
       this.theme = resolveWearTheme(value)
       this.labels = LABELS[this.theme.language]

@@ -25,7 +25,7 @@ import org.json.JSONObject
 /** Keeps phone edits private until the user explicitly updates the band shelf. */
 internal class WearStudyStore(
     context: Context,
-    private val requestTransfer: (Context) -> Unit = { WearBridgeProvider.refreshStudy(it) },
+    private val requestTransfer: (Context) -> Unit = { WearScheduleWorker.refreshStudy(it) },
 ) {
     private val app = context.applicationContext
     private val file = AtomicFile(File(app.noBackupFilesDir, "lesson-wear-study-v1.json"))
@@ -54,7 +54,7 @@ internal class WearStudyStore(
         val state = synchronized(lock) { read() }
         val digest = state.published.takeIf { state.publishedOnce }
             ?.let { WearScheduleWire.checksum(encode(it).toString()) }
-        val status = if (digest != null) WearBridgeProvider.companionStatus(app) else null
+        val status = if (digest != null) WearScheduleWorker.status(app) else null
         val confirmedAt = status?.getLong("study-confirmed-at")?.takeIf {
             it > 0 && status.getString("study-confirmed-digest") == digest
         }
@@ -137,17 +137,17 @@ internal class WearStudyStore(
         val id = UUID.randomUUID().toString()
         val saved = updateDraft(title, text, image, null, id)
         if (saved != Result.SAVED) return@photoResult saved
-        if (!WearBridgeProvider.enabled(app)) return@photoResult Result.SHARING_OFF
+        if (!WearConnection.enabled(app)) return@photoResult Result.SHARING_OFF
         queueItem(id)
     }
 
     fun sendItem(id: String): Result = attempt {
-        if (!WearBridgeProvider.enabled(app)) return@attempt Result.SHARING_OFF
+        if (!WearConnection.enabled(app)) return@attempt Result.SHARING_OFF
         queueItem(id)
     }
 
     fun sendToBand(): Result = attempt {
-        if (!WearBridgeProvider.enabled(app)) return@attempt Result.SHARING_OFF
+        if (!WearConnection.enabled(app)) return@attempt Result.SHARING_OFF
         val state = read()
         queue(state.copy(published = state.drafts))
     }

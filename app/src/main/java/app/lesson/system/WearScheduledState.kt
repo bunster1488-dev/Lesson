@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
 
 internal object WearScheduledState {
     suspend fun reply(context: Context, request: WearDeviceSync.Request, response: JSONObject): String {
-        if (!WearBridgeProvider.scheduledEnabled(context)) return response.put("status", "SHARING_OFF").toString()
+        if (!WearConnection.scheduledEnabled(context)) return response.put("status", "SHARING_OFF").toString()
         val body = request.payload
         val alarms = AlarmLessStore.get(context)
         when (request.type) {

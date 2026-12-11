@@ -43,7 +43,6 @@ internal object WearChatPhone {
     fun selection(context: Context): Selection {
         val prefs = preferences(context)
         val previous = prefs.getLong("chat-selection-id", 1L)
-        if (context.packageName != WearBridgeProvider.MAIN) return Selection(previous, false)
         val enabled = prefs.getBoolean("chat", false)
         if (prefs.getBoolean("chat-automatic", false)) return Selection(previous, enabled)
         val id = nextSelection(previous)
@@ -125,7 +124,6 @@ internal object WearChatPhone {
 
     @Synchronized
     fun setEnabled(context: Context, enabled: Boolean): Boolean {
-        if (context.packageName != WearBridgeProvider.MAIN) return false
         val current = selection(context)
         if (current.enabled == enabled) return true
         val id = nextSelection(current.id)
@@ -147,7 +145,7 @@ internal object WearChatPhone {
                 discardOtherWork(id)
                 runCatching { index(app).discardOtherReplies(id) }
                 if (current.enabled) send(app, WearChatWire.contextChanged(id))
-                else WearBridgeProvider.stopChatRelay(app, id)
+                else WearChatRelay.disable(app, id)
             }
         }
     }
@@ -160,7 +158,7 @@ internal object WearChatPhone {
             ?.firstOrNull { it.id == turnId }?.answer?.takeIf(String::isNotBlank) ?: return@withContext false
         val frame = runCatching { WearChatWire.response("p-${UUID.randomUUID()}", current.id, LessonMarkdownSyntax.plainText(answer).ifBlank { answer }, WearChatKind.SHARED) }
             .getOrNull() ?: return@withContext false
-        selection(app) == current && WearBridgeProvider.sendChatFrame(app, frame)
+        selection(app) == current && WearChatRelay.send(app, frame)
     }
 
     fun receive(context: Context, packet: WearChatIncoming) {
@@ -460,6 +458,6 @@ internal object WearChatPhone {
     }
 
     private fun send(app: Context, frame: String) {
-        scope.launch { WearBridgeProvider.sendChatFrame(app, frame) }
+        scope.launch { WearChatRelay.send(app, frame) }
     }
 }

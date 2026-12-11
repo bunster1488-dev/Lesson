@@ -37,10 +37,10 @@ class WearLessonContextTest {
         val reminderId = "1796576550001-0123456789abcdef"
         val alarms = AlarmLessStore.get(app)
         val reminders = LessUpdateStore.get(app)
-        WearBridgeProvider.setScheduledEnabled(app, false)
+        WearConnection.setScheduledEnabled(app, false)
         assertEquals("SHARING_OFF", create("ALARM_CREATE", alarmId, "Wear test alarm"))
         try {
-            WearBridgeProvider.setScheduledEnabled(app, true)
+            WearConnection.setScheduledEnabled(app, true)
             val alarmStatus = create("ALARM_CREATE", alarmId, "Wear test alarm")
             assertTrue(alarmStatus in setOf("OK", "ACCESS_REQUIRED"))
             assertEquals(alarmStatus, create("ALARM_CREATE", alarmId, "Wear test alarm"))
@@ -50,7 +50,7 @@ class WearLessonContextTest {
         } finally {
             alarms.allAlarms().filter { it.title == "Wear test alarm" }.forEach { alarms.delete(it.id, it.revision) }
             reminders.reminders.value.filter { it.title == "Wear test reminder" }.forEach { reminders.delete(it.id) }
-            WearBridgeProvider.setScheduledEnabled(app, false)
+            WearConnection.setScheduledEnabled(app, false)
         }
     }
 

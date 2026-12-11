@@ -421,7 +421,7 @@ private fun SchoolOverview(
     AnalyticsCard {
         Text(
             w.t("Scheduled school time", "Школьное время по расписанию", "Timp școlar conform orarului"),
-            modifier = Modifier.lessonHeadingMarker().semantics { heading() },
+            modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
         )
         Text(timeFormat.time(summary.schoolMinutes), style = MaterialTheme.typography.displaySmall)

@@ -237,7 +237,7 @@ private fun GradeOverview(
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 w.t("Weighted average", "Средневзвешенный результат", "Media ponderată"),
-                modifier = Modifier.lessonHeadingMarker().semantics { heading() },
+                modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(

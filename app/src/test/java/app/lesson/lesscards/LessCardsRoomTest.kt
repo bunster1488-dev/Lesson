@@ -2,7 +2,7 @@ package app.lesson.lesscards
 
 import androidx.room.Room
 import app.lesson.data.LessonDatabase
-import app.lesson.system.WearBridgeProvider
+import app.lesson.system.WearConnection
 import app.lesson.system.WearDeviceSync
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -64,9 +64,9 @@ class LessCardsRoomTest {
             return JSONObject(WearDeviceSync.reply(context, request))
         }
         try {
-            WearBridgeProvider.setEnabled(context, false)
+            WearConnection.setEnabled(context, false)
             assertEquals("SHARING_OFF", send("CARDS_NEXT").getString("status"))
-            WearBridgeProvider.setEnabled(context, true)
+            WearConnection.setEnabled(context, true)
             val due = send("CARDS_NEXT")
             assertEquals("CARDS_ITEM", due.getString("messageType"))
             assertEquals(card.toString(), due.getJSONObject("card").getString("id"))
@@ -78,7 +78,7 @@ class LessCardsRoomTest {
             assertEquals("CONFLICT", send("CARDS_REVIEW", rating).getString("status"))
             assertEquals(1L, appDao.cardForContext(card)?.reviewCount)
         } finally {
-            WearBridgeProvider.setEnabled(context, false)
+            WearConnection.setEnabled(context, false)
             appDao.deleteDeck(deck)
         }
     }
@@ -118,17 +118,17 @@ class LessCardsRoomTest {
             .put("requestId", "1796576550000-0123456789abcdef")
             .put("deck", "Wear biology").put("front", "What is an exoskeleton?").put("back", "An external skeleton")
         val request = requireNotNull(WearDeviceSync.decode(body.toString().toByteArray()))
-        WearBridgeProvider.setEnabled(app, false)
+        WearConnection.setEnabled(app, false)
         assertEquals("SHARING_OFF", JSONObject(WearDeviceSync.reply(app, request)).getString("status"))
         try {
-            WearBridgeProvider.setEnabled(app, true)
+            WearConnection.setEnabled(app, true)
             repeat(2) { assertEquals("OK", JSONObject(WearDeviceSync.reply(app, request)).getString("status")) }
             val deck = cards.allDecks().single { it.name == "Wear biology" }
             val saved = cards.allCards().single { it.deckId == deck.id }
             assertEquals("What is an exoskeleton?", saved.front)
             assertEquals(LocalDate.now().toEpochDay(), saved.dueEpochDay)
         } finally {
-            WearBridgeProvider.setEnabled(app, false)
+            WearConnection.setEnabled(app, false)
             cards.allDecks().filter { it.name == "Wear biology" }.forEach { cards.deleteDeck(it.id) }
         }
     }

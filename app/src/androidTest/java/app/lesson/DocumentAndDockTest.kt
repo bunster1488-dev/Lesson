@@ -5,12 +5,15 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
@@ -33,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 /** Native renderer/gesture regressions. Fixtures exist only in the instrumented test environment. */
 @RunWith(AndroidJUnit4::class)
@@ -212,6 +216,35 @@ class DocumentAndDockTest {
         compose.runOnIdle { assertEquals(0, selected.intValue) }
         compose.onNodeWithContentDescription("Progress").performClick().assertIsSelected()
         compose.onNodeWithContentDescription("Planner").performClick().assertIsSelected()
+    }
+
+    @Test fun dockTrailingOutlineHasMatchingCornersWhileCollapsing() {
+        val collapse = mutableFloatStateOf(0f)
+        compose.setContent {
+            CompositionLocalProvider(LocalWords provides Words("en")) {
+                LessonTheme(Preferences(theme = "amoled")) {
+                    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.BottomCenter) {
+                        LessonDock(2, {}, {}, reducedMotion = true, collapseProgress = collapse)
+                    }
+                }
+            }
+        }
+        for (progress in listOf(0f, 0.55f, 1f)) {
+            compose.runOnIdle { collapse.floatValue = progress }
+            val bounds = compose.onNodeWithContentDescription("Progress").fetchSemanticsNode().boundsInRoot
+            val inset = with(compose.density) { 4.dp.toPx() }
+            val x = (bounds.right + inset - bounds.height / 7f).roundToInt()
+            val top = bounds.top.roundToInt()
+            val bottom = bounds.bottom.roundToInt() - 1
+            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            val filled = (top..bottom).filter { y -> pixels[x, y].red > 0.025f }
+            assertTrue("The dock should be visible at collapse $progress", filled.isNotEmpty())
+            val topEmpty = filled.first() - top
+            val bottomEmpty = bottom - filled.last()
+            assertTrue("The trailing cap should curve inward at collapse $progress", topEmpty > bounds.height / 12f)
+            assertTrue("Trailing corner insets must match at collapse $progress, got $topEmpty and $bottomEmpty",
+                kotlin.math.abs(topEmpty - bottomEmpty) <= 1)
+        }
     }
 
     @Test fun romanianDockAtTwoHundredPercentRetainsSeparateMinimumTargets() {

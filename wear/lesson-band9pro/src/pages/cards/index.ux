@@ -57,7 +57,7 @@ export default {
     try { locale = configuration.getLocale().language } catch (_) {}
     this.applyTheme(null, String(locale || 'ru').slice(0, 2))
     this.stopAppearance = readWearAppearance(storage, value => this.applyTheme(value, this.theme.language))
-    this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect')), () => {
+    this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => {
       if (this.retryable) this.reload()
     })
     this.reload()

@@ -1,8 +1,8 @@
 {
   "package": "app.lesson",
   "name": "Lesson",
-  "versionName": "0.2.47",
-  "versionCode": 49,
+  "versionName": "0.2.57",
+  "versionCode": 59,
   "minPlatformVersion": 1200,
   "icon": "/common/logo.png",
   "deviceTypeList": [
@@ -33,11 +33,8 @@
     "designWidth": 168
   },
   "router": {
-    "entry": "pages/index",
+    "entry": "pages/clock",
     "pages": {
-      "pages/index": {
-        "component": "index"
-      },
       "pages/clock": {
         "component": "index"
       },

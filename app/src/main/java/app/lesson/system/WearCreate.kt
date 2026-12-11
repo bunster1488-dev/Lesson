@@ -38,7 +38,7 @@ internal object WearCreate {
     suspend fun status(context: Context, request: WearDeviceSync.Request): String = lock.withLock {
         val body = request.payload
         if (request.type == "CARD_CREATE") {
-            if (!WearBridgeProvider.enabled(context)) return@withLock "SHARING_OFF"
+            if (!WearConnection.enabled(context)) return@withLock "SHARING_OFF"
             val db = LessonDatabase.get(context)
             return@withLock db.withTransaction {
                 val dao = db.lessCardsDao()
@@ -54,7 +54,7 @@ internal object WearCreate {
                 "OK"
             }
         }
-        if (!WearBridgeProvider.scheduledEnabled(context)) return@withLock "SHARING_OFF"
+        if (!WearConnection.scheduledEnabled(context)) return@withLock "SHARING_OFF"
         val id = UUID.nameUUIDFromBytes("wear:${request.type}:${request.id}".toByteArray()).toString()
         val planned = parseDate(body.getString("when")) ?: return@withLock "INVALID"
         val now = ZonedDateTime.now()

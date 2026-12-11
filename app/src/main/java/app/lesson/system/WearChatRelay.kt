@@ -42,7 +42,6 @@ internal object WearChatRelay {
 
     @Synchronized
     fun setVisible(context: Context, owner: Any, visible: Boolean) {
-        if (context.packageName != WearBridgeProvider.MAIN) return
         if (visible) visibleOwners.add(owner) else visibleOwners.remove(owner)
         reconcile(context)
     }
@@ -54,15 +53,11 @@ internal object WearChatRelay {
     }
 
     @Synchronized
-    fun canListen(context: Context): Boolean = when (context.packageName) {
-        WearBridgeProvider.MAIN -> !WearBridgeProvider.usesLegacy(context) && (present || visibleOwners.isNotEmpty())
-        WearBridgeProvider.COMPANION -> WearChatReceiverService.running
-        else -> false
-    }
+    fun canListen(): Boolean = present || visibleOwners.isNotEmpty()
 
     @Synchronized
     private fun reconcile(context: Context) {
-        if (canListen(context) && WearBridgeProvider.receiverNeeded(context)) start(context)
+        if (canListen() && WearConnection.receiverNeeded(context)) start(context)
         else stop()
     }
 
@@ -73,8 +68,8 @@ internal object WearChatRelay {
 
     @Synchronized
     fun start(context: Context) {
-        if (!canListen(context) || diagnosticRunning || session?.isActive == true ||
-            !WearBridgeProvider.receiverNeeded(context) || !WearChatReceiverService.hasPermission(context)) return
+        if (!canListen() || diagnosticRunning || session?.isActive == true ||
+            !WearConnection.receiverNeeded(context) || !WearConnection.hasBluetoothPermission(context)) return
         val app = context.applicationContext
         val previous = session
         mutableShared.value = SharedDelivery.NONE
@@ -82,18 +77,21 @@ internal object WearChatRelay {
         session = scope.launch {
             previous?.join()
             var retry = INITIAL_RETRY_MS
-            while (canListen(app)) {
-                if (!WearBridgeProvider.receiverNeeded(app)) {
+            while (canListen()) {
+                if (!WearConnection.receiverNeeded(app)) {
                     mutableState.value = State.NOT_ENABLED
                     return@launch
                 }
                 mutableState.value = State.CONNECTING
-                val opened = if (WearChatReceiverService.bluetoothAvailable(app)) tryOpen(app) else null
+                val opened = if (WearConnection.bluetoothAvailable(app)) tryOpen(app) else null
                 if (opened != null) {
                     retry = INITIAL_RETRY_MS
                     link = opened
                     mutableState.value = State.LISTENING
-                    WearBridgeProvider.mainChatSelection(app)?.let { send(app, WearChatWire.contextChanged(it)) }
+                    val selection = WearChatPhone.selection(app)
+                    if (selection.enabled && WearChatWire.validSelection(selection.id)) {
+                        send(app, WearChatWire.contextChanged(selection.id))
+                    }
                     try {
                         monitorLink(app, opened)
                     } finally {
@@ -159,7 +157,7 @@ internal object WearChatRelay {
 
     fun disable(context: Context, selection: Long) {
         scope.launch {
-            val stillDisabled = { WearBridgeProvider.mainChatSelectionMatches(context, selection, false) }
+            val stillDisabled = { WearChatPhone.selection(context) == WearChatPhone.Selection(selection, false) }
             val active = link
             if (active != null) {
                 val bytes = WearChatWire.contextChanged(selection, enabled = false).toByteArray(Charsets.UTF_8)
@@ -180,9 +178,8 @@ internal object WearChatRelay {
                     }
                 }
             }
-            if (stillDisabled() && !WearBridgeProvider.receiverNeeded(context)) {
-                if (context.packageName == WearBridgeProvider.COMPANION) WearChatReceiverService.stop(context)
-                else stop()
+            if (stillDisabled() && !WearConnection.receiverNeeded(context)) {
+                stop()
             }
         }
     }
@@ -193,16 +190,16 @@ internal object WearChatRelay {
             null -> {
                 // Only frames from the checked XMS node make it through openChat's listener.
                 val deviceSync = WearDeviceSync.decode(data)
-                if (deviceSync == null && WearScheduleEdit.decode(data) == null) return
+                val edit = if (deviceSync == null) WearScheduleEdit.decode(data) ?: return else null
                 lastBandActivity = SystemClock.elapsedRealtime()
                 scope.launch {
-                    if (active !== link || !canListen(app)) return@launch
-                    val response = if (deviceSync == null) WearBridgeProvider.applyScheduleEdit(app, data)
-                        else WearBridgeProvider.replyToDevice(app, deviceSync, data)
-                    if (response == null) return@launch
+                    if (active !== link || !canListen()) return@launch
+                    val response = if (edit != null) {
+                        WearScheduleEdit.response(edit, WearScheduleEdit.apply(app, edit))
+                    } else WearDeviceSync.reply(app, checkNotNull(deviceSync))
                     try {
                         WearScheduleWorker.sendChat(app, active, response.toByteArray(Charsets.UTF_8)) {
-                            link === active && canListen(app)
+                            link === active && canListen()
                         }
                     } catch (_: TimeoutCancellationException) {
                         // A later band retry will obtain a fresh timetable if the peer disappeared.
@@ -218,7 +215,7 @@ internal object WearChatRelay {
             ]?.acknowledged?.complete(Unit)
             else -> {
                 lastBandActivity = SystemClock.elapsedRealtime()
-                scope.launch { if (active === link) WearBridgeProvider.receiveChatFrame(app, data) }
+                scope.launch { if (active === link) WearChatPhone.receive(app, incoming) }
             }
         }
     }
@@ -258,7 +255,7 @@ internal object WearChatRelay {
                     try {
                         val sent = WearScheduleWorker.sendChat(context, active, bytes) {
                             link === active && !delivery.acknowledged.isCompleted &&
-                                WearBridgeProvider.mainChatSelectionMatches(context, selection, status != WearChatStatus.DISABLED)
+                                WearChatPhone.selection(context) == WearChatPhone.Selection(selection, status != WearChatStatus.DISABLED)
                         }
                         if (!sent) break
                     } catch (_: TimeoutCancellationException) {

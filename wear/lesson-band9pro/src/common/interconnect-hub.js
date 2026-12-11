@@ -1,16 +1,18 @@
 const EVENTS = ['onmessage', 'onopen', 'onclose', 'onerror']
-let hub
+const fallback = {}
 
 // A Vela page may receive both timetable and chat frames through the same native listener.
-function sharedInterconnect(load) {
+function sharedInterconnect(load, app) {
+  // The app definition is shared even when the SDK bundles each page separately.
+  const scope = app && app.$def || fallback
   return {
     instance() {
-      if (!hub) {
+      if (!scope.wearInterconnect) {
         const native = load().instance()
         if (!native || typeof native.send !== 'function') return null
-        hub = { native, listeners: new Set() }
+        scope.wearInterconnect = { native, listeners: new Set() }
       }
-      const owner = hub
+      const owner = scope.wearInterconnect
       const listener = {
         send(options) { return owner.native.send(options) },
         getReadyState(options) { return owner.native.getReadyState(options) }
@@ -26,10 +28,12 @@ function sharedInterconnect(load) {
             } else {
               owner.listeners.delete(callbacks)
             }
-            if (hub !== owner) return
+            if (scope.wearInterconnect !== owner) return
             if (owner.listeners.size === 0) {
               for (const event of EVENTS) owner.native[event] = null
-              hub = null
+              // The native wrapper can outlive the page that created it. Reacquire
+              // it after a complete handoff instead of sending through that wrapper.
+              scope.wearInterconnect = null
               return
             }
             owner.native[name] = typeof callback === 'function' || [...owner.listeners].some(ls => typeof ls[name] === 'function')

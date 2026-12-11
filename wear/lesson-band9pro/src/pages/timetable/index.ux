@@ -1,6 +1,6 @@
 <template>
   <div class="screen">
-    <div class="timetable" if="{{ ready }}" style="background-color: {{ theme.background }}">
+    <div class="timetable" style="background-color: {{ theme.background }}">
       <div class="header" style="background-color: {{ theme.background }}">
         <div class="selector">
           <div class="step" style="background-color: {{ theme.raised }}" onclick="previousDay">
@@ -14,34 +14,39 @@
             <text class="arrow" style="color: {{ theme.text }}">›</text>
           </div>
         </div>
-        <text class="edit-hint" if="{{ editNote }}" style="color: {{ theme.muted }}">{{ editNote }}</text>
       </div>
-      <scroll id="lessonScroll" class="lessons" scroll-y="true" bounces="false">
-        <div class="lesson-list">
-          <div class="row" for="{{ rows }}" tid="rowKey" style="background-color: {{ theme.surface }}" onlongpress="editLesson($item.rowKey)">
-            <div class="row-top">
-              <div class="color-mark" style="background-color: {{ $item.color }}"></div>
-              <text class="slot" style="color: {{ theme.accent }}">{{ $item.slot }}</text>
-              <text class="time" style="color: {{ theme.muted }}">{{ $item.time }}</text>
+      <list id="lessonScroll" class="lessons" bounces="false">
+        <list-item type="lesson" class="lesson-item" for="{{ rows }}" tid="rowKey" onlongpress="editLesson($item.rowKey)">
+          <div class="row" style="background-color: {{ theme.surface }}">
+            <div class="color-mark" style="background-color: {{ $item.color }}"></div>
+            <div class="row-main">
+              <text class="subject" style="color: {{ theme.text }}">{{ $item.subject }}</text>
+              <div class="row-meta">
+                <text class="time" style="color: {{ theme.muted }}">{{ $item.time }}</text>
+                <text class="caption" style="color: {{ theme.muted }}">{{ $item.caption }}</text>
+              </div>
             </div>
-            <text class="subject" style="color: {{ theme.text }}">{{ $item.subject }}</text>
-            <text class="room" if="{{ $item.room }}" style="color: {{ theme.muted }}">{{ labels.room }} {{ $item.room }}</text>
+            <text class="slot" style="color: {{ theme.accent }}">{{ $item.order }}</text>
           </div>
-          <text class="empty" if="{{ rows.length === 0 }}" style="color: {{ theme.muted }}">{{ closed ? labels.closed : labels.empty }}</text>
-          <div class="changes" if="{{ changes.length }}" style="background-color: {{ theme.tint }}">
-            <text class="changes-heading" style="color: {{ theme.accent }}">{{ labels.changes }}</text>
-            <text class="change" for="{{ changes }}" tid="id" style="color: {{ theme.text }}">{{ $item.label }}</text>
-          </div>
-        </div>
-      </scroll>
-      <div class="footer">
-        <div class="sync retry" if="{{ syncState === 'off' || syncState === 'failed' }}" onclick="enableSync">
-          <text class="small-button retry-label">{{ syncState === 'failed' ? labels.retry : labels.enable }}</text>
-        </div>
-        <text class="sync sync-status" else style="color: {{ holdFeedback ? '#FFFFFF' : '#C4C4C4' }}">{{ holdFeedback || syncLabel }}</text>
+        </list-item>
+        <list-item type="empty" class="empty-item" if="{{ ready && rows.length === 0 }}">
+          <text class="empty" style="color: {{ theme.muted }}">{{ closed ? labels.closed : labels.empty }}</text>
+        </list-item>
+        <list-item type="changes-heading" class="changes-heading-item" if="{{ changes.length }}">
+          <text class="changes-heading" style="color: {{ theme.accent }}">{{ labels.changes }}</text>
+        </list-item>
+        <list-item type="change" class="change-item" for="{{ changes }}" tid="id">
+          <text class="change" style="background-color: {{ theme.tint }}; color: {{ theme.text }}">{{ $item.label }}</text>
+        </list-item>
+        <list-item type="edit-note" class="edit-note-item" if="{{ editNote }}">
+          <text class="edit-hint" style="color: {{ theme.muted }}">{{ editNote }}</text>
+        </list-item>
+      </list>
+      <div class="footer" style="background-color: {{ theme.background }}">
+        <text class="edit-feedback" if="{{ holdFeedback }}" style="background-color: {{ theme.raised }}; color: {{ theme.text }}">{{ holdFeedback }}</text>
         <div class="actions">
           <div class="button first" style="background-color: {{ theme.raised }}" onclick="back">
-            <text class="small-button" style="color: {{ theme.text }}">{{ labels.clock }}</text>
+            <text class="small-button" style="color: {{ theme.text }}">{{ labels.back }}</text>
           </div>
           <div class="button grow" if="{{ editable }}" style="background-color: {{ theme.accent }}" onclick="addLesson">
             <text class="small-button" style="color: {{ theme.accentText }}">{{ labels.add }}</text>
@@ -57,27 +62,22 @@
 
 <script>
 import router from '@system.router'
-import { openQueuedChat } from '../../common/chat-link'
-import { sharedInterconnect } from '../../common/interconnect-hub'
 import storage from '@system.storage'
 import { canEditExtras, editLock, extraEditRef } from '../../common/schedule-edit'
-import { openScheduleLink, peekSavedSchedule, readSavedSchedule, scheduleColor } from '../../common/schedule-link'
+import { openScheduleLink, peekSavedSchedule, readSavedSchedule, rememberSchedule, scheduleColor } from '../../common/schedule-link'
 import { EDITED_WEEK_KEY, readEditedWeek, editedDay, dateKey } from '../../common/schedule'
 import { resolveWearTheme, wearDayName, wearMinute } from '../../common/wear-theme'
 
 const LABELS = {
-  ru: { clock: 'Часы', link: 'Проверка связи', retry: 'Повторить', enable: 'Включить обмен',
+  ru: { back: 'Назад', link: 'Проверка связи',
     empty: 'На этот день уроков нет', closed: 'Занятия отменены', room: 'Каб.', extra: 'Доп. урок', changes: 'Изменения',
     hold: 'Удерживайте урок для правки', holdExtra: 'Удерживайте допзанятие для правки.', add: '+ Урок',
     extraClosed: 'На закрытую дату правьте допзанятия на телефоне.',
     extraSync: 'Обновите расписание в LessWear на телефоне.',
     editLocks: { closed: 'На эту дату уроки отменены.', bells: 'Особые звонки. Школьные уроки правьте на телефоне.',
       changes: 'Есть замены. Школьные уроки правьте на телефоне.', permission: 'Включите правки расписания в LessWear на телефоне.' },
-    kinds: { replacement: 'Замена', room: 'Смена кабинета', cancelled: 'Отмена', home: 'Домой' },
-    sync: { waiting: 'Обмен включён · ждём телефон', saved: 'Расписание сохранено', failed: 'Обмен недоступен' },
-    ack: { pending: 'ACK · ожидание XMS', sent: 'Последний ACK · передан XMS', failed: 'Последний ACK · ошибка ',
-      threw: 'Последний ACK · сбой XMS', unknown: 'Последний ACK · без статуса' } },
-  ro: { clock: 'Ceas', link: 'Test conexiune', retry: 'Reîncearcă', enable: 'Activează sincronizarea',
+    kinds: { replacement: 'Замена', room: 'Смена кабинета', cancelled: 'Отмена', home: 'Домой' } },
+  ro: { back: 'Înapoi', link: 'Test conexiune',
     empty: 'Nicio lecție în această zi', closed: 'Cursuri anulate', room: 'Sala', extra: 'Lecție supl.', changes: 'Modificări',
     hold: 'Ține apăsat pe lecție', holdExtra: 'Ține apăsat pe lecția suplimentară.', add: '+ Lecție',
     extraClosed: 'Pentru o zi închisă, editează lecția pe telefon.',
@@ -85,27 +85,15 @@ const LABELS = {
     editLocks: { closed: 'Lecțiile din această dată sunt anulate.', bells: 'Ore speciale. Editează cursurile școlare pe telefon.',
       changes: 'Există modificări. Editează cursurile școlare pe telefon.',
       permission: 'Permite editarea orarului în LessWear pe telefon.' },
-    kinds: { replacement: 'Înlocuire', room: 'Sală schimbată', cancelled: 'Anulare', home: 'Plecare acasă' },
-    sync: { waiting: 'Conectare · se așteaptă telefonul', saved: 'Orar salvat', failed: 'Sincronizare indisponibilă' },
-    ack: { pending: 'ACK · așteaptă XMS', sent: 'Ultimul ACK · trimis prin XMS', failed: 'Ultimul ACK · eroare ',
-      threw: 'Ultimul ACK · eroare XMS', unknown: 'Ultimul ACK · fără stare' } },
-  en: { clock: 'Clock', link: 'Connection test', retry: 'Retry', enable: 'Enable sync',
+    kinds: { replacement: 'Înlocuire', room: 'Sală schimbată', cancelled: 'Anulare', home: 'Plecare acasă' } },
+  en: { back: 'Back', link: 'Connection test',
     empty: 'No classes on this day', closed: 'Classes cancelled', room: 'Room', extra: 'Extra class', changes: 'Changes',
     hold: 'Hold a class to edit', holdExtra: 'Hold an extra class to edit it.', add: '+ Class',
     extraClosed: 'For a closed day, edit the extra class on your phone.',
     extraSync: 'Refresh the timetable in LessWear on your phone.',
     editLocks: { closed: 'Classes are cancelled on this date.', bells: 'Special bell times. Edit school classes on your phone.',
       changes: 'There are dated changes. Edit school classes on your phone.', permission: 'Enable timetable editing in LessWear on your phone.' },
-    kinds: { replacement: 'Replacement', room: 'Room change', cancelled: 'Cancelled', home: 'Sent home' },
-    sync: { waiting: 'Sync enabled · waiting for phone', saved: 'Timetable saved', failed: 'Sync unavailable' },
-    ack: { pending: 'ACK · waiting for XMS', sent: 'Last ACK · sent to XMS', failed: 'Last ACK · error ',
-      threw: 'Last ACK · XMS failure', unknown: 'Last ACK · no status' } }
-}
-
-function ackLabel(ack, labels) {
-  if (!ack) return ''
-  if (ack.state === 'failed') return labels.failed + (ack.code === undefined ? 'XMS' : ack.code)
-  return labels[ack.state] || labels.unknown
+    kinds: { replacement: 'Replacement', room: 'Room change', cancelled: 'Cancelled', home: 'Sent home' } }
 }
 
 export default {
@@ -114,11 +102,12 @@ export default {
     day: 1, dayLabel: '', dayDate: '', rows: [], changes: [], closed: false, editable: false, extraEditable: false,
     editNote: '', holdFeedback: '', selectedDate: '', browsed: false, visibleKey: '',
     week: {}, snapshot: null, ready: false, destroyed: false, startupTimer: null,
-    syncState: 'loading', syncLabel: '', scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0
+    scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0, feedbackTimer: null
   },
   onInit() {
     this.day = new Date().getDay() || 7
-    const warm = peekSavedSchedule()
+    this.dayLabel = wearDayName(this.day % 7, this.theme.language)
+    const warm = peekSavedSchedule(this.$app)
     if (warm) {
       this.applySnapshot(warm)
       return
@@ -159,18 +148,13 @@ export default {
     this.syncTimer = setTimeout(() => {
       if (generation !== this.linkGeneration) return
       this.syncTimer = null
-      const load = () => sharedInterconnect(() => require('@system.interconnect'))
+      const { sharedInterconnect } = require('../../common/interconnect-hub')
+      const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
       const cached = snapshot => {
         if (generation === this.linkGeneration) this.applySnapshot(snapshot)
       }
-      this.scheduleLink = openScheduleLink(storage, load, (snapshot, _enabled, state, ack) => {
-        if (generation !== this.linkGeneration) return
-        cached(snapshot)
-        this.syncState = state
-        const detail = state === 'saved' ? ackLabel(ack, this.labels.ack) : ''
-        const label = (this.labels.sync[state] || '') + (detail ? '\n' + detail : '')
-        if (label !== this.syncLabel) this.syncLabel = label
-      }, false, cached)
+      this.scheduleLink = openScheduleLink(storage, load, cached, false, cached, true)
+      const { openQueuedChat } = require('../../common/chat-link')
       this.chatLink = openQueuedChat(load, storage)
     }, 300)
   },
@@ -188,21 +172,22 @@ export default {
     const weekdayIndex = days.findIndex(day => new Date(day.date + 'T12:00:00Z').getUTCDay() === weekday)
     const day = index >= 0 ? index + 1 : weekdayIndex >= 0 ? weekdayIndex + 1 : 1
     this.snapshot = snapshot
+    rememberSchedule(this.$app, snapshot)
     const theme = resolveWearTheme(snapshot.value)
     if (JSON.stringify(theme) !== JSON.stringify(this.theme)) {
       this.theme = theme
       this.labels = LABELS[theme.language]
     }
     this.setDay(day)
-    if (this.syncState === 'loading') this.syncLabel = this.labels.sync.saved
     this.clearStartupTimer()
     this.ready = true
   },
-  onHide() { this.stopSync() },
+  onHide() { this.stopSync(); this.clearFeedback() },
   onDestroy() {
     this.destroyed = true
     this.clearStartupTimer()
     this.stopSync()
+    this.clearFeedback()
   },
   stopSync() {
     this.linkGeneration++
@@ -213,7 +198,16 @@ export default {
     this.syncTimer = null
     this.scheduleLink = null
   },
-  enableSync() { if (this.scheduleLink) this.scheduleLink.enable() },
+  clearFeedback() {
+    if (this.feedbackTimer !== null) clearTimeout(this.feedbackTimer)
+    this.feedbackTimer = null
+    this.holdFeedback = ''
+  },
+  showEditFeedback(text) {
+    this.clearFeedback()
+    this.holdFeedback = text
+    this.feedbackTimer = setTimeout(() => this.clearFeedback(), 3000)
+  },
   setDay(day) {
     this.day = day
     const syncedDay = this.snapshot && this.snapshot.value.days[day - 1]
@@ -228,7 +222,7 @@ export default {
     this.closed = !!(syncedDay && syncedDay.closed)
     this.editable = !!(syncedDay && syncedDay.editable)
     this.extraEditable = canEditExtras(syncedDay)
-    this.holdFeedback = ''
+    this.clearFeedback()
     let position = 0
     this.rows = localRows.map(lesson => {
       if (!lesson.extra) position++
@@ -237,13 +231,15 @@ export default {
         (this.editable && !lesson.change ? lesson.editId || '' : '')
       const rowKey = (this.selectedDate || day) +
         (editId ? (lesson.extra ? ':extra:' : ':lesson:') + editId : ':row:' + lesson.number)
+      const special = lesson.extra ? this.labels.extra : lesson.change ? this.labels.kinds[lesson.change] : ''
+      const room = lesson.room || ''
       return {
         rowKey,
-        slot: lesson.extra ? this.labels.extra : lesson.change ? this.labels.kinds[lesson.change] : String(position),
+        order: special ? '' : String(position),
         time: (lesson.approxStart ? '≈' : '') + wearMinute(lesson.start) + '–' +
           (lesson.approxEnd ? '≈' : '') + wearMinute(lesson.end),
         subject: lesson.subject,
-        room: lesson.room || '',
+        caption: [room ? this.labels.room + ' ' + room : '', special].filter(Boolean).join(' · '),
         color: scheduleColor(lesson.color, lesson.extra || lesson.change ? this.theme.accent : this.theme.line),
         editId, extra: !!lesson.extra
       }
@@ -257,13 +253,17 @@ export default {
       label: this.labels.kinds[change.kind] + ' · ' + change.from + (change.to > change.from ? '–' + change.to : '')
     }))
   },
-  previousDay() { this.browseDay(this.day === 1 ? 7 : this.day - 1) },
-  nextDay() { this.browseDay(this.day === 7 ? 1 : this.day + 1) },
+  previousDay() { this.moveDay(-1) },
+  nextDay() { this.moveDay(1) },
+  moveDay(step) {
+    const count = (this.snapshot && this.snapshot.value.days.length) || 7
+    this.browseDay((this.day - 1 + step + count) % count + 1)
+  },
   browseDay(day) {
     this.browsed = true
     this.setDay(day)
     const viewport = this.$element && this.$element('lessonScroll')
-    if (viewport && viewport.scrollTo) viewport.scrollTo({ top: 0, behavior: 'instant' })
+    if (viewport && typeof viewport.scrollTo === 'function') viewport.scrollTo({ index: 0, behavior: 'instant' })
   },
   editLesson(rowKey) {
     const lesson = this.rows.find(row => row.rowKey === rowKey)
@@ -273,10 +273,10 @@ export default {
       const current = this.snapshot && this.snapshot.value
       const day = current && current.days[this.day - 1]
       const lock = editLock(day)
-      this.holdFeedback = this.closed || lock === 'closed' ? this.labels.extraClosed :
+      this.showEditFeedback(this.closed || lock === 'closed' ? this.labels.extraClosed :
         current && (current.scheduleEdit === false || lock === 'permission') ? this.labels.editLocks.permission :
-          this.labels.extraSync
-    } else this.holdFeedback = this.editNote || this.labels.extraSync
+          this.labels.extraSync)
+    } else this.showEditFeedback(this.editNote || this.labels.extraSync)
   },
   addLesson() { this.openEditor('') },
   openEditor(row, extra = false) {
@@ -298,33 +298,34 @@ export default {
 .screen { width: 100%; height: 100%; background-color: #000000; }
 .timetable { width: 100%; height: 100%; flex-direction: column; }
 /* Band 9 Pro has 240 design px of height at this project's 168 px design width. */
-.header { width: 100%; height: 63px; padding: 6px 10px 3px; flex-direction: column; flex-shrink: 0; }
-.selector { height: 30px; width: 100%; flex-shrink: 0; align-items: center; }
-.step { width: 30px; height: 30px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; }
+.header { width: 100%; height: 44px; padding: 4px 8px; justify-content: center; flex-shrink: 0; }
+.selector { height: 36px; width: 100%; flex-shrink: 0; align-items: center; }
+.step { width: 27px; height: 34px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; }
 .arrow { font-size: 21px; line-height: 26px; }
 .heading { flex: 1; min-width: 0px; align-items: center; justify-content: center; flex-direction: column; }
-.day { font-size: 12px; font-weight: bold; lines: 1; }
-.day-date { font-size: 9px; lines: 1; }
-.lessons { width: 100%; height: 112px; flex-shrink: 0; }
-.lesson-list { width: 100%; padding: 0px 10px; flex-direction: column; }
-.edit-hint { width: 100%; height: 22px; margin-top: 2px; font-size: 9px; line-height: 11px; lines: 2; text-overflow: ellipsis; }
-.row { width: 100%; min-height: 37px; padding: 5px 7px; margin-bottom: 4px; border-radius: 9px; flex-shrink: 0; flex-direction: column; }
-.row-top { width: 100%; align-items: center; }
-.color-mark { width: 3px; height: 9px; margin-right: 4px; flex-shrink: 0; border-radius: 1px; }
-.slot { flex: 1; min-width: 0px; font-size: 9px; font-weight: bold; lines: 1; }
-.time { font-size: 9px; lines: 1; flex-shrink: 0; }
-.subject { width: 100%; font-size: 12px; font-weight: bold; margin-top: 1px; }
-.room { width: 100%; font-size: 9px; margin-top: 1px; }
-.empty { font-size: 11px; margin: 7px 2px; }
-.changes { width: 100%; padding: 6px 7px; margin-bottom: 3px; border-radius: 9px; flex-shrink: 0; flex-direction: column; }
-.changes-heading { font-size: 10px; font-weight: bold; margin-bottom: 2px; }
-.change { width: 100%; font-size: 9px; }
-.footer { width: 100%; height: 65px; padding: 3px 10px 8px; flex-direction: column; flex-shrink: 0; background-color: #000000; }
-.sync { width: 100%; height: 22px; flex-shrink: 0; }
-.sync-status { font-size: 9px; line-height: 11px; lines: 2; }
-.retry { align-items: center; justify-content: center; }
-.retry-label { color: #FFFFFF; }
-.actions { width: 100%; margin-top: 4px; height: 28px; flex-shrink: 0; }
+.day { width: 100%; font-size: 14px; line-height: 17px; font-weight: bold; lines: 1; text-align: center; text-overflow: ellipsis; }
+.day-date { font-size: 10px; line-height: 12px; lines: 1; }
+.lessons { width: 100%; height: 162px; flex-shrink: 0; flex-direction: column; }
+.lesson-item { width: 100%; height: 50px; padding: 0px 8px 4px; }
+.row { width: 100%; height: 46px; padding: 2px 6px; border-radius: 10px; align-items: center; }
+.row-main { min-width: 0px; flex: 1; flex-direction: column; }
+.row-meta { width: 100%; align-items: center; }
+.color-mark { width: 3px; height: 22px; margin-right: 5px; flex-shrink: 0; border-radius: 2px; }
+.slot { width: 15px; margin-left: 3px; font-size: 10px; line-height: 12px; font-weight: bold; lines: 1; text-align: right; flex-shrink: 0; }
+.time { font-size: 10px; line-height: 12px; lines: 1; flex-shrink: 0; }
+.subject { width: 100%; font-size: 13px; line-height: 15px; font-weight: bold; lines: 2; text-overflow: ellipsis; }
+.caption { flex: 1; min-width: 0px; margin-left: 4px; font-size: 9px; line-height: 12px; lines: 1; text-overflow: ellipsis; }
+.empty-item { width: 100%; height: 42px; padding: 8px; justify-content: center; }
+.empty { width: 100%; font-size: 12px; lines: 2; text-align: center; }
+.changes-heading-item { width: 100%; height: 18px; padding: 0px 8px; align-items: center; }
+.changes-heading { font-size: 10px; font-weight: bold; }
+.change-item { width: 100%; height: 21px; padding: 0px 8px 3px; }
+.change { width: 100%; height: 18px; padding: 2px 6px; border-radius: 6px; font-size: 9px; line-height: 12px; lines: 1; }
+.edit-note-item { width: 100%; height: 38px; padding: 3px 8px 2px; }
+.edit-hint { width: 100%; font-size: 9px; line-height: 11px; lines: 3; text-overflow: ellipsis; }
+.footer { width: 100%; height: 34px; padding: 2px 8px 4px; flex-direction: column; flex-shrink: 0; }
+.edit-feedback { position: absolute; bottom: 36px; left: 8px; width: 152px; padding: 4px 6px; font-size: 9px; line-height: 11px; lines: 2; border-radius: 8px; }
+.actions { width: 100%; margin-top: 0px; height: 28px; flex-shrink: 0; }
 .button { height: 28px; justify-content: center; align-items: center; border-radius: 9px; }
 .first { width: 36px; flex-shrink: 0; }
 .grow { flex: 1; width: 0px; margin-left: 4px; }

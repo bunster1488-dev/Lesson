@@ -83,7 +83,7 @@ function getLessonState(lessons, now) {
     ...state,
     remainingSeconds,
     remainingMinutes: Math.ceil(remainingSeconds / 60),
-    progress: lessonProgress(progressFrom, endsAt, secondsOfDay)
+    progress: Math.floor(lessonProgress(progressFrom, endsAt, secondsOfDay))
   }
 }
 
@@ -115,8 +115,9 @@ function getLessonPhase(lessons, secondsOfDay) {
 }
 
 function lessonProgress(progressFrom, endsAt, secondsOfDay) {
-  return progressFrom === null ? 0 : Math.max(0, Math.min(100,
-    Math.floor(((secondsOfDay - progressFrom) / (endsAt - progressFrom)) * 100)))
+  if (progressFrom === null || endsAt <= progressFrom) return 0
+  const percent = ((secondsOfDay - progressFrom) / (endsAt - progressFrom)) * 100
+  return Math.max(0, Math.min(100, percent))
 }
 
 const EDITED_WEEK_KEY = 'lesson-edited-week-v1'

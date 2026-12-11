@@ -135,11 +135,11 @@ internal object WearDeviceSync {
                 } else WearLessonContext(context).prompts(response)
             }
             if (request.type in cardActions) {
-                if (!WearBridgeProvider.enabled(context)) return response.put("status", "SHARING_OFF").toString()
+                if (!WearConnection.enabled(context)) return response.put("status", "SHARING_OFF").toString()
                 return replyCards(context, request, response)
             }
             if (request.type !in setOf("NOTE_LIST", "NOTE_UPDATE")) return WearScheduledState.reply(context, request, response)
-            if (!WearBridgeProvider.enabled(context)) return response.put("status", "SHARING_OFF").toString()
+            if (!WearConnection.enabled(context)) return response.put("status", "SHARING_OFF").toString()
             if (list) {
                 val notes = store.bandNotes()
                 val index = payload.getInt("index")

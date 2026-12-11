@@ -171,7 +171,7 @@ export default {
   },
   onShow() {
     const generation = ++this.generation
-    const load = () => sharedInterconnect(() => require('@system.interconnect'))
+    const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
     this.scheduleLink = openScheduleLink(storage, load, () => {})
     if (this.view !== 'loading') return
     readSavedSchedule(storage, snapshot => {
@@ -371,7 +371,7 @@ export default {
       this.feedback = this.labels[result] || this.labels.failed
     }
     try {
-      this.connection = sharedInterconnect(() => require('@system.interconnect')).instance()
+      this.connection = sharedInterconnect(() => require('@system.interconnect'), this.$app).instance()
       if (!this.connection) { finish('FAILED'); return }
       this.connection.onmessage = event => {
         const result = decodeEditResult(event && event.data, request.messageId)

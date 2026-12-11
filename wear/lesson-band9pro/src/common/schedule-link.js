@@ -117,7 +117,18 @@ let scheduleCache
 const scheduleReads = new Map()
 const SCHEDULE_READ_DEADLINE_MS = 900
 
-function peekSavedSchedule() { return scheduleCache ? scheduleCache.snapshot : null }
+function peekSavedSchedule(app) {
+  const local = scheduleCache && scheduleCache.snapshot
+  const shared = app && app.$def && app.$def.wearScheduleSnapshot
+  return shared && (!local || shared.revision >= local.revision) ? shared : local || null
+}
+
+function rememberSchedule(app, snapshot) {
+  const scope = app && app.$def
+  if (!scope || !snapshot) return
+  const current = scope.wearScheduleSnapshot
+  if (!current || snapshot.revision >= current.revision) scope.wearScheduleSnapshot = snapshot
+}
 
 function readSavedSchedule(storage, callback) {
   if (scheduleCache && scheduleCache.storage === storage) {
@@ -263,11 +274,13 @@ function receiver(storage, acknowledge, saved, now = Date.now, protocol = SCHEDU
   }
 }
 
-function openScheduleLink(storage, loadInterconnect, report, requestStudy = false, onCachedSchedule = () => {}) {
+function openScheduleLink(storage, loadInterconnect, report, requestStudy = false, onCachedSchedule = () => {}, automatic = false) {
   let active = true
   let slot
   let enabled = false
   let enabling = false
+  let attachRetry = null
+  let retried = false
   let saved = null
   let shelf = null
   let ackAttempt
@@ -348,6 +361,10 @@ function openScheduleLink(storage, loadInterconnect, report, requestStudy = fals
       if (channel) channel.stop()
       if (shelfChannel) shelfChannel.stop()
       render('failed')
+      if (automatic && !retried && active) {
+        retried = true
+        attachRetry = setTimeout(() => { attachRetry = null; attach() }, 2000)
+      }
     }
   }
 
@@ -358,12 +375,30 @@ function openScheduleLink(storage, loadInterconnect, report, requestStudy = fals
           if (!active || enabling || enabled) return
           enabled = raw === 'yes'
           if (enabled) attach()
+          else if (automatic) enable()
           else render('off')
         },
         fail() { if (!enabling && !enabled) render('failed') }
       })
     } catch (_) { render('failed') }
   }
+  function enable() {
+    if (!active || enabling) return
+    if (enabled) { attach(); return }
+    enabling = true
+    render('loading')
+    function failed() { enabling = false; render('failed') }
+    try {
+      storage.set({ key: ENABLE_KEY, value: 'yes',
+        success() {
+          enabling = false
+          if (active) { enabled = true; attach() }
+        },
+        fail: failed
+      })
+    } catch (_) { failed() }
+  }
+
   readSavedSchedule(storage, snapshot => {
     if (!active) return
     saved = snapshot
@@ -375,24 +410,10 @@ function openScheduleLink(storage, loadInterconnect, report, requestStudy = fals
     })
   })
   return {
-    enable() {
-      if (!active || enabling) return
-      if (enabled) { attach(); return }
-      enabling = true
-      render('loading')
-      function failed() { enabling = false; render('failed') }
-      try {
-        storage.set({ key: ENABLE_KEY, value: 'yes',
-          success() {
-            enabling = false
-            if (active) { enabled = true; attach() }
-          },
-          fail: failed
-        })
-      } catch (_) { failed() }
-    },
+    enable,
     stop() {
       active = false
+      if (attachRetry !== null) clearTimeout(attachRetry)
       retireAck()
       if (slot) slot.channel.stop()
       if (slot) slot.shelfChannel.stop()
@@ -455,5 +476,5 @@ function openScheduleReceiver(storage, connection, report = () => {}) {
   }
 }
 
-module.exports = { checksum, decodeSaved, decodeSavedStudy, readSavedSchedule, peekSavedSchedule, receiver,
+module.exports = { checksum, decodeSaved, decodeSavedStudy, readSavedSchedule, peekSavedSchedule, rememberSchedule, receiver,
   openScheduleLink, openScheduleReceiver, scheduleColor }
