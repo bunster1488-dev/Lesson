@@ -222,15 +222,19 @@ internal fun StudyAnalyticsScreen(subjects: List<SubjectEntity>, onBack: () -> U
                 }
             }
             else -> {
+                if (summary.days.isNotEmpty()) item(key = "school-total") {
+                    SchoolOverview(summary, dates, format, timeFormat)
+                }
                 item(key = "coverage") {
-                    AnalyticsCard {
+                    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             w.t(
                                 "Estimated from the timetable. Attendance has not been confirmed.",
                                 "Время рассчитано по расписанию. Посещаемость не подтверждена.",
                                 "Timp estimat pe baza orarului. Prezența nu este confirmată.",
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (summary.historicalDaysMissing > 0) {
                             val missing = summary.historicalDaysMissing
@@ -240,14 +244,11 @@ internal fun StudyAnalyticsScreen(subjects: List<SubjectEntity>, onBack: () -> U
                                     "Дней без истории расписания · $missing. Итоги рассчитаны по доступным дням.",
                                     "Zile fără istoric al orarului · $missing. Totalurile acoperă zilele disponibile.",
                                 ),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                }
-                if (summary.days.isNotEmpty()) item(key = "school-total") {
-                    SchoolOverview(summary, dates, format, timeFormat)
                 }
                 item(key = "days") {
                     key(dates) { DailyStudyChart(dates, today, summary, format, timeFormat) }
@@ -296,7 +297,8 @@ private fun Words.periodLabel(period: StudyPeriod): String = when (period) {
 @Composable
 private fun StudyPeriodDialog(selected: StudyPeriod, onDismiss: () -> Unit, onSelect: (StudyPeriod) -> Unit) {
     val w = LocalWords.current
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onDismiss,
         title = { Text(w.t("Date range", "Период", "Perioadă")) },
         text = {
@@ -309,7 +311,7 @@ private fun StudyPeriodDialog(selected: StudyPeriod, onDismiss: () -> Unit, onSe
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        RadioButton(selected = selected == period, onClick = null)
+                        LessonRadioButton(selected = selected == period, onClick = null)
                         Text(w.periodLabel(period))
                     }
                 }
@@ -399,7 +401,7 @@ private fun AnalyticsHeading(label: String) {
 private fun AnalyticsCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = lessonTabShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -417,8 +419,12 @@ private fun SchoolOverview(
     val palette = MaterialTheme.colorScheme
     val weeklyAverage = summary.averageWeek
     AnalyticsCard {
-        AnalyticsHeading(w.t("Scheduled school time", "Школьное время по расписанию", "Timp școlar conform orarului"))
-        Text(timeFormat.time(summary.schoolMinutes), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            w.t("Scheduled school time", "Школьное время по расписанию", "Timp școlar conform orarului"),
+            modifier = Modifier.lessonHeadingMarker().semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(timeFormat.time(summary.schoolMinutes), style = MaterialTheme.typography.displaySmall)
         if (summary.schoolMinutes > 0) {
             val colors = listOf(palette.primary, palette.tertiary, palette.secondary)
             VisualStudyTimeRing(
@@ -585,7 +591,8 @@ private fun DailyStudyChart(
                         val dateLabel = date.format(fullDate)
                         val spokenSummary = if (minutes == null) w.noStudyTimeHistory else timeFormat.time(minutes)
                         Column(
-                            Modifier.width(columnWidth).heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                            Modifier.width(columnWidth).heightIn(min = 48.dp).clip(lessonTabShape(12.dp))
+                                .background(if (date == chosen) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
                                 .selectable(selected = date == chosen, role = Role.Tab, onClick = { selected = date.toEpochDay() })
                                 .semantics { contentDescription = "$dateLabel, $spokenSummary" }
                                 .padding(horizontal = 5.dp, vertical = 5.dp),
@@ -601,10 +608,8 @@ private fun DailyStudyChart(
                     }
                 }
             }
-            Text(
-                if (summary.historicalDaysMissing > 0)
-                    w.t("Select a day for details. A dash marks unavailable history.", "Выберите день для подробностей. Прочерк означает отсутствие истории.", "Alege o zi pentru detalii. Linia marchează istoricul indisponibil.")
-                else w.t("Select a day for details.", "Выберите день для подробностей.", "Alege o zi pentru detalii."),
+            if (summary.historicalDaysMissing > 0) Text(
+                w.t("A dash marks unavailable history.", "Прочерк означает отсутствие истории.", "Linia marchează istoricul indisponibil."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1,6 +1,8 @@
 package app.lesson.ai
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,11 +26,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,15 +49,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.BookEntity
 import app.lesson.data.LessonDatabase
+import app.lesson.ui.LessonDialog
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
@@ -71,19 +77,24 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
-private data class MathImageSource(val uri: Uri, val isPdf: Boolean, val cameraFile: File? = null)
+private data class MathImageSource(val uri: Uri, val isPdf: Boolean)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MathImageInput(onRecognized: (String) -> Unit) {
+internal fun MathImageInput(startWithCamera: Boolean = false, onRecognized: (String) -> Unit) {
     val words = LocalWords.current
     val context = LocalContext.current.applicationContext
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val ai: AiViewModel = viewModel(key = "lesscalc-vision")
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(startWithCamera) }
+    var cameraOpen by rememberSaveable { mutableStateOf(startWithCamera) }
+    var permissionPending by rememberSaveable { mutableStateOf(false) }
+    var cameraPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
     var libraryOpen by remember { mutableStateOf(false) }
     var consent by remember { mutableStateOf<RemoteAiPublicConfig?>(null) }
-    var pendingCamera by rememberSaveable { mutableStateOf<String?>(null) }
     var source by remember { mutableStateOf<MathImageSource?>(null) }
     var preview by remember { mutableStateOf<MathImagePreview?>(null) }
     var pageIndex by remember { mutableStateOf(0) }
@@ -107,7 +118,7 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
         resetTranscript()
         preview = null
         crop = FullMathCrop
-        source = next.copy(cameraFile = null)
+        source = next
         pageIndex = page
         pageText = (page + 1).toString()
         scope.launch {
@@ -118,7 +129,6 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
             } catch (_: Exception) {
                 problem = words.t("Could not open this image or PDF page.", "Не удалось открыть изображение или страницу PDF.", "Imaginea sau pagina PDF nu a putut fi deschisă.")
             } finally {
-                withContext(NonCancellable + Dispatchers.IO) { next.cameraFile?.delete() }
                 busy = false
             }
         }
@@ -133,35 +143,43 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
             load(MathImageSource(uri, mime.equals("application/pdf", true) || uri.lastPathSegment.orEmpty().endsWith(".pdf", true)), 0)
         }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
-        val file = pendingCamera?.let { File(MathImageMedia.captureDirectory(context), it) }
-        pendingCamera = null
-        if (file != null) {
-            if (captured && !busy) load(MathImageSource(MathImageMedia.fileUri(context, file), false, file), 0)
-            else file.delete()
+    val requestCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraPermission = granted
+        permissionPending = false
+    }
+
+    fun askCameraPermission() {
+        if (permissionPending) return
+        permissionPending = true
+        requestCamera.launch(Manifest.permission.CAMERA)
+    }
+
+    LaunchedEffect(cameraOpen) {
+        if (cameraOpen) {
+            cameraPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (!cameraPermission) askCameraPermission()
         }
     }
 
-    fun runRecognition(provider: RemoteAiPublicConfig?) {
-        val bitmap = preview?.bitmap ?: return
-        val selected = crop
+    suspend fun recognize(bitmap: Bitmap, selected: Rect, provider: RemoteAiPublicConfig?) {
+        val result = if (provider == null) MathImageMedia.local(context, bitmap, selected)
+        else recognizeMathRemotely(context, ai, bitmap, selected, provider, words.language)
+        reviewed = result
+        expression = result.expression
+        if (expression.isBlank()) problem = words.t(
+            "No text recognized. Try a tighter crop or enter the expression below.",
+            "Текст не распознан. Уточните область обрезки или введите выражение ниже.",
+            "Nu s-a recunoscut text. Restrânge decupajul sau introdu expresia mai jos.",
+        )
+    }
+
+    fun runRecognition(provider: RemoteAiPublicConfig?, work: suspend () -> Unit) {
         if (busy) return
         busy = true
         problem = null
         recognitionJob = scope.launch {
             try {
-                val result = if (provider == null) {
-                    MathImageMedia.local(context, bitmap, selected)
-                } else {
-                    recognizeMathRemotely(context, ai, bitmap, selected, provider, words.language)
-                }
-                reviewed = result
-                expression = result.expression
-                if (expression.isBlank()) problem = words.t(
-                    "No text recognized. Try a tighter crop or enter the expression below.",
-                    "Текст не распознан. Уточните область обрезки или введите выражение ниже.",
-                    "Nu s-a recunoscut text. Restrânge decupajul sau introdu expresia mai jos.",
-                )
+                work()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -179,6 +197,12 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
         }
     }
 
+    fun scanPreview(provider: RemoteAiPublicConfig?) {
+        val bitmap = preview?.bitmap ?: return
+        val selected = crop
+        runRecognition(provider) { recognize(bitmap, selected, provider) }
+    }
+
     fun close() {
         if (busy) return
         preview = null
@@ -186,36 +210,50 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
         consent = null
         problem = null
         open = false
+        cameraOpen = false
         resetTranscript()
     }
 
-    LessonTextButton(onClick = { open = true }) {
-        Text(words.t("Scan math problem", "Распознать задачу", "Scanează problema"))
+    LessonTextButton(onClick = { focus.clearFocus(); open = true; cameraOpen = true }, modifier = Modifier.testTag("lesscalc_scan")) {
+        Text(words.t("Scan math problem", "Сканировать задачу", "Scanează problema"))
     }
     if (!open) return
+    if (cameraOpen) {
+        MathCameraCapture(
+            permitted = cameraPermission,
+            permissionPending = permissionPending,
+            onRequestPermission = ::askCameraPermission,
+            onClose = { cameraOpen = false },
+            onGallery = {
+                cameraOpen = false
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onPhoto = { bytes, region ->
+                cameraOpen = false
+                source = null
+                preview = null
+                crop = region
+                resetTranscript()
+                runRecognition(null) {
+                    val bitmap = MathImageMedia.capture(bytes)
+                    preview = MathImagePreview(bitmap)
+                    recognize(bitmap, region, null)
+                }
+            },
+        )
+        return
+    }
 
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = { close() },
         title = { Text(words.t("Scan math problem", "Распознать задачу", "Scanează problema")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LessonTextButton(enabled = !busy, onClick = {
-                        var newSession: File? = null
-                        runCatching {
-                            val directory = MathImageMedia.captureDirectory(context)
-                            val staleBefore = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-                            directory.listFiles()?.filter { it.lastModified() < staleBefore }?.forEach { it.delete() }
-                            val file = File.createTempFile("math-camera-", ".jpg", directory)
-                            newSession = file
-                            pendingCamera = file.name
-                            camera.launch(MathImageMedia.fileUri(context, file))
-                        }.onFailure {
-                            newSession?.delete()
-                            pendingCamera = null
-                            problem = words.t("Could not open the camera.", "Не удалось открыть камеру.", "Camera nu a putut fi deschisă.")
-                        }
-                    }) { Text(words.t("Camera", "Камера", "Cameră")) }
+                    LessonTextButton(enabled = !busy, onClick = { cameraOpen = true }) {
+                        Text(words.t("Camera", "Камера", "Cameră"))
+                    }
                     LessonTextButton(enabled = !busy, onClick = {
                         gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }) { Text(words.t("Gallery", "Галерея", "Galerie")) }
@@ -247,7 +285,7 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
                     LessonTextButton(enabled = !busy && crop != FullMathCrop, onClick = { crop = FullMathCrop; resetTranscript() }) {
                         Text(words.t("Reset crop", "Сбросить обрезку", "Resetează decupajul"))
                     }
-                    LessonTextButton(enabled = !busy, onClick = { runRecognition(null) }) {
+                    LessonTextButton(enabled = !busy, onClick = { scanPreview(null) }) {
                         Text(words.t("Recognize on device", "Распознать на устройстве", "Recunoaște pe dispozitiv"))
                     }
                     LessonTextButton(enabled = !busy, onClick = {
@@ -291,7 +329,7 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
         confirmButton = {
             LessonButton(enabled = !busy && expression.isNotBlank() && "[?]" !in expression,
                 onClick = { val confirmed = expression.trim(); close(); onRecognized(confirmed) }) {
-                Text(words.t("Use expression", "Использовать выражение", "Folosește expresia"))
+                Text(words.t("Solve", "Решить", "Rezolvă"))
             }
         },
         dismissButton = {
@@ -307,7 +345,7 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
     }
     consent?.let { provider ->
         val host = Uri.parse(provider.endpoint).host.orEmpty()
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { consent = null },
             title = { Text(words.t("Send selected image region?", "Отправить выбранную область?", "Trimiți zona selectată?")) },
             text = {
@@ -318,7 +356,7 @@ internal fun MathImageInput(onRecognized: (String) -> Unit) {
                 ))
             },
             confirmButton = {
-                LessonButton(onClick = { consent = null; runRecognition(provider) }) {
+                LessonButton(onClick = { consent = null; scanPreview(provider) }) {
                     Text(words.t("Send image region", "Отправить область", "Trimite zona"))
                 }
             },
@@ -336,7 +374,8 @@ private fun MathLibraryPicker(context: Context, onDismiss: () -> Unit, onChoose:
     val words = LocalWords.current
     val books by remember(context) { LessonDatabase.get(context).dao().observeBooks() }.collectAsState(initial = null)
     val pdfs = books?.filter { it.mimeType.equals("application/pdf", true) || it.title.endsWith(".pdf", true) }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onDismiss,
         title = { Text(words.t("Choose a library PDF", "Выберите PDF из библиотеки", "Alege un PDF din bibliotecă")) },
         text = {

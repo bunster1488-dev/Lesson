@@ -69,12 +69,13 @@ class OrangeCalendarAppearanceTest {
                         return maxOf(first, second) / minOf(first, second)
                     }
                     val dateInk = accentAgainst(scheme.primary, scheme.primaryContainer, 4.5f)
-                    val monthInk = accentAgainst(scheme.primary, scheme.surfaceContainerLow, 4.5f)
                     SideEffect {
                         contrastBySurface = mapOf(
-                            "date and current day" to contrast(dateInk, scheme.primaryContainer),
+                            "header date" to contrast(scheme.primary, scheme.background),
+                            "current day" to contrast(dateInk, scheme.primaryContainer),
                             "selected day" to contrast(scheme.onPrimary, scheme.primary),
-                            "month details" to contrast(monthInk, scheme.surfaceContainerLow),
+                            "month" to contrast(scheme.onSurface, scheme.background),
+                            "month details" to contrast(scheme.onSurfaceVariant, scheme.background),
                             "action" to contrast(scheme.primary, if (theme == "light") scheme.surfaceDim else scheme.surfaceBright),
                         )
                     }
@@ -91,6 +92,7 @@ class OrangeCalendarAppearanceTest {
             }
         }
         compose.onNodeWithText("Пн, 7 дек.").assertIsDisplayed()
+        compose.onNodeWithText("Декабрь").assertIsDisplayed()
         compose.runOnIdle {
             contrastBySurface.forEach { (area, ratio) ->
                 assertTrue("$theme $area text contrast was $ratio", ratio >= 4.5f)

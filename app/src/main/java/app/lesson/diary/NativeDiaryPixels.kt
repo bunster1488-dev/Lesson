@@ -1,14 +1,13 @@
 package app.lesson.diary
 
+import app.lesson.nativecore.LessonNativeLibrary
+import kotlin.math.roundToInt
+
+internal data class DiaryInkRegion(val x: Int, val y: Int, val width: Int, val height: Int)
+
 internal object NativeDiaryPixels {
-    internal val available by lazy {
-        try {
-            System.loadLibrary("lesson_ocr")
-            true
-        } catch (_: LinkageError) {
-            false
-        }
-    }
+    internal val available get() = LessonNativeLibrary.available
+    @Volatile private var hasRegionSymbol = true
 
     fun normalize(pixels: IntArray): FloatArray = FloatArray(pixels.size).also { values ->
         if (!available || !normalizeNative(pixels, values)) normalizeKotlin(pixels, values)
@@ -19,6 +18,59 @@ internal object NativeDiaryPixels {
             projectInkKotlin(red, background, width, ink, columns)
         }
     }
+
+    fun inkRegions(red: ByteArray, background: ByteArray, width: Int): List<DiaryInkRegion> {
+        if (available && hasRegionSymbol) {
+            val gap = regionGap(red.size / width)
+            val output = IntArray((width / gap + 1) * 4)
+            val count = try {
+                inkRegionsNative(red, background, IntArray(width), output, gap)
+            } catch (_: LinkageError) {
+                hasRegionSymbol = false
+                -1
+            }
+            if (count >= 0) return List(count) { index ->
+                val at = index * 4
+                DiaryInkRegion(output[at], output[at + 1], output[at + 2], output[at + 3])
+            }
+        }
+        return inkRegionsKotlin(red, background, width)
+    }
+
+    internal fun inkRegionsKotlin(red: ByteArray, background: ByteArray, width: Int): List<DiaryInkRegion> {
+        val height = red.size / width
+        val ink = BooleanArray(red.size)
+        val columns = IntArray(width)
+        projectInk(red, background, width, ink, columns)
+        val spans = mutableListOf<IntRange>()
+        val gap = regionGap(height)
+        var first = -1
+        var last = -1
+        for (column in columns.indices) {
+            if (columns[column] < (height / 45).coerceAtLeast(2)) continue
+            if (first < 0 || column - last >= gap) {
+                if (first >= 0) spans += first..last
+                first = column
+            }
+            last = column
+        }
+        if (first >= 0) spans += first..last
+        return spans.mapNotNull { span ->
+            if (span.last - span.first < 6) return@mapNotNull null
+            val visibleRows = (0 until height).filter { row ->
+                span.count { column -> ink[row * width + column] } >= 3
+            }
+            if (visibleRows.size < 9) return@mapNotNull null
+            val pad = ((visibleRows.last() - visibleRows.first()) / 8).coerceAtLeast(5)
+            val left = (span.first - pad).coerceAtLeast(0)
+            val top = (visibleRows.first() - pad * 2).coerceAtLeast(0)
+            val right = (span.last + pad + 1).coerceAtMost(width)
+            val bottom = (visibleRows.last() + pad + 1).coerceAtMost(height)
+            DiaryInkRegion(left, top, right - left, bottom - top)
+        }
+    }
+
+    private fun regionGap(height: Int) = (height * .17).roundToInt().coerceAtLeast(9)
 
     internal fun normalizeKotlin(pixels: IntArray, values: FloatArray) {
         for (index in pixels.indices) {
@@ -49,4 +101,12 @@ internal object NativeDiaryPixels {
         ink: BooleanArray,
         columns: IntArray,
     ): Boolean
+
+    private external fun inkRegionsNative(
+        red: ByteArray,
+        background: ByteArray,
+        columns: IntArray,
+        boxes: IntArray,
+        gap: Int,
+    ): Int
 }

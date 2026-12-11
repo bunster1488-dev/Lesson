@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +58,7 @@ internal fun CalculatorScreen(
     history: List<String>,
     onCalculation: (String) -> Unit,
     onSolveProblem: ((String) -> Unit)? = null,
+    onScanProblem: (() -> Unit)? = null,
 ) {
     val w = LocalWords.current
     val colors = MaterialTheme.colorScheme
@@ -111,6 +114,13 @@ internal fun CalculatorScreen(
                 onCalculate = ::calculate,
                 onCopy = { clipboard.setText(AnnotatedString(result)) },
             )
+            if (onScanProblem != null) {
+                LessonButton(onClick = onScanProblem, modifier = Modifier.fillMaxWidth().testTag("calculator_scan_problem")) {
+                    Icon(Icons.Outlined.DocumentScanner, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(w.t("Scan a problem", "Сканировать задачу", "Scanează o problemă"))
+                }
+            }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 keypad.forEach { keys ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,15 +210,16 @@ private fun CalculatorDisplay(
     )
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, when {
-            invalid -> colors.error
-            focused -> colors.primary
-            else -> colors.outlineVariant
-        }),
+        shape = lessonTabShape(28.dp),
+        color = colors.surfaceContainer,
+        border = when {
+            invalid -> BorderStroke(1.dp, colors.error)
+            focused -> BorderStroke(1.dp, colors.primary)
+            else -> null
+        },
     ) {
-        Column(Modifier.padding(start = 18.dp, top = 10.dp, end = 10.dp, bottom = 8.dp)) {
+        val drawing = if (expression.text.isEmpty()) Modifier.lessonFeatureDrawing(LessonFeature.Calculator) else Modifier
+        Column(drawing.padding(start = 18.dp, top = 10.dp, end = 10.dp, bottom = 8.dp)) {
             Text(
                 expressionLabel,
                 modifier = Modifier.clearAndSetSemantics {},
@@ -235,7 +246,7 @@ private fun CalculatorDisplay(
                         }
                     },
                 )
-                IconButton(onClick = onDelete, enabled = expression.text.isNotEmpty()) {
+                LessonIconButton(onClick = onDelete, enabled = expression.text.isNotEmpty()) {
                     Icon(
                         Icons.AutoMirrored.Outlined.Backspace,
                         w.t("Delete character", "Удалить символ", "Șterge caracterul"),
@@ -267,7 +278,7 @@ private fun CalculatorDisplay(
                     }
                 }
                 if (result.isNotEmpty()) {
-                    IconButton(onClick = onCopy) {
+                    LessonIconButton(onClick = onCopy) {
                         Icon(
                             Icons.Outlined.ContentCopy,
                             w.t("Copy", "Копировать", "Copiază"),

@@ -39,7 +39,7 @@ object WearScheduleSync {
         val today = LocalDate.now(zone)
         return db.withTransaction {
             val dao = db.dao()
-            val lessons = dao.allLessons()
+            val timetable = LessonTimetable.index(dao.allLessons())
             val subjects = dao.allSubjects()
             val subjectsById = subjects.associateBy { it.id }
             val closures = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }
@@ -61,7 +61,7 @@ object WearScheduleSync {
                 val editable = allowEdits && editLock == null
                 val extraEditable = allowEdits && day !in closures
                 val independentExtraEdits = extraEditable && !editable
-                val base = LessonTimetable.lessonsOn(lessons, date, day in closures, overrides[day])
+                val base = timetable.lessonsOn(date, day in closures, overrides[day])
                 val effective = ScheduleChangeResolver.effective(base, subjects, date, prefs.schoolClass, changesByDay[day].orEmpty())
                 val school = effective.lessons.map { lesson ->
                     val subject = effective.replacementSubjectsByLessonId[lesson.id]

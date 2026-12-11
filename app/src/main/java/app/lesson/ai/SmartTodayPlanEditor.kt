@@ -16,18 +16,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,10 +54,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lesson.data.SubjectEntity
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonFeature
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonCheckbox
 import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonRadioButton
 import app.lesson.ui.LessonTextButton
+import app.lesson.ui.lessonFeatureDrawing
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
@@ -246,10 +253,25 @@ internal fun LazyListScope.smartTodayPlanRows(
     onDraft: (SmartPlanDraft) -> Unit,
 ) {
     val entryOrder = editor.entries.map(SmartPlanEntry::key)
+    itemsIndexed(editor.entries, key = { _, entry -> "smart-plan-entry-${entry.key}" }) { index, entry ->
+        val rowMotion = if (LocalLessonReducedMotion.current) Modifier else Modifier.animateItem(
+            fadeInSpec = tween(140), placementSpec = tween(260), fadeOutSpec = tween(120),
+        )
+        val onMove = { offset: Int -> onDraft(draft.copy(order = entryOrder.move(index, offset))) }
+        when (entry) {
+            is SmartPlanEntry.Subject -> SmartPlanSubjectRow(
+                entry, draft, onDraft, index > 0, index < editor.entries.lastIndex, onMove, rowMotion,
+            )
+            is SmartPlanEntry.Break -> SmartPlanBreakRow(
+                entry, draft, onDraft, index > 0, index < editor.entries.lastIndex, onMove, rowMotion,
+            )
+        }
+    }
+    if (editor.entries.isEmpty()) return
     item(key = "smart-plan-actions") {
         val words = LocalWords.current
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LessonOutlinedButton(
+            LessonTextButton(
                 onClick = {
                     val id = "break:${UUID.randomUUID()}"
                     val included = editor.entries.filter { entry ->
@@ -269,20 +291,6 @@ internal fun LazyListScope.smartTodayPlanRows(
                 Icon(Icons.Outlined.Timer, null, Modifier.size(18.dp))
                 Text(words.t("Add break", "Добавить перерыв", "Adaugă o pauză"), Modifier.padding(start = 6.dp))
             }
-        }
-    }
-    itemsIndexed(editor.entries, key = { _, entry -> "smart-plan-entry-${entry.key}" }) { index, entry ->
-        val rowMotion = if (LocalLessonReducedMotion.current) Modifier else Modifier.animateItem(
-            fadeInSpec = tween(140), placementSpec = tween(260), fadeOutSpec = tween(120),
-        )
-        val onMove = { offset: Int -> onDraft(draft.copy(order = entryOrder.move(index, offset))) }
-        when (entry) {
-            is SmartPlanEntry.Subject -> SmartPlanSubjectRow(
-                entry, draft, onDraft, index > 0, index < editor.entries.lastIndex, onMove, rowMotion,
-            )
-            is SmartPlanEntry.Break -> SmartPlanBreakRow(
-                entry, draft, onDraft, index > 0, index < editor.entries.lastIndex, onMove, rowMotion,
-            )
         }
     }
 }
@@ -317,13 +325,16 @@ private fun SmartPlanSubjectRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = subject.selected, onCheckedChange = null)
-                        Text(
-                            subject.name,
-                            modifier = Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        LessonCheckbox(checked = subject.selected, onCheckedChange = null)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                subject.name, modifier = Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                            )
+                            if (subject.selected && subject.tasks.any { it.subjectOnly }) {
+                                SmartDetail(words.smartActivity(SmartKind.MANUAL))
+                            }
+                        }
                     }
                     if (!compact && canEditMinutes) SmartPlanSubjectTime(subject, onClick = { editingMinutes = true })
                     if (canMoveUp || canMoveDown) SmartPlanMoveMenu(subject.name, canMoveUp, canMoveDown, onMove)
@@ -355,13 +366,13 @@ private fun SmartPlanSubjectRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = task.selected, onCheckedChange = null)
+                        LessonCheckbox(checked = task.selected, onCheckedChange = null)
                         Column(Modifier.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(task.step.title.orEmpty(), style = MaterialTheme.typography.bodyMedium, maxLines = 3,
                                 overflow = TextOverflow.Ellipsis)
                             val note = listOfNotNull(task.step.kind?.let(words::smartActivity), task.note)
                                 .joinToString(" · ")
-                            Text(note, style = MaterialTheme.typography.bodySmall,
+                            if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val goal = task.step.goal
                             if (task.selected && goal.isNotBlank() &&
@@ -465,18 +476,18 @@ private fun SmartPlanMoveMenu(name: String, canMoveUp: Boolean, canMoveDown: Boo
         LessonIconButton(onClick = { expanded = true }) {
             Icon(Icons.Outlined.MoreVert, words.t("Options for $name", "Действия: $name", "Opțiuni pentru $name"))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
+        LessonDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            LessonDropdownMenuItem(
                 text = { Text(words.t("Move up", "Переместить выше", "Mută mai sus")) },
                 enabled = canMoveUp,
                 onClick = { expanded = false; onMove(-1) },
             )
-            DropdownMenuItem(
+            LessonDropdownMenuItem(
                 text = { Text(words.t("Move down", "Переместить ниже", "Mută mai jos")) },
                 enabled = canMoveDown,
                 onClick = { expanded = false; onMove(1) },
             )
-            if (onRemove != null) DropdownMenuItem(
+            if (onRemove != null) LessonDropdownMenuItem(
                 text = { Text(words.t("Remove break", "Убрать перерыв", "Elimină pauza")) },
                 onClick = { expanded = false; onRemove() },
             )
@@ -491,35 +502,71 @@ internal fun SmartAddSubjectDialog(available: List<SubjectEntity>, onDismiss: ()
     val words = LocalWords.current
     var subjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     var text by rememberSaveable { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var manual by rememberSaveable { mutableStateOf(available.isEmpty()) }
     val selected = available.firstOrNull { it.id == subjectId }
-    AlertDialog(
+    val matchingSubjects = remember(available, search) {
+        available.filter { it.name.contains(search.trim(), ignoreCase = true) }
+    }
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onDismiss,
         title = { Text(words.smartAddSubject()) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (available.isNotEmpty()) Box {
-                    LessonOutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(selected?.name ?: words.t("Choose a subject", "Выбрать предмет", "Alege o disciplină"),
-                            Modifier.weight(1f))
-                        Icon(Icons.Outlined.ArrowDropDown, null)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (manual || available.isEmpty()) {
+                    LessonTextField(
+                        text, { text = it.take(200); subjectId = null },
+                        modifier = Modifier.fillMaxWidth().testTag("smart-today-new-subject-name"),
+                        label = { Text(words.t("Subject name", "Название предмета", "Numele disciplinei")) },
+                        singleLine = true,
+                    )
+                    if (available.isNotEmpty()) LessonTextButton(onClick = { manual = false; text = "" }) {
+                        Text(words.t("Choose from my subjects", "Выбрать из моих предметов", "Alege dintre disciplinele mele"))
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        available.forEach { subject ->
-                            DropdownMenuItem(text = { Text(subject.name) }, onClick = {
-                                subjectId = subject.id
-                                text = ""
-                                menu = false
-                            })
+                } else {
+                    if (available.size > 5) LessonTextField(
+                        search, { search = it.take(100) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(words.t("Search subjects", "Найти предмет", "Caută discipline")) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        singleLine = true,
+                    )
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 228.dp).selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(matchingSubjects, key = SubjectEntity::id) { subject ->
+                            val active = subject.id == subjectId
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .selectable(active, role = Role.RadioButton, onClick = {
+                                            subjectId = subject.id
+                                            text = ""
+                                        }).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    LessonRadioButton(active, onClick = null)
+                                    Text(subject.name, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                        if (matchingSubjects.isEmpty()) item {
+                            SmartDetail(words.t("No matching subjects", "Предметы не найдены", "Nicio disciplină găsită"))
                         }
                     }
+                    LessonTextButton(onClick = { manual = true; subjectId = null }) {
+                        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                        Text(words.t("Enter a subject", "Ввести свой предмет", "Introdu altă disciplină"),
+                            Modifier.padding(start = 6.dp))
+                    }
                 }
-                LessonTextField(
-                    text, { text = it.take(200); subjectId = null },
-                    modifier = Modifier.fillMaxWidth().testTag("smart-today-new-subject-name"),
-                    label = { Text(words.t("New subject name", "Название нового предмета", "Numele disciplinei noi")) },
-                    singleLine = true,
-                )
             }
         },
         confirmButton = {
@@ -534,7 +581,7 @@ internal fun SmartAddSubjectDialog(available: List<SubjectEntity>, onDismiss: ()
 private fun SmartAddHomeworkDialog(subjectName: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     val words = LocalWords.current
     var text by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    LessonDialog(
         onDismissRequest = onDismiss,
         title = { Text(words.smartAddHomework()) },
         text = {
@@ -570,37 +617,57 @@ internal fun SmartPlanSummary(editor: SmartPlanEditor, ready: Boolean, freeMinut
     val finish = remember(now, editor.totalMinutes, formatter) {
         Instant.ofEpochMilli(now).plusSeconds(editor.totalMinutes * 60L).atZone(ZoneId.systemDefault()).format(formatter)
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FlowRow(Modifier.fillMaxWidth().testTag("smart-today-plan-total"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val total = words.smartMinutes(editor.totalMinutes)
-                    Text(words.t("Total $total", "Всего $total", "Total $total"),
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall)
-                    if (editor.studyMinutes > 0) Text(
-                        words.t("Ends around $finish", "Окончание около $finish", "Se termină în jurul orei $finish"),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("smart-today-plan-end"),
-                    )
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+        Column(Modifier.lessonFeatureDrawing(LessonFeature.Study), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp)) {
+                val sideBySide = maxWidth >= (338 * LocalDensity.current.fontScale).dp
+                val timeSummary: @Composable (Modifier) -> Unit = { modifier ->
+                    Column(modifier.testTag("smart-today-plan-total"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val total = words.smartMinutes(editor.totalMinutes)
+                        Text(
+                            if (editor.studyMinutes > 0) words.t("Total $total", "Всего $total", "Total $total")
+                            else words.t("Choose what to study", "Выберите занятие", "Alege ce să studiezi"),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (editor.studyMinutes > 0) Text(
+                            words.t("Ends around $finish", "Окончание около $finish", "Se termină în jurul orei $finish"),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("smart-today-plan-end"),
+                        )
+                    }
                 }
-                if (editor.breakMinutes > 0) {
-                    val study = words.smartMinutes(editor.studyMinutes)
-                    val breaks = words.smartMinutes(editor.breakMinutes)
-                    SmartDetail(words.t("Study $study · Breaks $breaks", "Подготовка $study · Перерывы $breaks", "Studiu $study · Pauze $breaks"))
+                val start: @Composable (Modifier) -> Unit = { modifier ->
+                    LessonButton(onClick = { editor.plan?.let(onStart) }, enabled = ready && editor.plan != null,
+                        modifier = modifier.testTag("smart-today-start")) {
+                        Text(words.t("Start preparing", "Начать подготовку", "Începe pregătirea"))
+                    }
                 }
-                if (editor.stepCount > SmartTodayRules.MAX_STEPS || editor.totalMinutes > SmartTodayRules.MAX_PLAN_MINUTES) {
-                    SmartDetail(words.t("Keep the plan within 40 steps and 10 hours.",
-                        "План может содержать до 40 шагов и занимать до 10 часов.", "Planul poate avea cel mult 40 de pași și 10 ore."))
-                } else if (freeMinutes != null && editor.totalMinutes > freeMinutes) {
-                    SmartDetail(words.t("This plan exceeds your available time.", "План дольше доступного времени.",
-                        "Planul depășește timpul disponibil."))
-                }
-                LessonButton(onClick = { editor.plan?.let(onStart) }, enabled = ready && editor.plan != null,
-                    modifier = Modifier.fillMaxWidth().testTag("smart-today-start")) {
-                    Text(words.t("Start preparing", "Начать подготовку", "Începe pregătirea"))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (sideBySide) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            timeSummary(Modifier.weight(1f))
+                            start(Modifier)
+                        }
+                    } else {
+                        timeSummary(Modifier.fillMaxWidth())
+                        start(Modifier.fillMaxWidth())
+                    }
+                    if (editor.breakMinutes > 0) {
+                        val study = words.smartMinutes(editor.studyMinutes)
+                        val breaks = words.smartMinutes(editor.breakMinutes)
+                        SmartDetail(words.t("Study $study · Breaks $breaks", "Подготовка $study · Перерывы $breaks", "Studiu $study · Pauze $breaks"))
+                    }
+                    if (editor.stepCount > SmartTodayRules.MAX_STEPS || editor.totalMinutes > SmartTodayRules.MAX_PLAN_MINUTES) {
+                        SmartDetail(words.t("Keep the plan within 40 steps and 10 hours.",
+                            "План может содержать до 40 шагов и занимать до 10 часов.", "Planul poate avea cel mult 40 de pași și 10 ore."))
+                    } else if (freeMinutes != null && editor.totalMinutes > freeMinutes) {
+                        SmartDetail(words.t("This plan exceeds your available time.", "План дольше доступного времени.",
+                            "Planul depășește timpul disponibil."))
+                    }
                 }
             }
         }

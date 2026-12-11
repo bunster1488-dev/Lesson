@@ -42,7 +42,7 @@ private data class ThumbMotion(val target: Float, val drag: Boolean, val velocit
 @Composable
 fun LessonSwitch(
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
@@ -90,11 +90,14 @@ fun LessonSwitch(
     val selected = progress.value.coerceIn(0f, 1f)
     val track = lerp(colors.surfaceContainerHigh, colors.primary, selected)
     val thumb = lerp(colors.onSurfaceVariant, colors.onPrimary, selected)
+    val toggle = if (onCheckedChange == null) Modifier else Modifier.toggleable(
+        checked, enabled = enabled, role = Role.Switch, interactionSource = source, indication = null,
+    ) { changeChecked?.invoke(it) }
     Box(
         modifier.size(width = 56.dp, height = 48.dp)
-            .toggleable(checked, enabled = enabled, role = Role.Switch, interactionSource = source, indication = null) { changeChecked(it) }
+            .then(toggle)
             .draggable(
-                state = dragState, orientation = Orientation.Horizontal, enabled = enabled,
+                state = dragState, orientation = Orientation.Horizontal, enabled = enabled && onCheckedChange != null,
                 onDragStarted = {
                     dragging = true
                     dragTarget.value = progress.value.coerceIn(0f, 1f)
@@ -103,7 +106,7 @@ fun LessonSwitch(
                     val target = dragTarget.value >= .5f
                     motionTarget = if (target) 1f else 0f
                     requests.trySend(ThumbMotion(motionTarget, false, velocity * direction / travel))
-                    if (target != currentChecked) changeChecked(target)
+                    if (target != currentChecked) changeChecked?.invoke(target)
                     dragging = false
                 },
             ),

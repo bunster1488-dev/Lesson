@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 internal fun MathSolverDestination(
     initial: String, schoolClass: String, onBack: () -> Unit, onManageProvider: () -> Unit,
     onAsk: (String) -> Unit, onOpenStudyPack: () -> Unit,
+    startWithCamera: Boolean = false,
 ) {
     val words = LocalWords.current
     val context = LocalContext.current
@@ -48,11 +49,13 @@ internal fun MathSolverDestination(
             onStudyPack = { input, result -> if (result.verified) pack = input to result },
             onSaveCard = { front, back -> deckId = null; card = front to back },
             schoolClass = schoolClass, onManageProvider = onManageProvider,
+            startWithCamera = startWithCamera,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
     }
     card?.let { (front, back) ->
-        AlertDialog(
+        LessonDialog(
+            scrollBody = false,
             onDismissRequest = { if (!saving) card = null },
             title = { Text(words.t("Save to LessCards", "Сохранить в LessCards", "Salvează în LessCards")) },
             text = {
@@ -60,10 +63,10 @@ internal fun MathSolverDestination(
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(front, style = MaterialTheme.typography.titleSmall)
                     Text(back, style = MaterialTheme.typography.bodySmall)
-                    FilterChip(deckId == null, onClick = { deckId = null }, enabled = !saving,
+                    LessonFilterChip(deckId == null, onClick = { deckId = null }, enabled = !saving,
                         label = { Text("LessCalc") })
                     decks.forEach { deck ->
-                        FilterChip(deckId == deck.id, onClick = { deckId = deck.id }, enabled = !saving, label = { Text(deck.name) })
+                        LessonFilterChip(deckId == deck.id, onClick = { deckId = deck.id }, enabled = !saving, label = { Text(deck.name) })
                     }
                 }
             },
@@ -80,7 +83,7 @@ internal fun MathSolverDestination(
         )
     }
     pack?.let { (problem, result) ->
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { if (!saving) pack = null },
             title = { Text(words.t("Save worked problem", "Сохранить разобранную задачу", "Salvează problema rezolvată")) },
             text = { Text(words.t("Save a reviewable solution and exercise in Study Pack.",

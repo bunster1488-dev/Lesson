@@ -229,8 +229,10 @@ private fun DestinationLoading() {
     val snackbar=remember { SnackbarHostState() }; val haptic=LocalHapticFeedback.current
 
     val subjects by vm.subjects.collectAsStateWithLifecycle(); val lessons by vm.lessons.collectAsStateWithLifecycle()
+    val timetable = remember(lessons) { LessonTimetable.index(lessons) }
     val closedLessonDays by vm.closedLessonDays.collectAsStateWithLifecycle()
     val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
+    val bellsByDay = remember(temporaryBellOverrides) { temporaryBellOverrides.associateBy { it.epochDay } }
     val scheduleChanges by vm.scheduleChanges.collectAsStateWithLifecycle()
     LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
     val homework by vm.homework.collectAsStateWithLifecycle()
@@ -308,7 +310,7 @@ private fun DestinationLoading() {
             app.lesson.system.LessonLiveUpdate.end(context)
             return@LaunchedEffect
         }
-        val baseSchedule = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() })
+        val baseSchedule = timetable.lessonsOn(date, date.toEpochDay() in closedLessonDays, bellsByDay[date.toEpochDay()])
         val effectiveSchedule = ScheduleChangeResolver.effective(baseSchedule, subjects, date, prefs.schoolClass, scheduleChanges)
         val schedule = effectiveSchedule.lessons
         fun displayedSubject(item: LessonEntity) = effectiveSchedule.replacementSubjectsByLessonId[item.id]
@@ -365,7 +367,7 @@ private fun DestinationLoading() {
     }
     LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, clock.value.hour, clock.value.minute) {
         val day = clock.value.toLocalDate()
-        val base = LessonTimetable.lessonsOn(lessons, day, day.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == day.toEpochDay() })
+        val base = timetable.lessonsOn(day, day.toEpochDay() in closedLessonDays, bellsByDay[day.toEpochDay()])
         val scheduled = ScheduleChangeResolver.effective(base, subjects, day, prefs.schoolClass, scheduleChanges).lessons
         val inClass = day.toEpochDay() !in prefs.awayDays && LessonTimetable.contextState(scheduled, clock.value.hour * 60 + clock.value.minute) is LessonContextState.Active
         LessonSilence.syncNow(context, inClass, prefs.silenceDuringLessons, dndAccess)
@@ -440,8 +442,8 @@ private fun DestinationLoading() {
     val smartBusy = remember(smartDate, lessons, closedLessonDays, prefs.awayDays, prefs.extraClasses,
         prefs.schoolClass, temporaryBellOverrides, subjects, scheduleChanges) {
         val day = smartDate.toEpochDay()
-        val base = LessonTimetable.lessonsOn(lessons, smartDate, day in (closedLessonDays + prefs.awayDays),
-            temporaryBellOverrides.firstOrNull { it.epochDay == day })
+        val base = timetable.lessonsOn(smartDate, day in closedLessonDays || day in prefs.awayDays,
+            bellsByDay[day])
         val effective = ScheduleChangeResolver.effective(base, subjects, smartDate, prefs.schoolClass, scheduleChanges)
         effective.lessons.map { it.startMinute to it.startMinute + it.durationMinutes } +
             prefs.extraClasses.mapNotNull { it.timeOn(day)?.let { time -> time.startMinute to time.endMinute } }
@@ -494,17 +496,20 @@ private fun DestinationLoading() {
     val gradeForecastTitle = w.t("Grade calculator", "Калькулятор оценок", "Calculator de note")
     var calculatorOpen by rememberSaveable { mutableStateOf(false) }
     var mathInput by rememberSaveable { mutableStateOf<String?>(null) }
+    var mathStartWithCamera by rememberSaveable { mutableStateOf(false) }
     var mathChatPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     var mathSourceChatId by rememberSaveable { mutableStateOf<String?>(null) }
     fun openMath(initial: String, chatId: String? = null) {
         destinationStates.removeState("lesscalc-solver")
         mathInput = initial
         mathSourceChatId = chatId
+        mathStartWithCamera = false
     }
     fun closeMath() {
         destinationStates.removeState("lesscalc-solver")
         mathInput = null
         mathSourceChatId = null
+        mathStartWithCamera = false
     }
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     var alarmLessOpen by rememberSaveable { mutableStateOf(false) }
@@ -853,9 +858,8 @@ private fun DestinationLoading() {
             ScheduleChangesScreen(changes = scheduleChanges, schoolClass = prefs.schoolClass,
                 onClassChange = { vm.preferences(prefs.copy(schoolClass = it)) },
                 lessonsForSelectedDay = { date ->
-                    val dayLessons = LessonTimetable.lessonsOn(
-                        lessons, date, date.toEpochDay() in closedLessonDays,
-                        temporaryBellOverrides.firstOrNull { it.epochDay == date.toEpochDay() }
+                    val dayLessons = timetable.lessonsOn(date, date.toEpochDay() in closedLessonDays,
+                        bellsByDay[date.toEpochDay()]
                     )
                     ScheduleChangeResolver.effective(dayLessons, subjects, date, prefs.schoolClass, scheduleChanges).lessons.size
                 }, scannedText = scheduleOcrText,
@@ -899,9 +903,8 @@ private fun DestinationLoading() {
                 onDraft = { rows ->
                     fun subjectAt(date: LocalDate, number: Int): String? {
                         val day = date.toEpochDay()
-                        val scheduled = LessonTimetable.lessonsOn(
-                            lessons, date, day in closedLessonDays || day in prefs.awayDays,
-                            temporaryBellOverrides.firstOrNull { it.epochDay == day },
+                        val scheduled = timetable.lessonsOn(date, day in closedLessonDays || day in prefs.awayDays,
+                            bellsByDay[day],
                         )
                         val effective = ScheduleChangeResolver.effective(scheduled, subjects, date, prefs.schoolClass, scheduleChanges)
                         val lesson = scheduled.getOrNull(number - 1) ?: return null
@@ -937,6 +940,7 @@ private fun DestinationLoading() {
         destinationStates.SaveableStateProvider("lesscalc-solver") {
             MathSolverDestination(
                 initial = requireNotNull(mathProblem), schoolClass = prefs.schoolClass, onBack = ::closeMath,
+                startWithCamera = mathStartWithCamera,
                 onManageProvider = ::openStudyPackProvider,
                 onAsk = { prompt ->
                     destinationStates.removeState("lesscalc-step-chat")
@@ -1151,20 +1155,30 @@ private fun DestinationLoading() {
                 })
                 else destinationStates.SaveableStateProvider("calculator") {
                     val history by vm.calculatorHistory.collectAsStateWithLifecycle()
-                    CalculatorScreen(prefs, history, vm::saveCalculation, onSolveProblem = { openMath(it) })
+                    CalculatorScreen(prefs, history, vm::saveCalculation,
+                        onSolveProblem = { openMath(it) }, onScanProblem = {
+                            openMath("")
+                            mathStartWithCamera = true
+                        })
                 }
             }
         }
         return@pageContent
     }
     val currentDay = clock.value.toLocalDate()
-    val currentDayLessons = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in (closedLessonDays + prefs.awayDays), temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
-    val currentLessonState = LessonTimetable.contextState(ScheduleChangeResolver.effective(currentDayLessons, subjects, currentDay, prefs.schoolClass, scheduleChanges).lessons, clock.value.hour * 60 + clock.value.minute)
+    val currentEpoch = currentDay.toEpochDay()
+    val currentClosed = currentEpoch in closedLessonDays || currentEpoch in prefs.awayDays
+    val currentBell = bellsByDay[currentEpoch]
+    val currentSchedule = remember(timetable, currentDay, currentClosed, currentBell, subjects, prefs.schoolClass, scheduleChanges) {
+        val scheduled = timetable.lessonsOn(currentDay, currentClosed, currentBell)
+        ScheduleChangeResolver.effective(scheduled, subjects, currentDay, prefs.schoolClass, scheduleChanges)
+    }
+    val currentLessonState = LessonTimetable.contextState(currentSchedule.lessons, clock.value.hour * 60 + clock.value.minute)
     val activeLessonNow = (currentLessonState as? LessonContextState.Active)?.lesson
     fun openQuickLesson(lesson: LessonEntity, fromFocus: Boolean = false) {
         quickAccessFromFocus = fromFocus
         aiLessonSubjectId = lesson.subjectId
-        val scheduleForLesson = LessonTimetable.lessonsOn(lessons, currentDay, currentDay.toEpochDay() in closedLessonDays, temporaryBellOverrides.firstOrNull { it.epochDay == currentDay.toEpochDay() })
+        val scheduleForLesson = timetable.lessonsOn(currentDay, currentDay.toEpochDay() in closedLessonDays, bellsByDay[currentDay.toEpochDay()])
         val subjectName = ScheduleChangeResolver.effective(scheduleForLesson, subjects, currentDay, prefs.schoolClass, scheduleChanges).replacementSubjectsByLessonId[lesson.id]?.name
             ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
         aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
@@ -1356,13 +1370,13 @@ private fun DestinationLoading() {
                         LessonIconButton(onClick = { more = true }) {
                             Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Другие действия", "Alte acțiuni"))
                         }
-                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                            DropdownMenuItem(
+                        LessonDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            LessonDropdownMenuItem(
                                 text = { Text(w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) },
                                 leadingIcon = { Icon(Icons.Outlined.DocumentScanner, null) },
                                 onClick = { more = false; diaryScanOpen = true },
                             )
-                            DropdownMenuItem(
+                            LessonDropdownMenuItem(
                                 text = { Text(w.settings) },
                                 leadingIcon = { Icon(Icons.Outlined.Tune, null) },
                                 onClick = { more = false; settings = true },
@@ -1718,8 +1732,8 @@ private fun DestinationLoading() {
         (1L..62L).firstNotNullOfOrNull { offset ->
             val day = today.plusDays(offset)
             val epoch = day.toEpochDay()
-            val scheduled = LessonTimetable.lessonsOn(lessons, day, epoch in closedLessonDays || epoch in prefs.awayDays,
-                temporaryBellOverrides.firstOrNull { it.epochDay == epoch })
+            val scheduled = timetable.lessonsOn(day, epoch in closedLessonDays || epoch in prefs.awayDays,
+                bellsByDay[epoch])
             ScheduleChangeResolver.effective(scheduled, subjects, day, prefs.schoolClass, scheduleChanges)
                 .lessons.any { it.subjectId == subjectId }.let { if (it) epoch else null }
         }
@@ -1729,7 +1743,8 @@ private fun DestinationLoading() {
         if (first != null) {
             val candidates = lessons.filter { it.id != id && it.dayOfWeek == first.dayOfWeek &&
                 it.recurrence == first.recurrence && it.startMinute != first.startMinute }.sortedBy { it.startMinute }
-            AlertDialog(
+            LessonDialog(
+                scrollBody = false,
                 onDismissRequest = { swapLessonId = null },
                 title = { Text(w.t("Swap with…", "Поменять местами с…", "Schimbă locul cu…")) },
                 text = {
@@ -1759,7 +1774,8 @@ private fun DestinationLoading() {
         }
     }
     diaryReceipt?.let { DiaryReceiptDialog(it, onClose = { diaryReceipt = null }) }
-    if (extraClassDialog) AlertDialog(
+    if (extraClassDialog) LessonDialog(
+        scrollBody = false,
         onDismissRequest = { extraClassDialog = false },
         title = { Text(if (extraClassEditId != null) w.edit else w.t("Add an extra class", "Добавить дополнительное занятие", "Adaugă o lecție suplimentară")) },
         text = {
@@ -1774,9 +1790,9 @@ private fun DestinationLoading() {
                     LessonOutlinedButton(onClick = { extraClassRepeatPicker = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(extraClassRepeat.label(w))
                     }
-                    DropdownMenu(expanded = extraClassRepeatPicker, onDismissRequest = { extraClassRepeatPicker = false }) {
+                    LessonDropdownMenu(expanded = extraClassRepeatPicker, onDismissRequest = { extraClassRepeatPicker = false }) {
                         ExtraClassRepeat.entries.forEach { repeat ->
-                            DropdownMenuItem(text = { Text(repeat.label(w)) }, onClick = {
+                            LessonDropdownMenuItem(text = { Text(repeat.label(w)) }, onClick = {
                                 extraClassRepeat = repeat
                                 extraClassRepeatPicker = false
                             })
@@ -1792,7 +1808,7 @@ private fun DestinationLoading() {
                             days.forEach { index ->
                                 val draft = extraDraft(index)
                                 val day = DayOfWeek.of(index + 1)
-                                FilterChip(
+                                LessonFilterChip(
                                     selected = draft.selected,
                                     onClick = { updateExtraDraft(index, draft.copy(selected = !draft.selected)); extraClassError = null },
                                     label = { Text(day.getDisplayName(TextStyle.SHORT, w.locale)) },
@@ -1838,19 +1854,13 @@ private fun DestinationLoading() {
         },
         dismissButton = { LessonTextButton(onClick = { extraClassDialog = false }) { Text(w.cancel) } }
     )
-    if (extraClassDatePicker) {
-        val picker = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(extraClassDate).toEpochDay() * 86_400_000L)
-        DatePickerDialog(
-            onDismissRequest = { extraClassDatePicker = false },
-            confirmButton = { LessonTextButton(onClick = {
-                picker.selectedDateMillis?.let { extraClassDate = LocalDate.ofEpochDay(Math.floorDiv(it, 86_400_000L)).toString() }
-                extraClassDatePicker = false
-            }) { Text(w.save) } },
-            dismissButton = { LessonTextButton(onClick = { extraClassDatePicker = false }) { Text(w.cancel) } },
-        ) { DatePicker(picker) }
+    if (extraClassDatePicker) LessonCalendar(LocalDate.parse(extraClassDate), today,
+        onDismiss = { extraClassDatePicker = false }) {
+        extraClassDate = LocalDate.ofEpochDay(it).toString()
+        extraClassDatePicker = false
     }
     extraClassToDelete?.let { entry ->
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { extraClassToDelete = null },
             title = { Text(if (entry.repeat == ExtraClassRepeat.ONCE) w.delete else w.t("Delete the series?", "Удалить все повторы?", "Ștergi seria?")) },
             text = { Text(entry.title) },
@@ -1861,8 +1871,8 @@ private fun DestinationLoading() {
             dismissButton = { LessonTextButton(onClick = { extraClassToDelete = null }) { Text(w.cancel) } },
         )
     }
-    if(confirmRecovery)AlertDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={LessonTextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
-    pendingSubjectDelete?.let { subject->AlertDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={LessonTextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={LessonTextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
+    if(confirmRecovery)LessonDialog(onDismissRequest={if(!busy)confirmRecovery=false},title={Text(w.t("Undo last restore?","Отменить восстановление?","Anulezi ultima restaurare?"))},text={Text(w.t("Your current school data will be replaced by the snapshot from before the last restore.","Текущие учебные данные будут заменены копией, сохранённой перед последним восстановлением.","Datele curente vor fi înlocuite cu copia de dinaintea ultimei restaurări."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{vm.repository.restorePrevious();confirmRecovery=false;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Previous data restored","Прежние данные восстановлены","Datele anterioare au fost restabilite"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.undo)}},dismissButton={LessonTextButton(enabled=!busy,onClick={confirmRecovery=false}){Text(w.cancel)}})
+    pendingSubjectDelete?.let { subject->LessonDialog(onDismissRequest={pendingSubjectDelete=null},title={Text(w.t("Delete subject?","Удалить предмет?","Ștergi disciplina?"))},text={Text(subject.name+"\n"+w.t("Linked lessons, assignments and grades will also be deleted. You can undo this action.","Связанные уроки, задания и оценки тоже будут удалены. Действие можно отменить.","Lecțiile, temele și notele asociate vor fi șterse. Poți anula acțiunea."))},confirmButton={LessonTextButton(onClick={pendingSubjectDelete=null;finishForm();remove(subject)}){Text(w.delete)}},dismissButton={LessonTextButton(onClick={pendingSubjectDelete=null}){Text(w.cancel)}}) }
     if (exportPasswordDialog || encryptedImport != null) {
         val creating = exportPasswordDialog
         fun dismissBackupPassword() {
@@ -1872,7 +1882,7 @@ private fun DestinationLoading() {
                 backupPassword = ""
             }
         }
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = ::dismissBackupPassword,
             title = { Text(w.t("Backup password", "Пароль резервной копии", "Parola copiei")) },
             text = {
@@ -1926,7 +1936,7 @@ private fun DestinationLoading() {
             dismissButton = { LessonTextButton(onClick = ::dismissBackupPassword) { Text(w.cancel) } },
         )
     }
-    pendingImport?.let { (json, preview) -> AlertDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){
+    pendingImport?.let { (json, preview) -> LessonDialog(onDismissRequest={if(!busy)pendingImport=null},title={Text(w.t("Restore backup?","Восстановить копию?","Restabilești copia?"))},text={Text("${preview.subjects.size} · ${w.subject}\n${preview.lessons.size} · ${w.lesson}\n${preview.homework.size} · ${w.homework}\n${preview.grades.size} · ${w.grade}\n${preview.notes.size} · ${w.note}\n${preview.lessonDayClosures.size} · ${w.lessonDayClosures}\n\n"+w.t("This replaces all school data. Export a current backup first. Linked files must still be accessible on this device.","Все учебные данные будут заменены. Сначала сохраните текущую копию. Файлы должны быть доступны на этом устройстве.","Toate datele școlare vor fi înlocuite. Exportă întâi o copie curentă. Fișierele trebuie să fie accesibile pe acest dispozitiv."))},confirmButton={LessonTextButton(enabled=!busy,onClick={scope.launch{busy=true;try{withContext(Dispatchers.IO){
         vm.repository.importJson(json)
         portableImport?.let { PortableLessonBackup.restore(context, it) }
     };portableImport=null;pendingImport=null;LessonWidget.refresh(context);snackbar.showSnackbar(w.t("Backup restored","Копия восстановлена","Copie restabilită"))}catch(e:Exception){failure()}finally{busy=false}}}){Text(w.t("Replace data","Заменить данные","Înlocuiește datele"))}},dismissButton={LessonTextButton(enabled=!busy,onClick={pendingImport=null;portableImport=null}){Text(w.cancel)}}) }
@@ -1978,12 +1988,12 @@ private fun LessonSnackbarHost(hostState: SnackbarHostState, modifier: Modifier 
 @Composable fun ItemMenu(onEdit:()->Unit,onDelete:()->Unit, extra: Pair<String, () -> Unit>? = null, actions: List<Pair<String, () -> Unit>> = emptyList(), modifier: Modifier = Modifier) {
     val w=LocalWords.current;var open by remember{mutableStateOf(false)}
     Box { LessonIconButton(onClick={open=true}, modifier = modifier){Icon(Icons.Outlined.MoreHoriz,w.t("More actions","Действия","Mai multe acțiuni"))}
-        DropdownMenu(expanded=open,onDismissRequest={open=false}) {
-            DropdownMenuItem(text={Text(w.edit)},onClick={open=false;onEdit()})
+        LessonDropdownMenu(expanded=open,onDismissRequest={open=false}) {
+            LessonDropdownMenuItem(text={Text(w.edit)},onClick={open=false;onEdit()})
             (actions + listOfNotNull(extra)).forEach { (label, action) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+                LessonDropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
             }
-            DropdownMenuItem(text={Text(w.delete)},onClick={open=false;onDelete()})
+            LessonDropdownMenuItem(text={Text(w.delete)},onClick={open=false;onDelete()})
         }
     }
 }

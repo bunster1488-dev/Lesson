@@ -1,5 +1,9 @@
 package app.lesson.diary
 
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonCheckbox
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -89,7 +93,8 @@ internal fun DiaryDraftDialog(
     }.groupBy({ it.key }, { it.value }).mapNotNull { (original, replacements) ->
         replacements.distinct().singleOrNull()?.let { original to it }
     }.toMap()
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = { if (!busy) onClose() },
         title = { Text(w.t("Diary draft", "Черновик дневника", "Ciorna agendei")) },
         text = {
@@ -146,7 +151,7 @@ internal fun DiaryDraftDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = rememberWords, enabled = !busy, onCheckedChange = null)
+                    LessonCheckbox(checked = rememberWords, enabled = !busy, onCheckedChange = null)
                     Text(w.t("Remember word corrections on this device", "Запомнить исправления слов на этом устройстве", "Memorează corecturile pe acest dispozitiv"))
                 }
             }
@@ -164,7 +169,7 @@ internal fun DiaryDraftDialog(
 private fun DiaryImportCheck(checked: Boolean, enabled: Boolean, label: String, modifier: Modifier, onToggle: (Boolean) -> Unit) {
     Row(modifier.heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onToggle),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        LessonCheckbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -212,9 +217,9 @@ private fun DiaryDraftEntry(
                         Icon(Icons.Outlined.ArrowDropDown, w.t("Choose an existing subject", "Выбрать существующий предмет", "Alege o disciplină existentă"))
                     }
                 })
-            DropdownMenu(expanded = choosingSubject, onDismissRequest = { choosingSubject = false }) {
+            LessonDropdownMenu(expanded = choosingSubject, onDismissRequest = { choosingSubject = false }) {
                 knownNames.sorted().forEach { name ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                    LessonDropdownMenuItem(text = { Text(name) }, onClick = {
                         onChange(row.copy(subject = name))
                         choosingSubject = false
                     })
@@ -230,9 +235,9 @@ private fun DiaryDraftEntry(
                         Text(row.weekday?.let { DayOfWeek.of(it).getDisplayName(TextStyle.FULL, w.locale) }
                             ?: w.t("Day of week", "День недели", "Ziua săptămânii"))
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    LessonDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DayOfWeek.entries.forEach { day ->
-                            DropdownMenuItem(text = { Text(day.getDisplayName(TextStyle.FULL, w.locale)) }, onClick = {
+                            LessonDropdownMenuItem(text = { Text(day.getDisplayName(TextStyle.FULL, w.locale)) }, onClick = {
                                 onChange(row.copy(weekday = day.value))
                                 menu = false
                             })
@@ -328,7 +333,8 @@ private fun DiaryEntryCard(
 @Composable
 internal fun DiaryReceiptDialog(result: DiaryImportPlan, onClose: () -> Unit) {
     val w = LocalWords.current
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onClose,
         title = { Text(w.t("Added from the diary", "Добавлено из дневника", "Adăugate din agendă")) },
         text = {

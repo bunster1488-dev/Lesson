@@ -7,19 +7,26 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lesson.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +55,12 @@ import java.io.File
     var searchFailed by remember { mutableStateOf(false) }
     val indexById = remember(indexes) { indexes.associateBy { it.bookId } }
     val bookById = remember(books) { books.associateBy { it.id } }
+    val subjectById = remember(subjects) { subjects.associateBy { it.id } }
+    val onImportBook = {
+        if (subjects.isEmpty() || selected != null) onImport(selected) else choice = "import"
+    }
+    val importLabel = w.t("Import", "Импорт", "Importă")
+    val textbooksTitle = w.t("My textbooks", "Мои учебники", "Manualele mele")
     LaunchedEffect(query, selected, indexes) {
         matches = emptyList()
         searchFailed = false
@@ -66,7 +79,8 @@ import java.io.File
             }
             choice = null
         }
-        AlertDialog(
+        LessonDialog(
+            scrollBody = false,
             onDismissRequest = { choice = null },
             title = { Text(w.subject) },
             text = {
@@ -83,26 +97,56 @@ import java.io.File
             confirmButton = { LessonTextButton(onClick = { choice = null }) { Text(w.cancel) } }
         )
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 96.dp)) {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp)) {
         item {
-            LessonTextField(query,onQuery,Modifier.fillMaxWidth(),singleLine=true,label={Text(w.search)},leadingIcon={Icon(Icons.Outlined.Search,null)},shape=RoundedCornerShape(20.dp))
-            Spacer(Modifier.height(16.dp))
-            SectionTitle(w.t("My textbooks", "Мои учебники", "Manualele mele"), w.t("Import","Импорт","Importă")) {
-                if (subjects.isEmpty() || selected != null) onImport(selected) else choice = "import"
+            LessonTextField(query, onQuery, Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true,
+                label = { Text(w.search) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = lessonTabShape(20.dp))
+            Spacer(Modifier.height(12.dp))
+            if (books.isEmpty() && query.isBlank()) {
+                Surface(
+                    shape = lessonTabShape(25.dp),
+                    color = colors.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            LibraryBookMark(color = LocalLessonMarkColor.current, modifier = Modifier.size(width = 58.dp, height = 64.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(textbooksTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    w.t("Import a textbook to read it and search its text.", "Импортируйте учебник, чтобы читать его и искать по тексту.", "Importă un manual pentru a-l citi și a căuta în text."),
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                        LessonButton(onClick = onImportBook, modifier = Modifier.fillMaxWidth()) { Text(importLabel) }
+                    }
+                }
+            } else {
+                SectionTitle(textbooksTitle, importLabel, onImportBook)
+                if (visibleBooks.isEmpty() && query.isBlank()) {
+                    Text(w.t("No textbooks for this subject.", "По этому предмету пока нет учебников.", "Nu există încă manuale pentru această disciplină."),
+                        Modifier.padding(bottom = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            if (subjects.isNotEmpty()) LessonTextButton(onClick = { choice = "filter" }) {
-                Text(subjects.firstOrNull { it.id == selected }?.name ?: w.t("All subjects", "Все предметы", "Toate disciplinele"))
+            if (subjects.isNotEmpty()) LessonOutlinedButton(
+                onClick = { choice = "filter" },
+                modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+            ) {
+                Text(selected?.let(subjectById::get)?.name ?: w.t("All subjects", "Все предметы", "Toate disciplinele"),
+                    Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
             }
-            if (visibleBooks.isEmpty() && query.isBlank()) Text(
-                w.t("Import a textbook to read it and search its text.", "Импортируйте учебник, чтобы читать его и искать по тексту.", "Importă un manual pentru a-l citi și a căuta în text."),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         items(visibleBooks.filter { it.title.contains(query.trim(), true) }, key = { "book-${it.id}" }) { book ->
             var actions by remember { mutableStateOf(false) }
             val index = indexById[book.id]
+            val subject = book.subjectId?.let(subjectById::get)
             ListItem(
-                headlineContent = { Text(book.title) },
+                headlineContent = { Text(book.title, style = MaterialTheme.typography.titleMedium) },
                 supportingContent = {
                     val status = when {
                         book.id in indexingIds -> w.t("Indexing…", "Индексация…", "Indexare…")
@@ -113,28 +157,32 @@ import java.io.File
                         index?.status == BookTextIndexStatus.FAILED -> w.t("Could not index", "Не удалось индексировать", "Indexare eșuată")
                         else -> w.t("Not indexed", "Без индекса", "Neindexat")
                     }
-                    Text(listOfNotNull(subjects.firstOrNull { it.id == book.subjectId }?.name, status).joinToString(" · "))
+                    Text(listOfNotNull(subject?.name, status).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 },
-                leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
+                leadingContent = {
+                    LibraryBookMark(color = subject?.let { Color(it.color) } ?: LocalLessonMarkColor.current,
+                        modifier = Modifier.size(width = 44.dp, height = 52.dp))
+                },
                 trailingContent = {
                     Box {
                         LessonIconButton(onClick = { actions = true }) { Icon(Icons.Outlined.MoreHoriz, w.t("Book actions", "Действия с учебником", "Acțiuni manual")) }
-                        DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
-                            if (onBookStudyPack != null) DropdownMenuItem(
+                        LessonDropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                            if (onBookStudyPack != null) LessonDropdownMenuItem(
                                 text = { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) },
                                 onClick = { actions = false; onBookStudyPack(book) },
                             )
-                            DropdownMenuItem(text = { Text(w.t("Choose subject", "Выбрать предмет", "Alege disciplina")) },
+                            LessonDropdownMenuItem(text = { Text(w.t("Choose subject", "Выбрать предмет", "Alege disciplina")) },
                                 onClick = { actions = false; choiceBook = book.id; choice = "assign" })
-                            DropdownMenuItem(text = { Text(w.t("Index text", "Индексировать текст", "Indexează textul")) },
+                            LessonDropdownMenuItem(text = { Text(w.t("Index text", "Индексировать текст", "Indexează textul")) },
                                 enabled = book.id !in indexingIds, onClick = { actions = false; onIndex(book) })
-                            DropdownMenuItem(text = { Text(w.delete) }, onClick = { actions = false; onDelete(book) })
+                            LessonDropdownMenuItem(text = { Text(w.delete) }, onClick = { actions = false; onDelete(book) })
                         }
                     }
                 },
                 modifier = Modifier.graphiteScrollReveal().clickable { onOpen(book, -1) },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
             )
+            HorizontalDivider(Modifier.padding(start = 58.dp), color = colors.outlineVariant.copy(alpha = .6f))
         }
         if (searchFailed) item { Text(w.t("Text search failed", "Ошибка поиска по тексту", "Căutarea în text a eșuat")) }
         if (matches.isNotEmpty()) item { SectionTitle(w.t("Matches in textbooks", "Совпадения в учебниках", "Rezultate în manuale")) }
@@ -143,8 +191,10 @@ import java.io.File
             ListItem(
                 headlineContent = { Text(if (book?.mimeType == "text/plain") hit.title
                     else "${hit.title} · ${w.t("page", "стр.", "pag.")} ${hit.pageNumber}") },
-                supportingContent = { Text(hit.text, maxLines = 3) },
-                modifier = Modifier.graphiteScrollReveal().clickable(enabled = book != null) { book?.let { onOpen(it, hit.pageNumber - 1) } }
+                supportingContent = { Text(hit.text, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.padding(vertical = 4.dp).graphiteScrollReveal().clip(lessonTabShape(18.dp))
+                    .clickable(enabled = book != null) { book?.let { onOpen(it, hit.pageNumber - 1) } },
+                colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
             )
         }
         item(key = "library-tools") {
@@ -162,20 +212,27 @@ import java.io.File
                 }
             }
         }
-        item{SectionTitle(w.t("Study notes","Конспекты","Notițe de studiu"),w.add,onAdd)
-            if(notes.isEmpty()&&query.isBlank())EmptyPanel(w.t("Keep a thought","Сохранить мысль","Păstrează o idee"),w.t("A formula, a question for tomorrow, or a whole lesson. Your notes work offline.","Формула, вопрос на завтра или целый урок. Конспекты доступны без интернета.","O formulă, o întrebare sau o lecție întreagă. Notițele sunt disponibile offline."),w.t("Write a note","Написать конспект","Scrie o notiță"),onAdd)
+        item {
+            val notesTitle = w.t("Study notes", "Конспекты", "Notițe de studiu")
+            val emptyNotes = notes.isEmpty() && query.isBlank()
+            SectionTitle(notesTitle, if (emptyNotes) null else w.add, onAdd)
+            if (emptyNotes) LessonOutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(w.t("Write a note", "Написать конспект", "Scrie o notiță"))
+            }
             if(query.isNotBlank()&&notes.none{(it.title+it.text).contains(query,true)}&&visibleBooks.none{it.title.contains(query,true)}&&matches.isEmpty())Text(w.t("No matching files or notes","Ничего не найдено","Niciun rezultat"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(notes.filter{(it.title+it.text).contains(query,true)},key={"note-${it.id}"}){note->
             Surface(
                 onClick = { onEdit(note) },
                 modifier = Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical = 6.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = lessonTabShape(22.dp),
+                color = colors.surfaceContainer,
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(note.title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text(note.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         NoteMenu({onEdit(note)},{onDelete(note)},{exportPdf(note)})
                     }
                     if (note.imageUri != null) NotePhotoPreview(note.imageUri, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 200.dp))
@@ -187,6 +244,27 @@ import java.io.File
 }
 
 @Composable
+private fun LibraryBookMark(color: Color, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier.drawWithCache {
+        val width = size.width
+        val height = size.height
+        val corner = CornerRadius(6.dp.toPx())
+        val spine = accentAgainst(color, scheme.surfaceContainer, 3f)
+        onDrawBehind {
+            drawRoundRect(scheme.surfaceContainerHighest, Offset(width * .18f, height * .10f),
+                Size(width * .76f, height * .88f), corner)
+            drawRoundRect(scheme.surfaceBright, Offset.Zero, Size(width * .82f, height * .90f), corner)
+            drawRoundRect(spine, Offset(width * .04f, height * .08f), Size(width * .09f, height * .74f), CornerRadius(2.dp.toPx()))
+            drawLine(scheme.onSurfaceVariant.copy(alpha = .75f), Offset(width * .24f, height * .29f),
+                Offset(width * .61f, height * .29f), 2.dp.toPx(), StrokeCap.Round)
+            drawLine(scheme.onSurfaceVariant.copy(alpha = .45f), Offset(width * .24f, height * .42f),
+                Offset(width * .52f, height * .42f), 2.dp.toPx(), StrokeCap.Round)
+        }
+    })
+}
+
+@Composable
 private fun NoteMenu(onEdit: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit) {
     val w = LocalWords.current
     var open by remember { mutableStateOf(false) }
@@ -194,13 +272,13 @@ private fun NoteMenu(onEdit: () -> Unit, onDelete: () -> Unit, onExport: () -> U
         LessonIconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Действия", "Mai multe acțiuni"))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(w.edit) }, onClick = { open = false; onEdit() })
-            DropdownMenuItem(
+        LessonDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            LessonDropdownMenuItem(text = { Text(w.edit) }, onClick = { open = false; onEdit() })
+            LessonDropdownMenuItem(
                 text = { Text(w.t("Export as PDF", "Экспорт в PDF", "Exportă ca PDF")) },
                 onClick = { open = false; onExport() }
             )
-            DropdownMenuItem(text = { Text(w.delete) }, onClick = { open = false; onDelete() })
+            LessonDropdownMenuItem(text = { Text(w.delete) }, onClick = { open = false; onDelete() })
         }
     }
 }
@@ -245,7 +323,7 @@ private fun rememberNotePdfExport(): (NoteEntity) -> Unit {
     }
 
     savedUri?.let { uri ->
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { savedUri = null },
             title = { Text(w.t("PDF saved", "PDF сохранён", "PDF salvat")) },
             confirmButton = {
@@ -265,7 +343,7 @@ private fun rememberNotePdfExport(): (NoteEntity) -> Unit {
         )
     }
     error?.let { message ->
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { error = null },
             title = { Text(message) },
             confirmButton = {

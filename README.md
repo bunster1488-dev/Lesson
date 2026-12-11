@@ -2,15 +2,15 @@
 
 <img src="docs/brand/lesson-cover.png" alt="Lesson. Школьный день под рукой" width="880">
 
-<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.9/Lesson-9.9-universal.apk">
-  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.9 для Android" width="330">
+<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.11/Lesson-9.11-universal.apk">
+  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.11 для Android" width="330">
 </a>
 
-**[Предварительный выпуск 9.9](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.9)** · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
+**[Предварительный выпуск 9.11](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.11)** · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
 
 Android 8.0+ · Русский, română, English · Основные функции работают офлайн
 
-[Что нового в Lesson 9.9](docs/release-notes-9.9.md)
+[Что нового в Lesson 9.11](docs/release-notes-9.11.md)
 
 </div>
 
@@ -34,7 +34,7 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 ## 📲 Как установить и обновить
 
-1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.9. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.9).
+1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.11. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.11).
 2. Открой скачанный файл и подтверди установку в Android. При обновлении с предыдущего совместимого APK данные остаются в Lesson.
 3. Для следующих версий открой **Настройки → Обновления**. Здесь видны установленная версия, примечания и ручная проверка. Lesson автоматически выбирает компактный пакет для твоего устройства.
 

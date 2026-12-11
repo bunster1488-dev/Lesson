@@ -2,6 +2,9 @@
 
 package app.lesson.alarmless
 
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonTextField
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -23,11 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -161,13 +161,13 @@ private fun AlarmRingingScreen(
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             if (entry?.state == AlarmOccurrenceEntity.ACTIVE || !loaded || (occurrences == null && entry == null)) {
-                if (entry != null) OutlinedButton(onClick = {
+                if (entry != null) LessonOutlinedButton(onClick = {
                     scope.launch {
                         if (runCatching { store.snooze(entry.alarmId, occurrenceId) }.getOrDefault(false)) onClose()
                         else error = w.t("Could not schedule the snooze. Check Android alarm access.", "Не удалось отложить. Проверьте разрешения на будильники.", "Amânarea nu a putut fi programată. Verifică accesul pentru alarme.")
                     }
                 }, modifier = Modifier.fillMaxWidth().testTag("alarmless-ringing-snooze")) { Text(w.snooze) }
-                Button(onClick = {
+                LessonButton(onClick = {
                     onEmergencyStop()
                     scope.launch {
                         runCatching { store.dismissFromRingingScreen(occurrenceId) }
@@ -175,7 +175,7 @@ private fun AlarmRingingScreen(
                     }
                 }, modifier = Modifier.fillMaxWidth().testTag("alarmless-ringing-stop")) { Text(w.stop) }
             } else {
-                Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(w.t("Close", "Закрыть", "Închide")) }
+                LessonButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(w.t("Close", "Закрыть", "Închide")) }
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -193,10 +193,10 @@ private fun AlarmReviewCard(
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(review.card.front, style = MaterialTheme.typography.headlineSmall)
-            if (correctRequired && !revealed) OutlinedTextField(answer, { if (it.length <= 4_000) answer = it }, Modifier.fillMaxWidth(),
+            if (correctRequired && !revealed) LessonTextField(answer, { if (it.length <= 4_000) answer = it }, Modifier.fillMaxWidth(),
                 label = { Text(w.t("Your answer", "Ваш ответ", "Răspunsul tău")) }, minLines = 1, maxLines = 4)
             if (!revealed) {
-                OutlinedButton(onClick = { revealed = true }) { Text(w.t("Show answer", "Показать ответ", "Arată răspunsul")) }
+                LessonOutlinedButton(onClick = { revealed = true }) { Text(w.t("Show answer", "Показать ответ", "Arată răspunsul")) }
             } else {
                 Text(review.card.back, style = MaterialTheme.typography.titleLarge)
                 if (correctRequired && !isCorrect) Text(w.t(
@@ -211,7 +211,7 @@ private fun AlarmReviewCard(
                             LessCardsRating.EASY -> w.t("Easy", "Легко", "Ușor")
                         }
                         if (!correctRequired || isCorrect || rating == LessCardsRating.AGAIN) {
-                            OutlinedButton(onClick = { onRating(rating, answer.takeIf { correctRequired }) }, enabled = !submitting) { Text(label) }
+                            LessonOutlinedButton(onClick = { onRating(rating, answer.takeIf { correctRequired }) }, enabled = !submitting) { Text(label) }
                         }
                     }
                 }

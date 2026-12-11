@@ -26,3 +26,6 @@
 -keepclasseswithmembernames class app.lesson.diary.NativeDiaryPixels {
     native <methods>;
 }
+-keepclasseswithmembernames class app.lesson.data.NativeTimetable {
+    native <methods>;
+}

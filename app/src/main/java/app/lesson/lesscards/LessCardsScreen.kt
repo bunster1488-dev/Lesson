@@ -1,5 +1,6 @@
 package app.lesson.lesscards
 
+import app.lesson.ui.LessonDialog
 import app.lesson.ui.LessonTextField
 import app.lesson.lessupdate.CardReviewTarget
 import androidx.activity.compose.BackHandler
@@ -8,8 +9,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,12 +16,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -32,12 +34,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lesson.ui.ItemMenu
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
+import app.lesson.ui.LocalLessonMarkColor
 import app.lesson.ui.Preferences
+import app.lesson.ui.SectionTitle
 import app.lesson.ui.Words
+import app.lesson.ui.lessonTabShape
 import app.lesson.ui.rememberLessonTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -144,23 +150,14 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
     }
 
     BackHandler(enabled = LocalLessonPageActive.current && (handleRootBack || queue != null || deckId != 0L || editing != null || saving), onBack = ::goBack)
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        LessonHeader(
+            title = if (queue != null) words.t("Review", "Повторение", "Recapitulare") else deck?.name ?: "LessCards",
         ) {
             LessonIconButton(onClick = ::goBack, enabled = !saving) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"), tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(
-                if (queue != null) words.t("Review", "Повторение", "Recapitulare") else deck?.name ?: "LessCards",
-                Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         if (reviewUnavailable) {
             Text(words.t("This card is unavailable or is no longer due.", "Карточка недоступна или уже повторена.",
@@ -212,45 +209,49 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(words.dueCount(dueCards.size), style = MaterialTheme.typography.titleLarge)
-                            Text(words.cardCount(deckCards.size), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val addLabel = words.t("Add card", "Добавить карточку", "Adaugă o fișă")
+                    ReviewCardStack {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CardStackIcon()
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(words.dueCount(dueCards.size), style = MaterialTheme.typography.titleLarge)
+                                Text(words.cardCount(deckCards.size), style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (deckCards.isEmpty()) {
+                            Text(words.t("Add a question and its answer to start studying.", "Добавьте вопрос и ответ, чтобы начать учиться.", "Adaugă o întrebare și un răspuns pentru a începe."),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LessonButton(onClick = { openEditor("card") }, modifier = Modifier.fillMaxWidth()) { Text(addLabel) }
+                        } else {
                             LinearProgressIndicator(
-                                progress = { if (deckCards.isEmpty()) 0f else ((deckCards.size - dueCards.size).toFloat() / deckCards.size).coerceIn(0f, 1f) },
+                                progress = { (deckCards.size - dueCards.size).toFloat() / deckCards.size },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            LessonButton(
+                                onClick = {
+                                    reviewDay = today
+                                    initialCount = dueCards.size
+                                    attempts = 0
+                                    revealed = false
+                                    queue = dueCards.map { it.id }.toLongArray()
+                                },
+                                enabled = dueCards.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(words.t("Review due cards", "Повторить карточки", "Recapitulează fișele scadente")) }
                         }
                     }
-                    LessonButton(
-                        onClick = {
-                            reviewDay = today
-                            initialCount = dueCards.size
-                            attempts = 0
-                            revealed = false
-                            queue = dueCards.map { it.id }.toLongArray()
-                        },
-                        enabled = dueCards.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) { Text(words.t("Review due cards", "Повторить карточки", "Recapitulează fișele scadente")) }
-                    LessonOutlinedButton(onClick = { openEditor("card") }, modifier = Modifier.fillMaxWidth()) {
-                        Text(words.t("Add card", "Добавить карточку", "Adaugă o fișă"))
-                    }
-                    if (deckCards.isEmpty()) {
-                        Text(words.t("Add a question and its answer to start studying.", "Добавьте вопрос и ответ, чтобы начать учиться.", "Adaugă o întrebare și un răspuns pentru a începe."))
+                    if (deckCards.isNotEmpty()) {
+                        LessonOutlinedButton(onClick = { openEditor("card") }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                            Text(addLabel)
+                        }
                     }
                 }
                 items(deckCards, key = { it.id }) { card ->
                     Surface(
                         onClick = { openEditor("card", card.id) },
-                        shape = MaterialTheme.shapes.medium,
+                        shape = lessonTabShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,36 +270,29 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
             }
             else -> {
                 val dueByDeck = remember(cards, today) { cards.filter { it.dueEpochDay <= today }.groupingBy { it.deckId }.eachCount() }
-                if (decks.isEmpty()) Box(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center
+                val cardsByDeck = remember(cards) { cards.groupingBy { it.deckId }.eachCount() }
+                if (decks.isEmpty()) Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Column(
-                            Modifier.padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Icon(Icons.Outlined.Style, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                    ReviewCardStack(Modifier.widthIn(max = 560.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CardStackIcon(Modifier.size(width = 54.dp, height = 48.dp))
                             Text(
-                                words.t("Build a deck that sticks", "Создайте колоду для повторения", "Creează un set ușor de repetat"),
-                                style = MaterialTheme.typography.titleLarge
+                                words.t("Cards for review", "Карточки для повторения", "Fișe de recapitulare"),
+                                Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                             )
-                            Text(
-                                words.t(
-                                    "Collect questions and answers by subject. Lesson will bring cards back when it is time to review.",
-                                    "Собирайте вопросы и ответы по предметам. Lesson напомнит карточки к повторению в нужный момент.",
-                                    "Adună întrebări și răspunsuri pe discipline. Lesson îți va readuce fișele când vine timpul să le repeți."
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            LessonButton(onClick = { openEditor("deck") }, modifier = Modifier.fillMaxWidth()) {
-                                Text(words.t("Create your first deck", "Создать первую колоду", "Creează primul set"))
-                            }
+                        }
+                        Text(
+                            words.t(
+                                "Group questions and answers by subject to review them together.",
+                                "Объединяйте вопросы и ответы по предметам, чтобы повторять их вместе.",
+                                "Grupează întrebările și răspunsurile după disciplină ca să le recapitulezi împreună.",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        LessonButton(onClick = { openEditor("deck") }, modifier = Modifier.fillMaxWidth()) {
+                            Text(words.t("Create your first deck", "Создать первую колоду", "Creează primul set"))
                         }
                     }
                 } else LazyColumn(
@@ -307,33 +301,32 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
-                        LessonButton(onClick = { openEditor("deck") }, modifier = Modifier.fillMaxWidth()) {
-                            Text(words.t("Create deck", "Создать колоду", "Creează un set"))
-                        }
-                        if (decks.isEmpty()) {
-                            Text(words.t("Create a deck for the material you want to remember.", "Создайте колоду для материала, который хотите выучить.", "Creează un set pentru materialul pe care vrei să-l reții."))
-                        }
+                        SectionTitle(words.t("Decks", "Колоды", "Seturi"),
+                            words.t("Create deck", "Создать колоду", "Creează un set")) { openEditor("deck") }
                     }
                     items(decks, key = { it.id }) { item ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                onClick = { deckId = item.id },
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.weight(1f)
+                        val cardCount = cardsByDeck[item.id] ?: 0
+                        val dueCount = dueByDeck[item.id] ?: 0
+                        Surface(
+                            onClick = { deckId = item.id },
+                            shape = lessonTabShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(item.name, style = MaterialTheme.typography.titleMedium)
-                                    val cardCount = cards.count { it.deckId == item.id }
-                                    val dueCount = dueByDeck[item.id] ?: 0
-                                    Text(words.t("$dueCount ready to review · $cardCount total", "К повторению: $dueCount · всего: $cardCount", "De repetat: $dueCount · total: $cardCount"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    LinearProgressIndicator(progress = { if (cardCount == 0) 0f else ((cardCount - dueCount).toFloat() / cardCount).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                                CardStackIcon()
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(words.t("$dueCount ready to review · $cardCount total", "К повторению: $dueCount · всего: $cardCount", "De repetat: $dueCount · total: $cardCount"),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                ItemMenu({ openEditor("deck", item.id) }, { openEditor("deleteDeck", item.id) })
                             }
-                            ItemMenu({ openEditor("deck", item.id) }, { openEditor("deleteDeck", item.id) })
                         }
-                        HorizontalDivider()
                     }
                 }
             }
@@ -367,7 +360,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
             }
             "deleteDeck", "deleteCard" -> {
                 val deletingDeck = editing == "deleteDeck"
-                AlertDialog(
+                LessonDialog(
                     onDismissRequest = ::closeEditor,
                     title = {
                         Text(if (deletingDeck) words.t("Delete deck?", "Удалить колоду?", "Ștergi setul?")
@@ -406,7 +399,8 @@ private fun LessCardsEditor(
     val maxLength = if (isCard) 4_000 else 200
     var front by rememberSaveable { mutableStateOf(initialFront) }
     var back by rememberSaveable { mutableStateOf(initialBack.orEmpty()) }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onDismiss,
         title = {
             Text(if (isCard) words.t("Card", "Карточка", "Fișă")
@@ -477,27 +471,26 @@ private fun LessCardsReview(
             }
             if (card == null) {
                 item {
-                    Text(words.t("Review complete", "Повторение завершено", "Recapitulare încheiată"), style = MaterialTheme.typography.headlineSmall)
-                    Text(words.t("$total cards · $attempts answers", "Карточек: $total · Ответов: $attempts", "$total fișe · $attempts răspunsuri"))
-                    LessonButton(onClick = onFinish) { Text(words.t("Done", "Готово", "Gata")) }
+                    ReviewCardStack {
+                        Text(words.t("Review complete", "Повторение завершено", "Recapitulare încheiată"), style = MaterialTheme.typography.headlineSmall)
+                        Text(words.t("$total cards · $attempts answers", "Карточек: $total · Ответов: $attempts", "$total fișe · $attempts răspunsuri"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LessonButton(onClick = onFinish, modifier = Modifier.fillMaxWidth()) { Text(words.t("Done", "Готово", "Gata")) }
+                    }
                 }
             } else {
                 item {
-                    Surface(
-                        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(words.t("Question", "Вопрос", "Întrebare"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(card.front, style = MaterialTheme.typography.titleLarge)
-                            if (reducedMotion) {
-                                if (revealed) LessCardsAnswer(card.back)
-                            } else {
-                                AnimatedVisibility(
-                                    visible = revealed,
-                                    enter = fadeIn() + expandVertically() + slideInVertically(initialOffsetY = { it / 3 })
-                                ) { LessCardsAnswer(card.back) }
-                            }
+                    ReviewCardStack {
+                        Text(words.t("Question", "Вопрос", "Întrebare"), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(card.front, style = MaterialTheme.typography.titleLarge)
+                        if (reducedMotion) {
+                            if (revealed) LessCardsAnswer(card.back)
+                        } else {
+                            AnimatedVisibility(
+                                visible = revealed,
+                                enter = fadeIn() + expandVertically() + slideInVertically(initialOffsetY = { it / 3 })
+                            ) { LessCardsAnswer(card.back) }
                         }
                     }
                 }
@@ -533,6 +526,46 @@ private fun LessCardsReview(
             }
         }
     }
+}
+
+@Composable
+private fun ReviewCardStack(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.fillMaxWidth().drawWithCache {
+        val inset = 8.dp.toPx()
+        val offset = 6.dp.toPx()
+        val height = (size.height - offset * 2).coerceAtLeast(0f)
+        val corner = CornerRadius(20.dp.toPx())
+        onDrawBehind {
+            drawRoundRect(colors.surfaceContainerHigh, Offset(inset * 2, offset * 2),
+                Size((size.width - inset * 4).coerceAtLeast(0f), height), corner)
+            drawRoundRect(colors.surfaceContainerHighest, Offset(inset, offset),
+                Size((size.width - inset * 2).coerceAtLeast(0f), height), corner)
+        }
+    }.padding(bottom = 12.dp)) {
+        Surface(shape = lessonTabShape(24.dp), color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+    }
+}
+
+@Composable
+private fun CardStackIcon(modifier: Modifier = Modifier.size(width = 38.dp, height = 36.dp)) {
+    val colors = MaterialTheme.colorScheme
+    val ink = LocalLessonMarkColor.current
+    Box(modifier.drawWithCache {
+        val width = size.width
+        val height = size.height
+        val sheet = Size(width * .78f, height * .70f)
+        val radius = CornerRadius(5.dp.toPx())
+        onDrawBehind {
+            drawRoundRect(colors.surfaceContainerHighest, Offset(width * .21f, height * .25f), sheet, radius)
+            drawRoundRect(colors.surfaceBright, Offset.Zero, sheet, radius)
+            drawRoundRect(ink, Offset(width * .15f, height * .20f), Size(width * .30f, 2.dp.toPx()), CornerRadius(1.dp.toPx()))
+            drawRoundRect(ink.copy(alpha = .6f), Offset(width * .15f, height * .35f),
+                Size(width * .22f, 2.dp.toPx()), CornerRadius(1.dp.toPx()))
+        }
+    })
 }
 
 @Composable

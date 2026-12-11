@@ -2,6 +2,9 @@
 
 package app.lesson.lessupdate
 
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonTextField
+import app.lesson.ui.LessonFilterChip
 import android.app.NotificationManager
 import android.content.Intent
 import android.provider.Settings
@@ -23,11 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +60,9 @@ import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonSwitch
 import app.lesson.ui.LocalWords
+import app.lesson.ui.LessonHeader
+import app.lesson.ui.LessonFeature
+import app.lesson.ui.LessonFeaturePanel
 import app.lesson.ui.Words
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -168,17 +172,58 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
         }
     }
 
+    val reviewCard: @Composable () -> Unit = {
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(w.t("LessCards review", "Повторение LessCards", "Recapitulare LessCards"),
+                    style = MaterialTheme.typography.titleMedium)
+                if (rotationBlocked) {
+                    Text(w.t("The review notification channel is disabled.", "Канал уведомлений повторения отключён.",
+                        "Canalul de notificări pentru recapitulare este dezactivat."))
+                    LessonTextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, LessUpdateStore.CARDS_CHANNEL))
+                    }) { Text(w.settings) }
+                }
+                if (live == null) {
+                    LessonTextButton(enabled = !busy && loaded && notificationsEnabled && !rotationBlocked, onClick = { liveSetup = true }) {
+                        Text(w.t("Start notification review", "Начать повторение в уведомлении", "Pornește recapitularea în notificare"))
+                    }
+                } else {
+                    val session = live!!
+                    Text(decks.firstOrNull { it.id == session.deckId }?.name.orEmpty())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val paused = session.pausedAt != 0L
+                        LessonTextButton(enabled = !busy, onClick = {
+                            update { withContext(Dispatchers.IO) {
+                                store.control(if (paused) LessUpdateStore.RESUME else LessUpdateStore.PAUSE, session.started)
+                            } }
+                        }) { Text(if (paused) w.t("Resume", "Продолжить", "Continuă") else w.t("Pause", "Пауза", "Pauză")) }
+                        LessonTextButton(enabled = !busy, onClick = {
+                            update { withContext(Dispatchers.IO) { store.control(LessUpdateStore.NEXT, session.started) } }
+                        }) { Text(w.t("Next", "Дальше", "Următoarea")) }
+                        LessonTextButton(enabled = !busy, onClick = {
+                            update { withContext(Dispatchers.IO) { store.control(LessUpdateStore.STOP, session.started) } }
+                        }) { Text(w.t("End", "Завершить", "Încheie")) }
+                    }
+                }
+            }
+        }
+    }
+
     BackHandler(enabled = LocalLessonPageActive.current, onBack = onBack)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+        LessonHeader(w.t("Reminders", "Напоминания", "Mementouri")) {
             LessonIconButton(onClick = onBack) {
                 androidx.compose.material3.Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
             }
-            Text("LessUpdate", Modifier.padding(start = 8.dp).semantics { heading() },
-                color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
         }
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val now = ZonedDateTime.now()
+            val nextOccurrences = reminders.associate { it.id to it.nextDelivery(now) }
             if (error) item { Text(w.t("The change could not be saved. Check the date, duplicates, or permissions.",
                 "Не удалось сохранить. Проверьте дату, дубликаты и разрешения.",
                 "Modificarea nu a fost salvată. Verifică data, duplicatele și permisiunile."),
@@ -190,53 +235,31 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
                 }) { Text(w.settings) }
             }
             item {
-                LessonButton(enabled = !busy && loaded, onClick = {
-                    val next = ZonedDateTime.now().plusHours(1).withSecond(0).withNano(0)
-                    editing = StudyReminder(title = w.t("Study reminder", "Учебное напоминание", "Memento de studiu"),
-                        date = next.toLocalDate(), time = next.toLocalTime())
-                }) { Text(w.t("New reminder", "Новое напоминание", "Memento nou")) }
-            }
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(w.t("LessCards review", "Повторение LessCards", "Recapitulare LessCards"),
+                LessonFeaturePanel(LessonFeature.Reminder) {
+                    val nearest = reminders.asSequence()
+                        .mapNotNull { reminder -> nextOccurrences[reminder.id]?.let { reminder to it } }
+                        .minByOrNull { it.second }
+                    if (nearest != null) {
+                        val (reminder, due) = nearest
+                        val time = due.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(w.locale))
+                        Text(w.t("Next · $time", "Следующее · $time", "Următorul · $time"),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(reminder.title, style = MaterialTheme.typography.titleMedium)
+                    } else if (loaded && reminders.isEmpty()) {
+                        Text(w.t("No reminders yet", "Пока нет напоминаний", "Nu ai încă mementouri"),
                             style = MaterialTheme.typography.titleMedium)
-                        if (rotationBlocked) {
-                            Text(w.t("The review notification channel is disabled.", "Канал уведомлений повторения отключён.",
-                                "Canalul de notificări pentru recapitulare este dezactivat."))
-                            LessonTextButton(onClick = {
-                                context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    .putExtra(Settings.EXTRA_CHANNEL_ID, LessUpdateStore.CARDS_CHANNEL))
-                            }) { Text(w.settings) }
-                        }
-                        if (live == null) {
-                            LessonTextButton(enabled = !busy && loaded && notificationsEnabled && !rotationBlocked, onClick = { liveSetup = true }) {
-                                Text(w.t("Start notification review", "Начать повторение в уведомлении", "Pornește recapitularea în notificare"))
-                            }
-                        } else {
-                            val session = live!!
-                            Text(decks.firstOrNull { it.id == session.deckId }?.name.orEmpty())
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val paused = session.pausedAt != 0L
-                                LessonTextButton(enabled = !busy, onClick = {
-                                    update { withContext(Dispatchers.IO) {
-                                        store.control(if (paused) LessUpdateStore.RESUME else LessUpdateStore.PAUSE, session.started)
-                                    } }
-                                }) { Text(if (paused) w.t("Resume", "Продолжить", "Continuă") else w.t("Pause", "Пауза", "Pauză")) }
-                                LessonTextButton(enabled = !busy, onClick = {
-                                    update { withContext(Dispatchers.IO) { store.control(LessUpdateStore.NEXT, session.started) } }
-                                }) { Text(w.t("Next", "Дальше", "Următoarea")) }
-                                LessonTextButton(enabled = !busy, onClick = {
-                                    update { withContext(Dispatchers.IO) { store.control(LessUpdateStore.STOP, session.started) } }
-                                }) { Text(w.t("End", "Завершить", "Încheie")) }
-                            }
-                        }
+                    }
+                    LessonButton(enabled = !busy && loaded, onClick = {
+                        val next = ZonedDateTime.now().plusHours(1).withSecond(0).withNano(0)
+                        editing = StudyReminder(title = w.t("Study reminder", "Учебное напоминание", "Memento de studiu"),
+                            date = next.toLocalDate(), time = next.toLocalTime())
+                    }) {
+                        androidx.compose.material3.Icon(Icons.Outlined.Add, null)
+                        Text(w.t("New reminder", "Новое напоминание", "Memento nou"), Modifier.padding(start = 8.dp))
                     }
                 }
             }
-            val now = ZonedDateTime.now()
-            val nextOccurrences = reminders.associate { it.id to it.nextDelivery(now) }
+            if (live != null) item(key = "review") { reviewCard() }
             val groups = listOf(
                 w.t("Study", "Учебные", "De studiu") to reminders.filter { it.isScheduled && it.kind != ReminderKind.CUSTOM },
                 w.t("Scheduled", "Запланированные", "Programate") to reminders.filter {
@@ -254,8 +277,9 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
                         style = MaterialTheme.typography.titleMedium)
                 }
                 items(values.sortedWith(compareBy({ nextOccurrences[it.id] == null }, { nextOccurrences[it.id] }, { it.title })), key = { it.id }) { reminder ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
+                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(reminder.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                                 val labelToggle = when {
@@ -273,8 +297,8 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
                                         }
                                     } })
                             }
-                            Text(reminder.kind.label(w))
-                            Text(when {
+                            Text(reminder.kind.label(w), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            if (!reminder.shareWithWear || !wearSharingEnabled) Text(when {
                                 !reminder.shareWithWear -> w.t("Wear sharing off for this reminder",
                                     "Передача этого напоминания в Wear отключена", "Partajarea acestui memento cu Wear este dezactivată")
                                 !wearSharingEnabled -> w.t("Wear sharing off in settings",
@@ -297,6 +321,7 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
                     }
                 }
             }
+            if (live == null) item(key = "review") { reviewCard() }
         }
     }
     editing?.let { current ->
@@ -309,7 +334,7 @@ internal fun LessUpdateScreen(dao: LessCardsDao, initialId: String?, onBack: () 
         })
     }
     delete?.let { current ->
-        AlertDialog(onDismissRequest = { if (!busy) delete = null },
+        LessonDialog(onDismissRequest = { if (!busy) delete = null },
             title = { Text(w.t("Delete reminder?", "Удалить напоминание?", "Ștergi mementoul?")) },
             text = { Text(current.title) },
             confirmButton = { LessonTextButton(enabled = !busy, onClick = {
@@ -341,38 +366,39 @@ internal fun ReminderEditor(initial: StudyReminder, decks: List<LessCardsDeckEnt
         runCatching { initial.copy(title = title.trim(), details = details.trim(), date = LocalDate.parse(date),
             time = LocalTime.parse(time), days = days, kind = kind, deckId = deck.takeIf { it > 0 }, shareWithWear = shareWithWear) }.getOrNull()
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+    LessonDialog(
+        scrollBody = false,onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(w.t("Reminder", "Напоминание", "Memento")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it.take(120) }, label = { Text(w.t("Title", "Название", "Titlu")) }, singleLine = true)
-                OutlinedTextField(details, { details = it.take(600) }, label = { Text(w.t("Details", "Описание", "Detalii")) })
-                OutlinedTextField(date, { date = it.take(10) }, label = { Text(w.t("Date (YYYY-MM-DD)", "Дата (ГГГГ-ММ-ДД)", "Data (AAAA-LL-ZZ)")) }, singleLine = true)
-                OutlinedTextField(time, { time = it.take(5) }, label = { Text(w.t("Time (HH:mm)", "Время (ЧЧ:ММ)", "Ora (HH:mm)")) }, singleLine = true)
+                LessonTextField(title, { title = it.take(120) }, label = { Text(w.t("Title", "Название", "Titlu")) }, singleLine = true)
+                LessonTextField(details, { details = it.take(600) }, label = { Text(w.t("Details", "Описание", "Detalii")) })
+                LessonTextField(date, { date = it.take(10) }, label = { Text(w.t("Date (YYYY-MM-DD)", "Дата (ГГГГ-ММ-ДД)", "Data (AAAA-LL-ZZ)")) }, singleLine = true)
+                LessonTextField(time, { time = it.take(5) }, label = { Text(w.t("Time (HH:mm)", "Время (ЧЧ:ММ)", "Ora (HH:mm)")) }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(days == 0, { days = 0 }, label = { Text(w.t("Once", "Один раз", "O dată")) })
-                    FilterChip(days == 127, { days = 127 }, label = { Text(w.t("Daily", "Ежедневно", "Zilnic")) })
+                    LessonFilterChip(days == 0, { days = 0 }, label = { Text(w.t("Once", "Один раз", "O dată")) })
+                    LessonFilterChip(days == 127, { days = 127 }, label = { Text(w.t("Daily", "Ежедневно", "Zilnic")) })
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DayOfWeek.entries.forEach { day ->
                         val bit = 1 shl (day.value - 1)
-                        FilterChip((days and bit) != 0, { days = days xor bit },
+                        LessonFilterChip((days and bit) != 0, { days = days xor bit },
                             label = { Text(day.getDisplayName(TextStyle.SHORT, w.locale)) })
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ReminderKind.entries.forEach { value ->
-                        FilterChip(kind == value, { kind = value }, label = { Text(value.label(w)) })
+                        LessonFilterChip(kind == value, { kind = value }, label = { Text(value.label(w)) })
                     }
                 }
-                FilterChip(shareWithWear, { shareWithWear = !shareWithWear }, label = {
+                LessonFilterChip(shareWithWear, { shareWithWear = !shareWithWear }, label = {
                     Text(w.t("Share with Lesson Wear", "Показывать в Lesson Wear", "Afișează în Lesson Wear"))
                 })
                 if (decks.isNotEmpty()) {
                     Text(w.t("Linked deck", "Связанная колода", "Set asociat"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(deck == 0L, { deck = 0L }, label = { Text(w.t("None", "Без колоды", "Niciunul")) })
-                        decks.forEach { value -> FilterChip(deck == value.id, { deck = value.id }, label = { Text(value.name) }) }
+                        LessonFilterChip(deck == 0L, { deck = 0L }, label = { Text(w.t("None", "Без колоды", "Niciunul")) })
+                        decks.forEach { value -> LessonFilterChip(deck == value.id, { deck = value.id }, label = { Text(value.name) }) }
                     }
                 }
             }
@@ -396,16 +422,17 @@ internal fun RotationEditor(decks: List<LessCardsDeckEntity>, busy: Boolean, onD
     var questionFirst by remember { mutableStateOf(initialQuestionFirst) }
     val minutes = interval.toIntOrNull()?.takeIf { it in 1..30 }
     val total = duration.toIntOrNull()?.takeIf { minutes != null && it in minutes..180 }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+    LessonDialog(
+        scrollBody = false,onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(w.t("LessCards review", "Повторение LessCards", "Recapitulare LessCards")) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (decks.isEmpty()) Text(w.t("Create a LessCards deck first.", "Сначала создайте колоду LessCards.", "Creează întâi un set LessCards."))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                decks.forEach { value -> FilterChip(deck == value.id, { deck = value.id }, label = { Text(value.name) }) }
+                decks.forEach { value -> LessonFilterChip(deck == value.id, { deck = value.id }, label = { Text(value.name) }) }
             }
-            OutlinedTextField(interval, { interval = it.take(2) }, label = { Text(w.t("Interval, minutes", "Интервал, минуты", "Interval, minute")) }, singleLine = true)
-            OutlinedTextField(duration, { duration = it.take(3) }, label = { Text(w.t("Duration, minutes", "Длительность, минуты", "Durată, minute")) }, singleLine = true)
-            FilterChip(questionFirst, { questionFirst = !questionFirst },
+            LessonTextField(interval, { interval = it.take(2) }, label = { Text(w.t("Interval, minutes", "Интервал, минуты", "Interval, minute")) }, singleLine = true)
+            LessonTextField(duration, { duration = it.take(3) }, label = { Text(w.t("Duration, minutes", "Длительность, минуты", "Durată, minute")) }, singleLine = true)
+            LessonFilterChip(questionFirst, { questionFirst = !questionFirst },
                 label = { Text(w.t("Question first", "Сначала вопрос", "Întâi întrebarea")) })
             Text(w.t("Android may delay notification updates in the background.",
                 "В фоне Android может задерживать обновление уведомлений.",

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -76,7 +77,7 @@ private fun expandedDockHeight(labelHeight: Dp): Dp =
     (dockIconSize + dockIconLabelGap + expandedTabPadding * 2 + labelHeight).coerceAtLeast(minimumExpandedDockHeight)
 
 /**
- * Lesson's two physically separate controls: a circular menu LEFT and a three-tab pill RIGHT.
+ * Lesson's two physically separate controls: a circular menu LEFT and a three-tab panel RIGHT.
  * Tabs retain native select semantics. A horizontal drag claims the pointer only after slop,
  * cancels a child's click, follows the finger and resolves one destination at release.
  */
@@ -164,11 +165,11 @@ internal fun LessonDock(
     val ink = scheme.onSurface
     val secondaryInk = scheme.onSurfaceVariant
     val edge = scheme.outlineVariant
-    val neutralLens = if (scheme.background == Color.Black) Color(0xFF35363A) else Color(0xFFE2E4E0)
-    // A restrained tint follows Android's wallpaper palette while the dock stays charcoal.
-    val lensFill = lerp(neutralLens, scheme.primary, 0.22f)
-    val lensInk = contrastingAccentText(lerp(lensFill, ink, 0.12f))
-    val pillShape = RoundedCornerShape(38.dp)
+    val mark = LocalLessonMarkColor.current
+    val lensFill = lerp(scheme.surfaceContainerHighest, mark, 0.28f)
+    val lensInk = contrastingAccentText(lerp(lensFill, ink, 0.16f))
+    val lensEdge = lerp(edge, mark, 0.42f).copy(alpha = 0.88f)
+    val pillShape = lessonTabShape(38.dp)
     val collapse = collapseProgress.value.coerceIn(0f, 1f)
     val labelHeight = with(LocalDensity.current) { dockLabelLineHeight.toDp() * dockLabelMaxLines }
     val dockHeight = lerp(expandedDockHeight(labelHeight), compactDockHeight, collapse)
@@ -214,7 +215,7 @@ internal fun LessonDock(
                     .onSizeChanged { pillWidth = it.width }
                     .clip(pillShape)
                     .dockGlass(backdrop, panel)
-                    .dockEdge(edge, 38f)
+                    .border(0.75.dp, edge.copy(alpha = 0.38f), pillShape)
                     .selectableGroup()
                     .pointerInput(reducedMotion, rtl) {
                         if (reducedMotion) return@pointerInput
@@ -291,14 +292,22 @@ internal fun LessonDock(
                     val leftCurve = (height * (0.48f - 0.11f * direction)).coerceAtMost(width / 2f)
                     val rightCurve = (height * (0.48f + 0.11f * direction)).coerceAtMost(width / 2f)
                     val middle = size.height / 2f
+                    // The tighter trailing corner follows the shared Lesson shape.
+                    val leftRatio = if (rtl) 0.42f else 1f
+                    val rightRatio = if (rtl) 1f else 0.42f
+                    val halfHeight = height / 2f
+                    val bottomLeftStart = bottom - halfHeight * leftRatio
+                    val bottomRightStart = bottom - halfHeight * rightRatio
                     val alpha = visibility.value
                     lensPath.reset()
                     lensPath.moveTo(left + leftCurve, top)
                     lensPath.lineTo(right - rightCurve, top)
                     lensPath.quadraticTo(right, top, right, middle)
-                    lensPath.quadraticTo(right, bottom, right - rightCurve, bottom)
-                    lensPath.lineTo(left + leftCurve, bottom)
-                    lensPath.quadraticTo(left, bottom, left, middle)
+                    lensPath.lineTo(right, bottomRightStart)
+                    lensPath.quadraticTo(right, bottom, right - rightCurve * rightRatio, bottom)
+                    lensPath.lineTo(left + leftCurve * leftRatio, bottom)
+                    lensPath.quadraticTo(left, bottom, left, bottomLeftStart)
+                    lensPath.lineTo(left, middle)
                     lensPath.quadraticTo(left, top, left + leftCurve, top)
                     lensPath.close()
                     val fill = lerp(lensFill, ink, 0.12f + 0.08f * press)
@@ -306,12 +315,12 @@ internal fun LessonDock(
                     // Brief accent pulse on release: a crisp local rim, with no blur/backdrop.
                     val pulse = releasePulse.value.coerceIn(0f, 1f) * alpha
                     if (pulse > 0.001f) {
-                        drawPath(lensPath, scheme.primary.copy(alpha = 0.13f * pulse),
+                        drawPath(lensPath, mark.copy(alpha = 0.13f * pulse),
                             style = Stroke(5.dp.toPx()))
-                        drawPath(lensPath, scheme.primary.copy(alpha = 0.52f * pulse),
+                        drawPath(lensPath, mark.copy(alpha = 0.52f * pulse),
                             style = Stroke(1.5.dp.toPx()))
                     }
-                    drawPath(lensPath, edge.copy(alpha = 0.94f), alpha = alpha, style = Stroke(1.25.dp.toPx()))
+                    drawPath(lensPath, lensEdge, alpha = alpha, style = Stroke(1.25.dp.toPx()))
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     Row(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -346,7 +355,7 @@ internal fun LessonDock(
                                         color = if (active) lensInk else secondaryInk,
                                         fontSize = 10.sp,
                                         lineHeight = dockLabelLineHeight,
-                                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                         textAlign = TextAlign.Center,
                                         maxLines = dockLabelMaxLines,
                                         overflow = TextOverflow.Ellipsis,

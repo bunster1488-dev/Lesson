@@ -11,6 +11,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.lesson.data.hasDeadline
 import app.lesson.lesscards.LessCardsDeckEntity
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
@@ -33,7 +36,8 @@ internal fun SmartHomeworkDialog(preview: SmartHomeworkPreview, saving: Boolean,
         AiHomeworkIntent.PARTIAL -> words.t("Save exercise progress?", "Отметить упражнения?", "Salvezi progresul exercițiilor?")
         AiHomeworkIntent.COMPLETE -> words.t("Complete the assignment?", "Отметить всё задание выполненным?", "Marchezi tema ca finalizată?")
     }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = { if (!saving) onCancel() },
         title = { Text(title) },
         text = {
@@ -80,7 +84,8 @@ internal fun SmartCardsDialog(
         catch (_: Exception) { null }
     }
     val targetDeck = decks.firstOrNull { it.id == deckId }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = { if (!saving) onCancel() },
         title = { Text(words.t("Review flashcards", "Проверить карточки", "Verifică fișele")) },
         text = {
@@ -90,13 +95,13 @@ internal fun SmartCardsDialog(
                     LessonOutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = !saving) {
                         Text(targetDeck?.name ?: words.t("New deck", "Новая колода", "Set nou"))
                     }
-                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                        DropdownMenuItem(
+                    LessonDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                        LessonDropdownMenuItem(
                             text = { Text(words.t("New deck", "Новая колода", "Set nou")) },
                             onClick = { deckId = null; expanded = false },
                         )
                         decks.forEach { deck ->
-                            DropdownMenuItem(text = { Text(deck.name) }, onClick = { deckId = deck.id; expanded = false })
+                            LessonDropdownMenuItem(text = { Text(deck.name) }, onClick = { deckId = deck.id; expanded = false })
                         }
                     }
                 }

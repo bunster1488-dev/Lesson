@@ -1,10 +1,10 @@
 package app.lesson.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.*
@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import app.lesson.data.ScheduleChangeEntity
 import app.lesson.data.ScheduleChangeParser
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,16 +53,23 @@ fun ScheduleChangesScreen(
         }.getOrDefault(emptyList())
     }
     val visible = changes.filter { it.epochDay == dateEpoch && it.className.equals(selectedClass.trim(), true) }
+    val dateLabel = selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(w.locale))
+    BackHandler(enabled = LocalLessonPageActive.current, onBack = onBack)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(w.t("Schedule changes", "Замены и отмены", "Modificări de orar"), style = MaterialTheme.typography.headlineSmall)
-            LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi")) }
+        LessonFeaturePanel(LessonFeature.Timetable) {
+            LessonTextButton(onClick = { showDatePicker = true }, contentPadding = PaddingValues(vertical = 8.dp)) {
+                Text(dateLabel, style = MaterialTheme.typography.titleLarge)
+                LessonExpansionArrow(showDatePicker)
+            }
+            LessonButton(onClick = onScan) {
+                Icon(Icons.Outlined.DocumentScanner, null)
+                Spacer(Modifier.width(8.dp))
+                Text(w.t("Scan replacement notice", "Сканировать лист замен", "Scanează lista de înlocuiri"))
+            }
         }
         Text(w.t("Set your class once. Changes affect only that class and date, including the live lesson countdown.", "Укажите свой класс. Замены влияют только на выбранный класс и дату, включая Live Update текущего урока.", "Setează clasa. Modificările afectează doar clasa și data alese, inclusiv Live Update."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LessonTextField(selectedClass, { selectedClass = it.take(30); onClassChange(it) }, Modifier.fillMaxWidth(), label = { Text(w.t("My class (e.g. 7A)", "Мой класс (например, 7А)", "Clasa mea (ex. 7A)")) }, singleLine = true)
-        LessonOutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) { Text(w.t("Date: ", "Дата: ", "Data: ") + selectedDate) }
-        LessonOutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(w.t("Scan replacement notice", "Сканировать лист замен", "Scanează lista de înlocuiri")) }
 
         if (suggestions.isNotEmpty()) {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -93,9 +102,9 @@ fun ScheduleChangesScreen(
         Text(if (editingId == 0L) w.t("Add a change", "Добавить изменение", "Adaugă o modificare") else w.t("Edit change", "Изменить запись", "Editează modificarea"), style = MaterialTheme.typography.titleMedium)
         ExposedDropdownMenuBox(expanded = kindMenu, onExpandedChange = { kindMenu = !kindMenu }) {
             LessonTextField(value = changeTitle(kind, w), onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text(w.t("Change type", "Тип изменения", "Tipul modificării")) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kindMenu) })
-            ExposedDropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) {
+            LessonExposedDropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) {
                 listOf("REPLACEMENT", "CANCELLED", "HOME", "ROOM_CHANGE").forEach { type ->
-                    DropdownMenuItem(text = { Text(changeTitle(type, w)) }, onClick = { kind = type; kindMenu = false })
+                    LessonDropdownMenuItem(text = { Text(changeTitle(type, w)) }, onClick = { kind = type; kindMenu = false })
                 }
             }
         }
@@ -137,9 +146,10 @@ fun ScheduleChangesScreen(
         Spacer(Modifier.height(40.dp))
     }
 
-    if (showDatePicker) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = dateEpoch * 86_400_000L)
-        DatePickerDialog(onDismissRequest = { showDatePicker = false }, confirmButton = { LessonTextButton(onClick = { state.selectedDateMillis?.let { dateEpoch = Math.floorDiv(it, 86_400_000L) }; showDatePicker = false }) { Text(w.save) } }, dismissButton = { LessonTextButton(onClick = { showDatePicker = false }) { Text(w.cancel) } }) { DatePicker(state) }
+    if (showDatePicker) LessonCalendar(LocalDate.ofEpochDay(dateEpoch), LocalDate.now(),
+        onDismiss = { showDatePicker = false }) {
+        dateEpoch = it
+        showDatePicker = false
     }
 }
 

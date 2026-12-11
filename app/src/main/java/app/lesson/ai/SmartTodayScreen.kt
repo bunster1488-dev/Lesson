@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,8 +45,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.SubjectEntity
 import app.lesson.lesscards.LessCardsCardEntity
 import app.lesson.lesscards.LessCardsRating
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
 import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonFilterChip
+import app.lesson.ui.LessonRadioButton
 import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonOutlinedButton
@@ -82,12 +88,12 @@ internal fun SmartTodayCard(vm: SmartTodayViewModel, onOpen: () -> Unit) {
                 LessonIconButton(onClick = { menu = true }) {
                     Icon(Icons.Outlined.MoreVert, words.t("Smart Today options", "Настройки плана на сегодня", "Opțiuni pentru planul de azi"))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
+                LessonDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    LessonDropdownMenuItem(
                         text = { Text(words.smartPostpone()) },
                         onClick = { menu = false; vm.postpone() },
                     )
-                    DropdownMenuItem(
+                    LessonDropdownMenuItem(
                         text = { Text(words.smartHide()) },
                         onClick = { menu = false; vm.hide() },
                     )
@@ -194,7 +200,7 @@ internal fun SmartTodayScreen(
     if (active != null && confirmFinish) {
         val chatAi: AiViewModel = viewModel(key = LESSON_CHAT_AI_KEY)
         val actionsAi: AiViewModel = viewModel(key = SMART_TODAY_ACTIONS_AI_KEY)
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { confirmFinish = false },
             title = { Text(words.t("Finish preparation?", "Завершить подготовку?", "Închei sesiunea de studiu?")) },
             text = { Text(words.t(
@@ -354,17 +360,22 @@ internal fun SmartTodayScreen(
                         }
                     } else {
                         item(key = "smart-add-subject") {
-                            LessonButton(
-                                onClick = { addingSubject = true },
-                                enabled = state.ready,
-                                modifier = Modifier.fillMaxWidth().testTag("smart-today-add-subject"),
-                            ) {
-                                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                                Text(words.smartAddSubject(), Modifier.padding(start = 8.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LessonOutlinedButton(
+                                    onClick = { addingSubject = true },
+                                    enabled = state.ready,
+                                    modifier = Modifier.fillMaxWidth().testTag("smart-today-add-subject"),
+                                ) {
+                                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                                    Text(words.smartAddSubject(), Modifier.padding(start = 8.dp))
+                                }
+                                if (!state.ready) SmartDetail(words.t("Finding study material…",
+                                    "Ищем учебные материалы…", "Se caută materiale de studiu…"))
                             }
                         }
-                        if (!state.ready || state.plan != null || state.candidates.isNotEmpty() || aiState.busy) item(key = "smart-plan") {
-                            SmartPlanIntroduction(state) {
+                        smartTodayPlanRows(editor, state, planDraft) { planDraft = it }
+                        if (state.plan != null || state.candidates.isNotEmpty() || aiState.busy) item(key = "smart-plan") {
+                            SmartPlanRecommendations(state) {
                                 if (state.candidates.isNotEmpty() || aiState.busy) SmartProviderControls(
                                     aiState, useRemote, { useRemote = it }, onManageProvider,
                                 ) {
@@ -377,15 +388,15 @@ internal fun SmartTodayScreen(
                                 }
                             }
                         }
-                        smartTodayPlanRows(editor, state, planDraft) { planDraft = it }
                         item(key = "smart-options") {
                             SmartPanel {
                                 LessonTextButton(
                                     onClick = { planOptions = !planOptions },
                                     modifier = Modifier.fillMaxWidth().testTag("smart-today-plan-options"),
                                 ) {
+                                    Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
                                     Text(words.t("Recommendation settings", "Настройки рекомендаций", "Setările recomandărilor"),
-                                        Modifier.weight(1f))
+                                        Modifier.weight(1f).padding(horizontal = 8.dp))
                                     Icon(if (planOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                                 }
                                 if (planOptions) SmartConfiguration(state, customTime, { customTime = it }, vm::setOptions)
@@ -426,14 +437,14 @@ private fun SmartConfiguration(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             smartDurations.forEach { minutes ->
-                FilterChip(
+                LessonFilterChip(
                     selected = !custom && options.minutes == minutes,
                     onClick = { onCustomTime(null); onOptions(options.copy(minutes = minutes)) },
                     enabled = state.ready,
                     label = { Text(words.smartMinutes(minutes)) },
                 )
             }
-            FilterChip(
+            LessonFilterChip(
                 selected = custom,
                 onClick = { onCustomTime(input) },
                 enabled = state.ready,
@@ -464,13 +475,13 @@ private fun SmartConfiguration(
         SmartSubjectChoice(options.subjectId, state.subjects, state.ready) { onOptions(options.copy(subjectId = it)) }
         SmartHeading(words.t("Study pace", "Темп занятий", "Ritm de studiu"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
+            LessonFilterChip(
                 selected = !options.light,
                 enabled = state.ready,
                 onClick = { onOptions(options.copy(light = false)) },
                 label = { Text(words.t("Normal", "Обычный", "Normal")) },
             )
-            FilterChip(
+            LessonFilterChip(
                 selected = options.light,
                 enabled = state.ready,
                 onClick = { onOptions(options.copy(light = true)) },
@@ -490,31 +501,25 @@ private fun SmartSubjectChoice(current: Long?, subjects: List<SubjectEntity>, en
             Text(subjects.firstOrNull { it.id == current }?.name ?: any, Modifier.weight(1f))
             Icon(Icons.Outlined.ArrowDropDown, null)
         }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(any) }, onClick = { menu = false; onSubject(null) })
+        LessonDropdownMenu(menu, onDismissRequest = { menu = false }) {
+            LessonDropdownMenuItem(text = { Text(any) }, onClick = { menu = false; onSubject(null) })
             subjects.forEach { subject ->
-                DropdownMenuItem(text = { Text(subject.name) }, onClick = { menu = false; onSubject(subject.id) })
+                LessonDropdownMenuItem(text = { Text(subject.name) }, onClick = { menu = false; onSubject(subject.id) })
             }
         }
     }
 }
 
 @Composable
-private fun SmartPlanIntroduction(state: SmartTodayState, content: @Composable () -> Unit) {
+private fun SmartPlanRecommendations(state: SmartTodayState, content: @Composable () -> Unit) {
     val words = LocalWords.current
     val plan = state.plan
     SmartPanel {
-        SmartHeading(words.t("Your study plan", "Твой план подготовки", "Planul tău de studiu"))
-        val hint = when {
-            !state.ready -> words.t("Finding study material…", "Ищем учебные материалы…", "Se caută materiale de studiu…")
-            plan?.isAi == true -> words.t("Suggested by AI", "Предложено AI", "Sugerat de AI")
-            plan != null -> words.t("Suggested on this device", "Предложено на устройстве", "Sugerat pe acest dispozitiv")
-            state.catalog.isNotEmpty() -> words.t("Choose subjects or add your own.", "Выбери предметы или добавь свои.",
-                "Alege disciplinele sau adaugă altele.")
-            else -> words.t("Add a subject to start your plan.", "Добавь предмет, чтобы составить план.",
-                "Adaugă o disciplină pentru a începe planul.")
+        SmartHeading(words.t("Recommendations", "Рекомендации к плану", "Recomandări pentru plan"))
+        plan?.let {
+            SmartDetail(if (it.isAi) words.t("Suggested by AI", "Предложено ИИ", "Sugerat de AI")
+                else words.t("Suggested on this device", "Предложено на устройстве", "Sugerat pe acest dispozitiv"))
         }
-        SmartDetail(hint)
         plan?.reason?.takeIf(String::isNotBlank)?.let { SmartDetail(it) }
         content()
     }
@@ -729,7 +734,7 @@ private fun SmartProviderControls(
     val words = LocalWords.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (aiState.remoteEnabled) {
-            FilterChip(
+            LessonFilterChip(
                 selected = useRemote,
                 onClick = { onRemote(!useRemote) },
                 enabled = !aiState.busy,
@@ -798,7 +803,7 @@ private fun SmartQuestion(block: AiBlock, enabled: Boolean, onAnswer: (List<Stri
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                RadioButton(choice == index, onClick = null, enabled = enabled)
+                                LessonRadioButton(choice == index, onClick = null, enabled = enabled)
                                 Text(option, style = MaterialTheme.typography.bodyLarge)
                             }
                         }
@@ -850,9 +855,9 @@ private fun SmartMatching(pairs: List<Pair<String, String>>, matches: List<Strin
                 }, Modifier.weight(1f))
                 Icon(Icons.Outlined.ArrowDropDown, null)
             }
-            DropdownMenu(expanded = opened == index, onDismissRequest = { opened = -1 }) {
+            LessonDropdownMenu(expanded = opened == index, onDismissRequest = { opened = -1 }) {
                 choices.forEach { right ->
-                    DropdownMenuItem(text = { Text(right) }, onClick = {
+                    LessonDropdownMenuItem(text = { Text(right) }, onClick = {
                         onChange(List(pairs.size) { position ->
                             if (position == index) right
                             else matches.getOrNull(position).orEmpty().takeUnless { it == right }.orEmpty()
@@ -945,7 +950,7 @@ internal fun SmartMinutesDialog(title: String, initialValue: String, range: IntR
     val words = LocalWords.current
     var value by rememberSaveable { mutableStateOf(initialValue) }
     val minutes = value.toIntOrNull()?.takeIf { it in range }
-    AlertDialog(
+    LessonDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

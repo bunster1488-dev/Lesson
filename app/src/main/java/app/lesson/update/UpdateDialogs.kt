@@ -1,5 +1,7 @@
 package app.lesson.update
 
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonSwitch
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -15,11 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -123,7 +123,8 @@ internal fun LessonUpdates(onClose: () -> Unit) {
         runCatching { context.assets.open("updates/$installedVersion.md").bufferedReader().use { it.readText() } }.getOrDefault("")
     }
 
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = { if (!installing) onClose() },
         title = { Text(w.t("Lesson updates", "Обновления Lesson", "Actualizări Lesson")) },
         text = {
@@ -268,7 +269,7 @@ private fun ToggleUpdateRow(label: String, checked: Boolean, onChange: (Boolean)
         .toggleable(checked, role = Role.Switch, onValueChange = onChange),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
+        LessonSwitch(checked, onCheckedChange = null)
     }
 }
 

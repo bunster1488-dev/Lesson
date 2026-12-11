@@ -3,7 +3,6 @@ package app.lesson.ai
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.math.MathResult
+import app.lesson.ui.LessonFilterChip
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
@@ -59,7 +59,7 @@ internal fun MathAiExplanation(input: String, result: MathResult, schoolClass: S
         }
         if (!open) return@Column
         if (state.remoteEnabled) {
-            FilterChip(selected = remote, onClick = { remote = !remote }, enabled = !state.busy,
+            LessonFilterChip(selected = remote, onClick = { remote = !remote }, enabled = !state.busy,
                 label = { Text(words.t("Share this problem and its steps with my provider",
                     "Отправить задачу и шаги моему провайдеру", "Trimite problema și pașii furnizorului meu")) })
         }

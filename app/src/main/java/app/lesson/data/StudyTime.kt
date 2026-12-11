@@ -82,21 +82,24 @@ internal data class SchoolTimeSummary(
 }
 
 internal class EffectiveStudySchedule(
-    private val lessons: List<LessonEntity>,
+    lessons: List<LessonEntity>,
     subjects: List<SubjectEntity>,
     private val closed: Set<Long>,
     private val overrides: Map<Long, TemporaryBellOverrideEntity>,
-    private val changes: List<ScheduleChangeEntity>,
+    changes: List<ScheduleChangeEntity>,
     private val schoolClass: String,
     private val extras: List<ExtraClassEntry>,
 ) {
     private val subjectsById = subjects.associateBy(SubjectEntity::id)
     private val subjectsByName = subjects.groupBy { it.name.trim().lowercase(Locale.ROOT) }
+    private val timetable = LessonTimetable.index(lessons)
+    private val changesByDay = changes.groupBy(ScheduleChangeEntity::epochDay)
+    private val subjectsForChanges = subjectsById.values.toList()
 
     fun on(date: LocalDate): StudySchoolDay {
         val day = date.toEpochDay()
-        val planned = LessonTimetable.lessonsOn(lessons, date, day in closed, overrides[day])
-        val effective = ScheduleChangeResolver.effective(planned, subjectsById.values.toList(), date, schoolClass, changes)
+        val planned = timetable.lessonsOn(date, day in closed, overrides[day])
+        val effective = ScheduleChangeResolver.effective(planned, subjectsForChanges, date, schoolClass, changesByDay[day].orEmpty())
         val slots = effective.lessons.map { lesson ->
             val replacement = effective.replacementSubjectsByLessonId[lesson.id]
             val subject = if (replacement == null) subjectsById[lesson.subjectId]

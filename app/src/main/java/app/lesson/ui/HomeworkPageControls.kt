@@ -10,10 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -176,7 +174,8 @@ internal fun rememberHomeworkPageControls(
     }
 
     task?.let { assignment ->
-        if (choices.isNotEmpty()) AlertDialog(
+        if (choices.isNotEmpty()) LessonDialog(
+            scrollBody = false,
             onDismissRequest = ::close,
             title = { Text(words.t("Choose a textbook page", "Выберите страницу учебника", "Alege pagina din manual")) },
             text = {
@@ -199,7 +198,7 @@ internal fun rememberHomeworkPageControls(
         )
         cloud?.let { pending ->
             val host = Uri.parse(pending.provider.endpoint).host ?: pending.provider.model
-            AlertDialog(
+            LessonDialog(
                 onDismissRequest = ::close,
                 title = { Text(words.t("Find the page with AI?", "Найти страницу с ИИ?", "Cauți pagina cu AI?")) },
                 text = { Text(words.t(
@@ -232,7 +231,7 @@ internal fun HomeworkPageIcon(task: HomeworkEntity, controls: HomeworkPageContro
     val loading = controls.searching && controls.activeId == task.id
     val description = if (loading) words.t("Finding the textbook page", "Ищем страницу учебника", "Căutăm pagina din manual")
         else words.t("Open the textbook page", "Открыть страницу учебника", "Deschide pagina din manual")
-    IconButton(
+    LessonIconButton(
         enabled = controls.activeId == null,
         onClick = { controls.onTap(task) },
         modifier = Modifier.size(48.dp).testTag("assignment-textbook-${task.id}"),

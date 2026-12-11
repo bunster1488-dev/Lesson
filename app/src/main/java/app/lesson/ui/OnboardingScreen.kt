@@ -347,7 +347,7 @@ private fun GuidePractice(
                         )
                         val chosen = accent ?: preferences.accent.takeIf { preferences.customAccentColor == null }
                         presets.forEach { (index, label) ->
-                            FilterChip(
+                            LessonFilterChip(
                                 selected = chosen == index,
                                 enabled = practicing || done,
                                 onClick = { onAccent(index); onSuccess() },

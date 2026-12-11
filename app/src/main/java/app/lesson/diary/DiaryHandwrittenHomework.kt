@@ -11,7 +11,6 @@ import java.io.IOException
 import java.nio.FloatBuffer
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
@@ -90,10 +89,8 @@ internal object DiaryHandwrittenHomework {
         }
     }
 
-    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int)
-
     /** A local contrast mask uses the red channel to suppress the diary's pale red rules. */
-    private fun splitAtSpaces(line: Bitmap): List<Region> {
+    private fun splitAtSpaces(line: Bitmap): List<DiaryInkRegion> {
         val width = line.width
         val height = line.height
         val pixels = IntArray(width * height)
@@ -110,35 +107,7 @@ internal object DiaryHandwrittenHomework {
             source.release()
             blurred.release()
         }
-        val ink = BooleanArray(red.size)
-        val columns = IntArray(width)
-        NativeDiaryPixels.projectInk(red, background, width, ink, columns)
-        val spans = mutableListOf<IntRange>()
-        val gap = (height * .17).roundToInt().coerceAtLeast(9)
-        var first = -1
-        var last = -1
-        for (column in columns.indices) {
-            if (columns[column] < (height / 45).coerceAtLeast(2)) continue
-            if (first < 0 || column - last >= gap) {
-                if (first >= 0) spans += first..last
-                first = column
-            }
-            last = column
-        }
-        if (first >= 0) spans += first..last
-        return spans.mapNotNull { span ->
-            if (span.last - span.first < 6) return@mapNotNull null
-            val visibleRows = (0 until height).filter { row ->
-                span.count { column -> ink[row * width + column] } >= 3
-            }
-            if (visibleRows.size < 9) return@mapNotNull null
-            val pad = ((visibleRows.last() - visibleRows.first()) / 8).coerceAtLeast(5)
-            val left = (span.first - pad).coerceAtLeast(0)
-            val top = (visibleRows.first() - pad * 2).coerceAtLeast(0)
-            val right = (span.last + pad + 1).coerceAtMost(width)
-            val bottom = (visibleRows.last() + pad + 1).coerceAtMost(height)
-            Region(left, top, right - left, bottom - top)
-        }
+        return NativeDiaryPixels.inkRegions(red, background, width)
     }
 
     private fun infer(bitmap: Bitmap, env: OrtEnvironment, session: OrtSession, labels: List<String>): Pair<String, Float> {

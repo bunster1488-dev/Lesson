@@ -1,5 +1,8 @@
 package app.lesson.system
 
+import app.lesson.ui.LessonIconButton
+import app.lesson.ui.LessonFilterChip
+import app.lesson.ui.LessonCheckbox
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -228,10 +231,10 @@ private fun LauncherWidgetSettings(initial: LauncherWidgetStyle, onCancel: () ->
                     Box(Modifier.weight(1f)) {
                         WidgetToggle(block.label(w), style.includes(block)) { update(style.show(block, it)) }
                     }
-                    IconButton(enabled = index > 0, onClick = { update(style.move(index, -1)) }) {
+                    LessonIconButton(enabled = index > 0, onClick = { update(style.move(index, -1)) }) {
                         Text("↑", Modifier.semantics { contentDescription = w.t("Move up", "Выше", "Mută în sus") + " · " + block.label(w) })
                     }
-                    IconButton(enabled = index < style.order.lastIndex, onClick = { update(style.move(index, 1)) }) {
+                    LessonIconButton(enabled = index < style.order.lastIndex, onClick = { update(style.move(index, 1)) }) {
                         Text("↓", Modifier.semantics { contentDescription = w.t("Move down", "Ниже", "Mută în jos") + " · " + block.label(w) })
                     }
                 }
@@ -239,13 +242,13 @@ private fun LauncherWidgetSettings(initial: LauncherWidgetStyle, onCancel: () ->
             if (style.upcoming) {
                 Text(w.t("How many upcoming subjects to show", "Сколько следующих предметов показать", "Câte discipline următoare se afișează"))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (limit in 1..5) FilterChip(style.subjectLimit == limit, { update(style.copy(subjectLimit = limit)) }, { Text(limit.toString()) })
+                    for (limit in 1..5) LessonFilterChip(style.subjectLimit == limit, { update(style.copy(subjectLimit = limit)) }, { Text(limit.toString()) })
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val accents = listOf(w.t("Silver", "Серый", "Argintiu"), w.t("Blue", "Синий", "Albastru"), w.t("Amber", "Янтарный", "Chihlimbar"))
                 LauncherAccent.entries.forEachIndexed { i, option ->
-                    FilterChip(style.accent == option, { update(style.copy(accent = option)) }, { Text(accents[i]) })
+                    LessonFilterChip(style.accent == option, { update(style.copy(accent = option)) }, { Text(accents[i]) })
                 }
             }
             HorizontalDivider()
@@ -284,7 +287,7 @@ private fun LauncherWidgetSettings(initial: LauncherWidgetStyle, onCancel: () ->
 private fun WidgetToggle(label: String, selected: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(selected, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Checkbox(selected, onCheckedChange = null)
+        LessonCheckbox(selected, onCheckedChange = null)
         Text(label)
     }
 }

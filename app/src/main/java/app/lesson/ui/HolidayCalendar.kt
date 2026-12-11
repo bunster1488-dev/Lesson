@@ -63,9 +63,9 @@ internal fun HolidayCalendar(today: LocalDate, initialRange: LongRange? = null, 
                 color = colors.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !pickingEnd, onClick = { pickingEnd = false }, modifier = Modifier.weight(1f),
+                LessonFilterChip(selected = !pickingEnd, onClick = { pickingEnd = false }, modifier = Modifier.weight(1f),
                     label = { Text(w.t("From", "С", "De la") + "  " + label(start)) })
-                FilterChip(selected = pickingEnd, onClick = { pickingEnd = true }, enabled = start != null,
+                LessonFilterChip(selected = pickingEnd, onClick = { pickingEnd = true }, enabled = start != null,
                     modifier = Modifier.weight(1f), label = { Text(w.t("To", "По", "Până la") + "  " + label(end)) })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +135,7 @@ internal fun HolidayCalendar(today: LocalDate, initialRange: LongRange? = null, 
                 LessonTextButton(onClick = { confirmRemove = true }) {
                     Text(w.t("Delete holiday period", "Удалить период каникул", "Șterge perioada de vacanță"), color = colors.error)
                 }
-                if (confirmRemove) AlertDialog(
+                if (confirmRemove) LessonDialog(
                     onDismissRequest = { confirmRemove = false },
                     title = { Text(w.t("Delete this holiday period?", "Удалить этот период каникул?", "Ștergi această perioadă?")) },
                     confirmButton = { LessonTextButton(onClick = { confirmRemove = false; onRemove() }) { Text(w.delete) } },

@@ -26,23 +26,12 @@ private fun variableFamily(resource: Int): FontFamily = FontFamily(
 )
 
 private val unbounded = variableFamily(R.font.unbounded_variable)
-@OptIn(ExperimentalTextApi::class)
-private fun googleSansFamily(width: Float, opticalSize: androidx.compose.ui.unit.TextUnit): FontFamily = FontFamily(
-    lessonWeights.map { weight ->
-        Font(
-            resId = R.font.google_sans_flex_variable,
-            weight = weight,
-            variationSettings = FontVariation.Settings(
-                weight, FontStyle.Normal,
-                FontVariation.width(width),
-                FontVariation.opticalSizing(opticalSize)
-            )
-        )
-    }
+private val manrope = variableFamily(R.font.manrope_variable)
+internal val LessonCodeFont = FontFamily(Font(R.font.ibm_plex_mono))
+internal val LessonFormulaFont = FontFamily(
+    Font(R.font.stix_two_text),
+    Font(R.font.stix_two_text_italic, style = FontStyle.Italic),
 )
-private val googleSansBody = googleSansFamily(100f, 16.sp)
-private val googleSansSmall = googleSansFamily(96f, 12.sp)
-private val googleSansLabel = googleSansFamily(93f, 12.sp)
 private val defaults = Typography()
 
 internal val LessonTypography = Typography(
@@ -52,13 +41,13 @@ internal val LessonTypography = Typography(
     headlineLarge = defaults.headlineLarge.copy(fontFamily = unbounded, fontWeight = FontWeight.SemiBold),
     headlineMedium = defaults.headlineMedium.copy(fontFamily = unbounded, fontWeight = FontWeight.SemiBold),
     headlineSmall = defaults.headlineSmall.copy(fontFamily = unbounded, fontWeight = FontWeight.SemiBold),
-    titleLarge = defaults.titleLarge.copy(fontFamily = unbounded, fontWeight = FontWeight.SemiBold),
-    titleMedium = defaults.titleMedium.copy(fontFamily = unbounded, fontWeight = FontWeight.SemiBold),
-    titleSmall = defaults.titleSmall.copy(fontFamily = unbounded, fontWeight = FontWeight.SemiBold),
-    bodyLarge = defaults.bodyLarge.copy(fontFamily = googleSansBody, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = defaults.bodyMedium.copy(fontFamily = googleSansBody, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = defaults.bodySmall.copy(fontFamily = googleSansSmall, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 18.sp),
-    labelLarge = defaults.labelLarge.copy(fontFamily = googleSansLabel, fontWeight = FontWeight.Medium),
-    labelMedium = defaults.labelMedium.copy(fontFamily = googleSansLabel, fontWeight = FontWeight.Medium),
-    labelSmall = defaults.labelSmall.copy(fontFamily = googleSansLabel, fontWeight = FontWeight.Medium)
+    titleLarge = defaults.titleLarge.copy(fontFamily = manrope, fontWeight = FontWeight.Bold, lineHeight = 28.sp),
+    titleMedium = defaults.titleMedium.copy(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp),
+    titleSmall = defaults.titleSmall.copy(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    bodyLarge = defaults.bodyLarge.copy(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = defaults.bodyMedium.copy(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = defaults.bodySmall.copy(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 18.sp),
+    labelLarge = defaults.labelLarge.copy(fontFamily = manrope, fontWeight = FontWeight.Medium),
+    labelMedium = defaults.labelMedium.copy(fontFamily = manrope, fontWeight = FontWeight.Medium),
+    labelSmall = defaults.labelSmall.copy(fontFamily = manrope, fontWeight = FontWeight.Medium)
 )

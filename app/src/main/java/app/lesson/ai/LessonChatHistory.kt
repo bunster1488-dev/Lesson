@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
@@ -22,13 +23,20 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.lesson.ui.LessonDialog
 import app.lesson.ui.LocalLessonPageActive
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonFilterChip
+import app.lesson.ui.LessonIconButton
+import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
+import app.lesson.ui.lessonHeadingMarker
 import app.lesson.visual.VisualLibraryButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -94,15 +102,22 @@ internal fun LessonChatHistory(
             ModalDrawerSheet(
                 modifier = Modifier.widthIn(max = 344.dp).fillMaxWidth(.88f),
                 drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
                 windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             ) {
                 if (drawerVisible) {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(historyTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        IconButton(onClick = { setDrawer(DrawerValue.Closed) }) {
+                        Text(historyTitle, Modifier.weight(1f).lessonHeadingMarker().semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge)
+                        LessonIconButton(onClick = { setDrawer(DrawerValue.Closed) }) {
                             Icon(Icons.Outlined.Close, w.t("Close history", "Закрыть историю", "Închide istoricul"))
                         }
+                    }
+                    LessonButton(onClick = startNew, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(newTitle)
                     }
                     LessonTextField(
                         value = search, onValueChange = { search = it.take(100) },
@@ -115,8 +130,10 @@ internal fun LessonChatHistory(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FilterChip(!fromBand, { fromBand = false }, label = { Text(w.t("Chats", "Чаты", "Conversații")) })
-                        FilterChip(fromBand, { fromBand = true }, label = { Text(w.t("From the band", "С браслета", "De pe brățară")) })
+                        LessonFilterChip(!fromBand, { fromBand = false },
+                            label = { Text(w.t("Chats", "Чаты", "Conversații")) })
+                        LessonFilterChip(fromBand, { fromBand = true },
+                            label = { Text(w.t("From the band", "С браслета", "De pe brățară")) })
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
                     LazyColumn(
@@ -135,7 +152,8 @@ internal fun LessonChatHistory(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
-                                color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(
@@ -154,11 +172,13 @@ internal fun LessonChatHistory(
                                                 .lineSequence().firstOrNull().orEmpty().trimStart('#', ' ', '>', '*')
                                             if (preview.isNotBlank() && preview != title) Text(
                                                 preview, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                overflow = TextOverflow.Ellipsis, color = if (chosen)
+                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .84f)
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }
-                                    IconButton(onClick = {
+                                    LessonIconButton(onClick = {
                                         renameId = chat.id
                                         renameTitle = title.take(72)
                                         renameError = false
@@ -172,11 +192,6 @@ internal fun LessonChatHistory(
                             Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { VisualLibraryButton() }
                         }
                     }
-                    OutlinedButton(onClick = startNew, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(newTitle)
-                    }
                 }
             }
         },
@@ -186,18 +201,19 @@ internal fun LessonChatHistory(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onClose != null) IconButton(onClick = onClose) {
+                if (onClose != null) LessonIconButton(onClick = onClose) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, w.t("Back", "Назад", "Înapoi"))
                 }
-                IconButton(onClick = {
+                LessonIconButton(onClick = {
                     fromBand = active?.fromWear == true
                     setDrawer(DrawerValue.Open)
                 }) {
                     Icon(Icons.Outlined.Menu, historyTitle)
                 }
-                Text(active?.title?.takeIf(String::isNotBlank) ?: showTitle, Modifier.weight(1f).padding(horizontal = 5.dp),
+                Text(active?.title?.takeIf(String::isNotBlank) ?: showTitle,
+                    Modifier.weight(1f).padding(horizontal = 5.dp).lessonHeadingMarker().semantics { heading() },
                     style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = startNew) { Icon(Icons.Outlined.Edit, newTitle) }
+                LessonIconButton(onClick = startNew) { Icon(Icons.Outlined.Edit, newTitle) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -218,7 +234,7 @@ internal fun LessonChatHistory(
     }
 
     renameId?.let { id ->
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { if (!renaming) renameId = null },
             title = { Text(renameLabel) },
             text = {
@@ -231,7 +247,7 @@ internal fun LessonChatHistory(
                 }
             },
             confirmButton = {
-                TextButton(enabled = !renaming && renameTitle.isNotBlank(), onClick = {
+                LessonTextButton(enabled = !renaming && renameTitle.isNotBlank(), onClick = {
                     renaming = true
                     scope.launch {
                         try {
@@ -247,7 +263,7 @@ internal fun LessonChatHistory(
                 }) { Text(w.t("Save", "Сохранить", "Salvează")) }
             },
             dismissButton = {
-                TextButton(enabled = !renaming, onClick = { renameId = null }) {
+                LessonTextButton(enabled = !renaming, onClick = { renameId = null }) {
                     Text(w.t("Cancel", "Отмена", "Anulează"))
                 }
             },

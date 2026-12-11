@@ -53,7 +53,7 @@ fun LessonButton(
     val scheme = MaterialTheme.colorScheme
     val motion = LocalLessonReducedMotion.current
     val corner = lessonPressedCornerRadius(source, 20.dp, motion)
-    val shape = RoundedCornerShape(corner)
+    val shape = lessonTabShape(corner)
     MaterialButton(
         onClick = onClick,
         modifier = modifier.lessonPressFeedback(source, motion, enabled),
@@ -79,7 +79,7 @@ fun LessonOutlinedButton(
     val scheme = MaterialTheme.colorScheme
     val motion = LocalLessonReducedMotion.current
     val corner = lessonPressedCornerRadius(source, 20.dp, motion)
-    val shape = RoundedCornerShape(corner)
+    val shape = lessonTabShape(corner)
     MaterialOutlinedButton(
         onClick = onClick,
         modifier = modifier.lessonPressFeedback(source, motion, enabled),

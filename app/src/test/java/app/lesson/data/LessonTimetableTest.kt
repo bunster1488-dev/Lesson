@@ -7,6 +7,27 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LessonTimetableTest {
+    @Test fun cachedScheduleMatchesDirectResolutionWithTiesWeekSwitchesAndOverrides() {
+        val days = LocalDate.of(2025, 12, 21)
+        val lessons = (1..35).map { index ->
+            LessonEntity(
+                id = index.toLong(), subjectId = 1, dayOfWeek = index % 7 + 1,
+                startMinute = 1200 + (index % 3) * 15,
+                recurrence = LessonRecurrence.entries[index % 3], durationMinutes = 30,
+            )
+        }.reversed()
+        val schedule = LessonTimetable.index(lessons)
+        repeat(40) { offset ->
+            val date = days.plusDays(offset.toLong())
+            val closed = offset % 5 == 0
+            val bell = TemporaryBellOverrideEntity(date.toEpochDay(), 120, 20).takeIf { offset % 2 == 0 }
+            assertEquals(
+                LessonTimetable.lessonsOn(lessons, date, closed, bell),
+                schedule.lessonsOn(date, closed, bell),
+            )
+        }
+    }
+
     @Test fun backgroundAlarmTargetsOnlyTheNextLessonBoundary() {
         val monday = LocalDate.of(2026, 11, 30)
         val lessons = listOf(

@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -107,6 +106,7 @@ internal fun LessCalcSolverScreen(
     onSaveCard: (String, String) -> Unit,
     schoolClass: String = "",
     onManageProvider: (() -> Unit)? = null,
+    startWithCamera: Boolean = false,
 ) {
     val words = LocalWords.current
     val context = LocalContext.current.applicationContext
@@ -121,6 +121,9 @@ internal fun LessCalcSolverScreen(
     var submitted by rememberSaveable(initial) { mutableStateOf("") }
     var lastRecorded by rememberSaveable(initial) { mutableStateOf("") }
     var mode by rememberSaveable(initial) { mutableStateOf(ExplanationMode.SHORT) }
+    var openedScanner by rememberSaveable(initial) { mutableStateOf(false) }
+    val openScanner = startWithCamera && !openedScanner
+    LaunchedEffect(startWithCamera) { if (startWithCamera) openedScanner = true }
     val output by produceState<LessCalcOutput?>(null, submitted) {
         val problem = submitted
         value = null
@@ -178,7 +181,11 @@ internal fun LessCalcSolverScreen(
                             expression = it
                         }
                     },
-                    onRecognized = ::edit,
+                    onRecognized = { input ->
+                        expression = TextFieldValue(input, TextRange(input.length))
+                        solve(input)
+                    },
+                    startWithCamera = openScanner,
                     onSolve = { solve() },
                     onHint = { solve(reveal = ExplanationMode.HINT) },
                     history = history,
@@ -213,6 +220,7 @@ private fun LessCalcInput(
     expression: TextFieldValue,
     onExpressionChange: (TextFieldValue) -> Unit,
     onRecognized: (String) -> Unit,
+    startWithCamera: Boolean,
     onSolve: () -> Unit,
     onHint: () -> Unit,
     history: List<String>,
@@ -246,7 +254,7 @@ private fun LessCalcInput(
                 Text(w.t("Get a hint", "Получить подсказку", "Primește un indiciu"))
             }
         }
-        MathImageInput(onRecognized = onRecognized)
+        MathImageInput(startWithCamera = startWithCamera, onRecognized = onRecognized)
         LessonTextButton(onClick = {
             focus.clearFocus()
             keyboardVisible = !keyboardVisible
@@ -307,9 +315,9 @@ private fun LessCalcKeypad(expression: TextFieldValue, onChange: (TextFieldValue
     }
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FilterChip(selected = !functions, onClick = { functions = false },
+            LessonFilterChip(selected = !functions, onClick = { functions = false },
                 label = { Text(w.t("Numbers", "Числа", "Numere")) })
-            FilterChip(selected = functions, onClick = { functions = true },
+            LessonFilterChip(selected = functions, onClick = { functions = true },
                 label = { Text(w.t("Functions", "Функции", "Funcții")) })
         }
         for (keys in if (functions) functionKeys else numericKeys) {
@@ -416,7 +424,7 @@ private fun LessCalcResult(
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         ExplanationMode.entries.forEach { item ->
-            FilterChip(selected = mode == item, onClick = { onMode(item) }, label = { Text(item.label(w)) })
+            LessonFilterChip(selected = mode == item, onClick = { onMode(item) }, label = { Text(item.label(w)) })
         }
     }
 

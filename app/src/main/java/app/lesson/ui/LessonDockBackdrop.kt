@@ -107,33 +107,39 @@ internal fun Modifier.lessonDockBackdrop(backdrop: DockBackdrop?): Modifier {
         enlarge(edge)
         edge.compositingStrategy = CompositingStrategy.Offscreen
 
+        var blurLayersRecorded = false
         onDrawWithContent {
             page.record { this@onDrawWithContent.drawContent() }
             drawLayer(page)
 
-            sample.record(size = sampleSize) {
-                scale(sampleScale, sampleScale, pivot = Offset.Zero) {
-                    translate(top = -sampleTop.toFloat()) { drawLayer(page) }
+            if (!blurLayersRecorded) {
+                // The recorded layers reference the live page layer. Rebuild the masks
+                // and sampling transforms only when the drawing area changes.
+                sample.record(size = sampleSize) {
+                    scale(sampleScale, sampleScale, pivot = Offset.Zero) {
+                        translate(top = -sampleTop.toFloat()) { drawLayer(page) }
+                    }
                 }
-            }
-            soft.record(size = sampleSize) { drawLayer(sample) }
-            bottom.record(size = sampleSize) { drawLayer(sample) }
-            strong.record(size = sampleSize) { drawLayer(sample) }
+                soft.record(size = sampleSize) { drawLayer(sample) }
+                bottom.record(size = sampleSize) { drawLayer(sample) }
+                strong.record(size = sampleSize) { drawLayer(sample) }
 
-            edge.record(size = sampleSize) {
-                drawIntoCanvas { canvas ->
-                    canvas.saveLayer(fadeBounds, paint)
-                    drawLayer(soft)
-                    drawRect(softMask, blendMode = BlendMode.DstIn)
-                    canvas.restore()
+                edge.record(size = sampleSize) {
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(fadeBounds, paint)
+                        drawLayer(soft)
+                        drawRect(softMask, blendMode = BlendMode.DstIn)
+                        canvas.restore()
 
-                    // Fully replace the page near the system gesture bar, so sharp text
-                    // cannot show through with a blurred halo around it.
-                    canvas.saveLayer(fadeBounds, paint)
-                    drawLayer(bottom)
-                    drawRect(bottomMask, blendMode = BlendMode.DstIn)
-                    canvas.restore()
+                        // Fully replace the page near the system gesture bar, so sharp text
+                        // cannot show through with a blurred halo around it.
+                        canvas.saveLayer(fadeBounds, paint)
+                        drawLayer(bottom)
+                        drawRect(bottomMask, blendMode = BlendMode.DstIn)
+                        canvas.restore()
+                    }
                 }
+                blurLayersRecorded = true
             }
             drawLayer(edge)
         }

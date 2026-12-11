@@ -60,7 +60,8 @@ internal fun AssignmentQuickAction(
     when (action) {
         "date", "priority" -> {
             val isDate = action == "date"
-            AlertDialog(
+            LessonDialog(
+                scrollBody = false,
                 onDismissRequest = onClose,
                 title = { Text(if (isDate) w.t("Change due date", "Перенести срок", "Schimbă termenul")
                     else w.t("Change priority", "Изменить приоритет", "Schimbă prioritatea")) },
@@ -88,7 +89,7 @@ internal fun AssignmentQuickAction(
         }
         "step" -> {
             val steps = remember(task.stepsJson) { HomeworkSteps.decode(task.stepsJson) }
-            AlertDialog(
+            LessonDialog(
                 onDismissRequest = onClose,
                 title = { Text(w.t("Add subtask", "Добавить подзадачу", "Adaugă o subsarcină")) },
                 text = {

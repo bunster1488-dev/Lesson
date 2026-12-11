@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.lesson.data.TemporaryBellOverrideEntity
@@ -94,7 +95,7 @@ import java.time.LocalDate
             label = { Text(w.t("Search settings", "Поиск по настройкам", "Caută în setări")) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = if (query.isNotEmpty()) ({
-                IconButton(onClick = { search("") }) {
+                LessonIconButton(onClick = { search("") }) {
                     Icon(Icons.Outlined.Clear, w.t("Clear search", "Очистить поиск", "Șterge căutarea"))
                 }
             }) else null,
@@ -102,7 +103,7 @@ import java.time.LocalDate
         )
         Column(
             Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (sections.none { it.matches(query) }) {
                 Text(w.t("No matching settings", "Ничего не найдено", "Nu s-au găsit setări"),
@@ -142,16 +143,16 @@ import java.time.LocalDate
         SettingsGroup(sections[1], query) {
         Text(w.t("Theme","Тема","Temă"),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->FilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
+            listOf("system" to w.t("System","Системная","Sistem"),"light" to w.t("Light","Светлая","Luminoasă"),"amoled" to "AMOLED").forEach{(key,title)->LessonFilterChip(p.theme==key,{onChange(p.copy(theme=key))},label={Text(title)})}
         }
         Text(w.t("Accent colour","Цвет акцента","Culoare de accent"),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=16.dp,bottom=8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            FilterChip(
+            LessonFilterChip(
                 selected = p.customAccentColor == null && p.accent == 0,
                 onClick = { onChange(p.copy(accent = 0, customAccentColor = null)) },
                 label = { Text(w.t("Auto · system", "Авто · цвета системы", "Auto · culorile sistemului")) }
             )
-            FilterChip(
+            LessonFilterChip(
                 selected = p.customAccentColor != null,
                 onClick = {
                     accentHex = p.customAccentColor?.let { "%06X".format(0xFFFFFF and it) } ?: "73D7C8"
@@ -197,7 +198,7 @@ import java.time.LocalDate
                 }
             }
         }
-        if (editAccentColor) AlertDialog(
+        if (editAccentColor) LessonDialog(
             onDismissRequest = { editAccentColor = false },
             title = { Text(w.t("Your accent colour", "Свой цвет акцента", "Culoare de accent proprie")) },
             text = {
@@ -229,52 +230,49 @@ import java.time.LocalDate
         )
         }
         SettingsGroup(sections[2], query) {
-        ListItem(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={LessonSwitch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
-        ListItem(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={LessonSwitch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})},colors=ListItemDefaults.colors(containerColor=Color.Transparent))
-        ListItem(
+        SettingsControlRow(headlineContent={Text(w.t("Reduce motion","Меньше движения","Reduce animațiile"))},supportingContent={Text(w.t("Calmer transitions and static effects","Спокойные переходы и статичные эффекты","Tranziții calme și efecte statice"))},trailingContent={LessonSwitch(p.reducedMotion,{onChange(p.copy(reducedMotion=it))},modifier=Modifier.semantics{contentDescription=w.t("Reduce motion","Меньше движения","Reduce animațiile")})}
+)
+        SettingsControlRow(headlineContent={Text(w.t("Haptic feedback","Тактильная отдача","Feedback haptic"))},trailingContent={LessonSwitch(p.haptics,{onChange(p.copy(haptics=it))},modifier=Modifier.semantics{contentDescription=w.t("Haptic feedback","Тактильная отдача","Feedback haptic")})}
+)
+        SettingsControlRow(
             headlineContent={Text(w.t("Quick access during an active lesson","Быстрый доступ во время урока","Acces rapid în timpul lecției"))},
             supportingContent={Text(w.t("Three upward swipes in a row on the active lesson card or lesson screen open quick access.", "Три свайпа вверх подряд по карточке текущего урока или экрану урока открывают быстрый доступ.", "Trei glisări în sus consecutiv pe cardul lecției active sau pe ecranul lecției deschid accesul rapid."))},
-            trailingContent={LessonSwitch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
+            trailingContent={LessonSwitch(p.quickLessonGesture,{onChange(p.copy(quickLessonGesture=it))},modifier=Modifier.semantics{contentDescription=w.t("Quick lesson access gesture","Жест быстрого доступа к уроку","Gest de acces rapid la lecție")})}
+)
         }
         SettingsGroup(sections[3], query) {
         LessonOutlinedButton(onClick=onOpenHomeWidgets,modifier=Modifier.fillMaxWidth()){Text(w.t("Arrange home screen widgets","Переставить виджеты главного экрана","Reordonează widgeturile ecranului principal"))}
-        ListItem(
+        SettingsControlRow(
             headlineContent={Text(w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei"))},
             supportingContent={Text(w.t("The active lesson card stays visible.","Карточка текущего урока остаётся на экране.","Cardul lecției curente rămâne vizibil."))},
-            trailingContent={LessonSwitch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
-        ListItem(
+            trailingContent={LessonSwitch(p.homeTimetable,{enabled->onChange(p.copy(homeTimetable=enabled,homeWidgets=if(enabled)(p.homeWidgets+"schedule").distinct() else p.homeWidgets-"schedule"))},modifier=Modifier.semantics{contentDescription=w.t("Show today’s timetable","Показывать расписание на главной","Afișează orarul zilei")})}
+)
+        SettingsControlRow(
             headlineContent={Text(w.t("Show assignments","Показывать задания","Afișează temele"))},
-            trailingContent={LessonSwitch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
-        ListItem(
+            trailingContent={LessonSwitch(p.homeAssignments,{enabled->onChange(p.copy(homeAssignments=enabled,homeWidgets=if(enabled)(p.homeWidgets+"assignments").distinct() else p.homeWidgets-"assignments"))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments","Показывать задания","Afișează temele")})}
+)
+        SettingsControlRow(
             headlineContent={Text(w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului"))},
             supportingContent={Text(w.t("Choose the order of the two Home screen sections.","Измените порядок двух блоков на главном экране.","Alege ordinea celor două secțiuni de pe ecranul principal."))},
-            trailingContent={LessonSwitch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
+            trailingContent={LessonSwitch(p.homeAssignmentsFirst,{onChange(p.copy(homeAssignmentsFirst=it))},modifier=Modifier.semantics{contentDescription=w.t("Show assignments first","Показывать задания выше расписания","Afișează temele înaintea orarului")})}
+)
         }
         SettingsGroup(sections[4], query) {
-        ListItem(
+        SettingsControlRow(
             headlineContent={Text(w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor"))},
             supportingContent={Text(w.t("Silences calls and notifications during class; alarms remain available.", "Во время урока приглушает звонки и уведомления; будильники остаются доступны.", "Reduce la tăcere apelurile și notificările în timpul orei; alarmele rămân active."))},
             trailingContent={LessonSwitch(p.silenceDuringLessons,{enabled ->
                 onChange(p.copy(silenceDuringLessons=enabled))
                 if (enabled && !dndAccessGranted) onRequestDndAccess()
-            },modifier=Modifier.semantics{contentDescription=w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor")})},
-            colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-        )
+            },modifier=Modifier.semantics{contentDescription=w.t("Silence during lessons","Тихий режим на уроках","Liniște în timpul lecțiilor")})}
+)
         if (p.silenceDuringLessons && !dndAccessGranted) {
             Text(w.t("Allow Do Not Disturb access so Lesson can silence interruptions during class.", "Разрешите доступ «Не беспокоить», чтобы приглушать уведомления во время урока.", "Permite accesul Nu deranja pentru a reduce notificările în timpul orei."), style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             LessonOutlinedButton(onClick=onRequestDndAccess,modifier=Modifier.fillMaxWidth()){Text(w.t("Grant Do Not Disturb access","Разрешить режим «Не беспокоить»","Permite accesul Nu deranja"))}
         }
         val todayEpoch = LocalDate.now().toEpochDay()
         val isSickToday = todayEpoch in p.awayDays
-        ListItem(
+        SettingsControlRow(
             headlineContent = { Text(w.t("Pause lessons today", "Я болею сегодня", "Pauză de la lecții azi")) },
             supportingContent = { Text(w.t("Pause lesson focus, Live Updates and lesson quieting until you recover.", "Приостановить режим урока, Live Updates и тихий режим до выздоровления.", "Oprește modul lecție, Live Updates și silențierea până te însănătoșești.")) },
             trailingContent = {
@@ -283,9 +281,8 @@ import java.time.LocalDate
                     onCheckedChange = { enabled -> onChange(p.copy(awayDays = if (enabled) p.awayDays + todayEpoch else p.awayDays - todayEpoch)) },
                     modifier = Modifier.semantics { contentDescription = w.t("Pause lessons today", "Я болею сегодня", "Pauză de la lecții azi") }
                 )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
+            }
+)
 
         Text(w.t("Lesson schedules only the next class boundary. Android's countdown keeps ticking without a background service; if exact alarms are unavailable, the system may delay the update to save battery.", "Lesson ставит сигнал только на ближайшую границу урока. Секундомер Android продолжает идти без фонового сервиса; без точных будильников система может задержать обновление ради экономии батареи.", "Lesson programează doar următoarea limită a lecției. Cronometrul Android continuă fără serviciu în fundal; fără alarme exacte, sistemul poate întârzia actualizarea pentru a economisi bateria."), color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -299,13 +296,10 @@ import java.time.LocalDate
         LessonOutlinedButton(onClick={chooseShortStart=true}, modifier=Modifier.fillMaxWidth()) {
             Text(w.t("Starts: ", "Начало: ", "Începe: ") + LocalDate.ofEpochDay(shortStartDay))
         }
-        if (chooseShortStart) {
-            val picker = rememberDatePickerState(initialSelectedDateMillis = shortStartDay * 86_400_000L)
-            DatePickerDialog(
-                onDismissRequest = { chooseShortStart = false },
-                confirmButton = { LessonTextButton(onClick={picker.selectedDateMillis?.let{shortStartDay=Math.floorDiv(it,86_400_000L)};chooseShortStart=false}) { Text(w.save) } },
-                dismissButton = { LessonTextButton(onClick={chooseShortStart=false}) { Text(w.cancel) } }
-            ) { DatePicker(picker) }
+        if (chooseShortStart) LessonCalendar(LocalDate.ofEpochDay(shortStartDay), LocalDate.now(),
+            onDismiss = { chooseShortStart = false }) {
+            shortStartDay = it
+            chooseShortStart = false
         }
         Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
             listOf(1 to w.t("1 day","1 день","1 zi"),7 to w.t("1 week","1 неделя","1 săptămână"),14 to w.t("2 weeks","2 недели","2 săptămâni")).forEach { (count,label) ->
@@ -315,7 +309,7 @@ import java.time.LocalDate
                         .padding(vertical=3.dp),
                     verticalAlignment=androidx.compose.ui.Alignment.CenterVertically
                 ) {
-                    RadioButton(selected=shortRangeDays==count,onClick=null)
+                    LessonRadioButton(selected=shortRangeDays==count,onClick=null)
                     Text(label,modifier=Modifier.padding(start=8.dp))
                 }
             }
@@ -330,12 +324,11 @@ import java.time.LocalDate
             Text(w.t("Apply temporary bells", "Применить сокращённые звонки", "Aplică orarul scurtat"))
         }
         temporaryBellOverrides.sortedBy { it.epochDay }.forEach { override ->
-            ListItem(
+            SettingsControlRow(
                 headlineContent={Text(LocalDate.ofEpochDay(override.epochDay).toString())},
                 supportingContent={Text(w.t("${override.lessonMinutes} min lessons · ${override.breakMinutes} min breaks", "Уроки ${override.lessonMinutes} мин · перемены ${override.breakMinutes} мин", "Lecții ${override.lessonMinutes} min · pauze ${override.breakMinutes} min"))},
-                trailingContent={LessonIconButton(onClick={onDeleteTemporaryBellOverride(override.epochDay)}){Icon(Icons.Outlined.Delete,w.t("Remove","Удалить","Șterge"))}},
-                colors=ListItemDefaults.colors(containerColor=Color.Transparent)
-            )
+                trailingContent={LessonIconButton(onClick={onDeleteTemporaryBellOverride(override.epochDay)}){Icon(Icons.Outlined.Delete,w.t("Remove","Удалить","Șterge"))}}
+)
         }
         }
         SettingsGroup(sections[6], query) {
@@ -343,7 +336,7 @@ import java.time.LocalDate
         }
         SettingsGroup(sections[7], query) {
         listOf("system" to w.t("Follow system","Как в системе","Limba sistemului"),"ru" to "Русский","ro" to "Română","en" to "English").forEach{(key,title)->
-            Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}
+            Row(Modifier.fillMaxWidth().selectable(p.language==key,onClick={onChange(p.copy(language=key))},role=Role.RadioButton).padding(vertical=6.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){LessonRadioButton(p.language==key,null);Text(title,modifier=Modifier.padding(start=12.dp))}
         }
         }
         SettingsGroup(sections[8], query) {
@@ -402,6 +395,28 @@ private data class SettingsCategory(val title: String, val keywords: String, val
 }
 
 @Composable
+private fun SettingsControlRow(
+    headlineContent: @Composable () -> Unit,
+    trailingContent: @Composable () -> Unit,
+    supportingContent: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ProvideTextStyle(MaterialTheme.typography.bodyLarge, headlineContent)
+            if (supportingContent != null) CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
+                ProvideTextStyle(MaterialTheme.typography.bodySmall, supportingContent)
+            }
+        }
+        trailingContent()
+    }
+}
+
+@Composable
 private fun SettingsGroup(category: SettingsCategory, query: String, content: @Composable () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     if (!category.matches(query)) return
@@ -422,9 +437,8 @@ private fun SettingsGroup(category: SettingsCategory, query: String, content: @C
     val w = LocalWords.current
     val slideDistance = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        color = scheme.surfaceContainer,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .45f)),
+        shape = lessonTabShape(20.dp),
+        color = if (visible) scheme.surfaceContainer else scheme.background,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {
@@ -432,21 +446,24 @@ private fun SettingsGroup(category: SettingsCategory, query: String, content: @C
                 Modifier.fillMaxWidth().graphiteScrollReveal()
                     .semantics { stateDescription = if (visible) w.t("Expanded", "Развёрнуто", "Extins") else w.t("Collapsed", "Свёрнуто", "Restrâns") }
                     .clickable(enabled = !searching, role = Role.Button) { expanded = !expanded }
-                    .heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                    .heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                    color = scheme.surfaceContainerHighest,
+                    shape = lessonTabShape(12.dp),
+                    color = if (visible) scheme.primaryContainer else scheme.surfaceContainer,
                     modifier = Modifier.graphiteVeil(scheme.onSurface) { iconProgress.value * .06f },
                 ) {
                     Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
-                        SettingsGlyph(category.icon, scheme.primary) { if (reduced) 0f else iconProgress.value }
+                        SettingsGlyph(category.icon, if (visible) scheme.onPrimaryContainer else scheme.onSurfaceVariant) {
+                            if (reduced) 0f else iconProgress.value
+                        }
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(category.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                    Text(category.title, style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
                     Text(category.keywords, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 if (!searching) Icon(
@@ -469,6 +486,10 @@ private fun SettingsGroup(category: SettingsCategory, query: String, content: @C
                     }
                 }
             }
+            if (!visible) HorizontalDivider(
+                modifier = Modifier.padding(start = 58.dp, end = 10.dp),
+                color = scheme.outlineVariant.copy(alpha = .6f),
+            )
         }
     }
 }

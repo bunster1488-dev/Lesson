@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -115,7 +115,7 @@ fun AlarmLessToolCard(
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = {
+                        LessonButton(onClick = {
                             confirmBusy = true
                             scope.launch {
                                 error = runCatching {
@@ -138,8 +138,8 @@ fun AlarmLessToolCard(
                                 confirmBusy = false
                             }
                         }, enabled = !confirmBusy, modifier = Modifier.testTag("alarmless-confirm")) { Text(w.confirm) }
-                        if (selected.editable) TextButton(onClick = { editorOpen = true }, enabled = !confirmBusy) { Text(w.edit) }
-                        TextButton(onClick = {
+                        if (selected.editable) LessonTextButton(onClick = { editorOpen = true }, enabled = !confirmBusy) { Text(w.edit) }
+                        LessonTextButton(onClick = {
                             localResult = w.t("Alarm action cancelled", "Действие с будильником отменено", "Acțiune pentru alarmă anulată")
                             onCancel()
                         }, enabled = !confirmBusy, modifier = Modifier.testTag("alarmless-cancel")) { Text(w.cancel) }

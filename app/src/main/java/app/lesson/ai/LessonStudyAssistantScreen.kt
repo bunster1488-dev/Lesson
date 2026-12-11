@@ -1,5 +1,8 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonFilterChip
+import app.lesson.ui.LessonCheckbox
 import app.lesson.ui.LessonTextField
 import android.content.Intent
 import android.net.Uri
@@ -163,7 +166,7 @@ fun LessonStudyAssistantScreen(
         if (last >= 0 && (state.busy || session?.turns?.isNotEmpty() == true)) chatState.animateScrollToItem(last)
     }
 
-    if (webDialog) AlertDialog(
+    if (webDialog) LessonDialog(
         onDismissRequest = { webDialog = false; searchKey = "" },
         title = { Text(words.t("Search online", "Поиск в интернете", "Caută online")) },
         text = {
@@ -209,14 +212,15 @@ fun LessonStudyAssistantScreen(
     if (pagePickerOpen) {
         val page = pdfPageInput.toIntOrNull()?.takeIf { it in 1..100_001 }
         val book = subjectPdfs.firstOrNull { it.id == selectedBookId }
-        AlertDialog(
+        LessonDialog(
+            scrollBody = false,
             onDismissRequest = { pagePickerOpen = false },
             title = { Text(words.t("Attach a textbook page", "Прикрепить страницу учебника", "Atașează o pagină din manual")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyColumn(Modifier.heightIn(max = 180.dp)) {
                         items(subjectPdfs, key = { it.id }) { book ->
-                            FilterChip(selectedBookId == book.id, { selectedBookId = book.id },
+                            LessonFilterChip(selectedBookId == book.id, { selectedBookId = book.id },
                                 label = { Text(book.title, maxLines = 2) })
                         }
                     }
@@ -428,7 +432,7 @@ fun LessonStudyAssistantScreen(
                 }
                 if (state.remoteEnabled) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(useRemote, { useRemote = it })
+                        LessonCheckbox(useRemote, { useRemote = it })
                         Column(Modifier.weight(1f)) {
                             Text(words.t("Use connected AI API", "Использовать подключённый AI API", "Folosește API-ul AI conectat"), style = MaterialTheme.typography.labelLarge)
                             Text(words.t("Sends the question, selected context and attachments to your provider.", "Вопрос, выбранный контекст и вложения отправятся твоему провайдеру.", "Întrebarea, contextul selectat și fișierele atașate vor fi trimise furnizorului ales."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

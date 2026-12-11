@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,14 +24,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lesson.data.BookEntity
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
 import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonCheckbox
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalWords
 import app.lesson.ui.Words
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -198,7 +198,8 @@ internal fun SmartTodayTextbookDialog(
     val isPdf = book?.let { it.mimeType.equals("application/pdf", true) || it.title.endsWith(".pdf", true) } == true
     val page = pageText.toIntOrNull()?.takeIf { it in 1..100_001 }
     val validSection = section.isBlank() || section.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){0,3}"))
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onClose,
         title = { Text(words.t("Textbook", "Учебник", "Manual")) },
         text = {
@@ -212,9 +213,9 @@ internal fun SmartTodayTextbookDialog(
                             Text(book?.title ?: words.t("Choose a textbook", "Выбрать учебник", "Alege un manual"),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        LessonDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             books.forEach { option ->
-                                DropdownMenuItem(text = { Text(option.title, maxLines = 2) }, onClick = {
+                                LessonDropdownMenuItem(text = { Text(option.title, maxLines = 2) }, onClick = {
                                     bookId = option.id
                                     val selected = selectedSources.lastOrNull { it.objectId == option.id.toString() && it.page != null }
                                     pageText = selected?.page?.filePage?.toString() ?: "1"
@@ -235,7 +236,7 @@ internal fun SmartTodayTextbookDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Checkbox(searchesBook, onCheckedChange = null)
+                                LessonCheckbox(searchesBook, onCheckedChange = null)
                                 Column {
                                     Text(words.t("Prioritize this textbook", "Искать сначала в этом учебнике", "Caută mai întâi în acest manual"))
                                     Text(if (searchesBook) words.t("On", "Включено", "Activat") else words.t("Off", "Выключено", "Dezactivat"),
@@ -256,7 +257,7 @@ internal fun SmartTodayTextbookDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Checkbox(sendsPdf, onCheckedChange = null)
+                                LessonCheckbox(sendsPdf, onCheckedChange = null)
                                 Text(words.t("Send the full PDF via OpenRouter", "Отправлять весь PDF через OpenRouter", "Trimite PDF-ul întreg prin OpenRouter"))
                             }
                         }
@@ -349,7 +350,8 @@ internal fun ChatCloudConsent(
 ) {
     val words = LocalWords.current
     var history by rememberSaveable(provider) { mutableStateOf(includeHistory) }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onClose,
         title = { Text(words.t("Share with the cloud model", "Отправка в облако", "Trimitere către modelul cloud")) },
         text = {
@@ -370,7 +372,7 @@ internal fun ChatCloudConsent(
                     "Mesajele cu acest manual selectat vor include PDF-ul întreg.",
                 ))
                 if (allowed && canShareHistory) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(history, { history = it })
+                    LessonCheckbox(history, { history = it })
                     Text(words.t("Also send up to three recent exchanges and their attachments.",
                         "Также передавать до трёх последних обменов и их вложения.",
                         "Trimite și până la trei schimburi recente, cu atașamentele lor."))

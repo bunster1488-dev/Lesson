@@ -277,11 +277,11 @@ internal fun LessonMenu(
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val w = LocalWords.current
-    val contentColor = Color(0xFFF4F3F6)
+    val contentColor = Color(0xFFF5EFE9)
     val scheme = MaterialTheme.colorScheme
-    val accent = scheme.primary
     val hasBlur = backdrop != null
-    val graphite = Color(0xFF202125)
+    val graphite = Color(0xFF25211E)
+    val accent = remember(scheme.primary) { accentAgainst(scheme.primary, graphite, 4.5f) }
     val lightTheme = scheme.surface.luminance() > .5f
     val panelBrush = remember(hasBlur, lightTheme, rtl) {
         val dense = if (!hasBlur) .96f else if (lightTheme) .925f else .87f
@@ -369,15 +369,18 @@ internal fun LessonMenu(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Icon(
-                    painter = painterResource(app.lesson.R.drawable.ic_lesson_foreground),
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(38.dp)
-                )
-                Column {
-                    Text("Lesson", style = MaterialTheme.typography.headlineSmall, color = contentColor)
+                Box(
+                    Modifier.size(44.dp).background(Color(0xFFFFB080).copy(alpha = .16f), lessonTabShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(app.lesson.R.drawable.ic_lesson_foreground),
+                        contentDescription = null,
+                        tint = Color(0xFFFFB080),
+                        modifier = Modifier.size(40.dp),
+                    )
                 }
+                Text("Lesson", style = MaterialTheme.typography.headlineSmall, color = contentColor)
             }
 
             HorizontalDivider(color = contentColor.copy(alpha = .10f), thickness = 1.dp)
@@ -388,7 +391,7 @@ internal fun LessonMenu(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(options, key = { index, entry -> "${entry.label}-$index" }) { _, entry ->
-                    val shape = RoundedCornerShape(18.dp)
+                    val shape = lessonTabShape(18.dp)
                     val rowColor = if (entry.selected) accent.copy(alpha = .24f) else Color.Transparent
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)

@@ -1,5 +1,8 @@
 package app.lesson.diary
 
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonRadioButton
 import app.lesson.ui.LessonTextField
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,9 +38,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonFeature
+import app.lesson.ui.LessonFeaturePanel
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
+import app.lesson.ui.cameraPermissionDenied
+import app.lesson.ui.rememberLessonCameraRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,7 +139,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
         namedProviders = RemoteAiConfigStore.namedProviders(context)
         providerKey = ""
     }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     fun visionError(error: Exception): String {
         if (error is RemoteAiHttpException && error.visionLimit() != null) {
@@ -233,17 +240,50 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
         }
     }
     fun takeFullResolutionPhoto() {
+        var pending: File? = null
         runCatching {
             val directory = File(context.cacheDir, "diary-captures").apply { mkdirs() }
             val file = File.createTempFile("lesson-diary-${UUID.randomUUID()}-", ".jpg", directory)
+            pending = file
             val outputUri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             cameraUri = outputUri
             camera.launch(outputUri)
-        }.onFailure { problem = w.t("No camera app is available.", "Не удалось открыть камеру.", "Nu este disponibilă nicio aplicație pentru cameră.") }
+        }.onFailure {
+            pending?.delete()
+            cameraUri = null
+            problem = w.t("No camera app is available.", "Не удалось открыть камеру.", "Nu este disponibilă nicio aplicație pentru cameră.")
+        }
     }
+    val requestDiaryPhoto = rememberLessonCameraRequest(
+        onGranted = ::takeFullResolutionPhoto,
+        onDenied = { problem = w.cameraPermissionDenied() },
+    )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Scan school diary", "Сканировать дневник", "Scanează agenda școlară") else w.t("Scan substitution notice", "Сканировать расписание замен", "Scanează avizul de înlocuiri"), style = MaterialTheme.typography.headlineSmall)
-        Text(if(purpose==DiaryScanPurpose.DIARY)w.t("Choose cloud recognition for handwritten pages, or keep local OCR for offline use.", "Для рукописных страниц включите облачное распознавание; локальный OCR остаётся доступен офлайн.", "Alege recunoașterea cloud pentru scrisul de mână sau păstrează OCR local offline.") else w.t("Recognized rows become editable suggestions. Check the class, date and lesson number before saving.", "Распознанные строки станут черновиками. Проверьте класс, дату и номер урока перед сохранением.", "Rândurile recunoscute devin sugestii editabile. Verifică clasa, data și numărul lecției înainte de salvare."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LessonFeaturePanel(LessonFeature.DiaryScan) {
+            val canAcquire = !busy && !connecting && configured && !cooldownActive
+            LessonButton(onClick = requestDiaryPhoto, enabled = canAcquire) {
+                Icon(Icons.Outlined.CameraAlt, null)
+                Spacer(Modifier.width(8.dp))
+                Text(w.t("Take photo", "Сфотографировать", "Fotografiază"))
+            }
+            LessonTextButton(onClick = { photo.launch("image/*") }, enabled = canAcquire) {
+                Icon(Icons.Outlined.Image, null)
+                Spacer(Modifier.width(8.dp))
+                Text(w.t("Choose image", "Выбрать фото", "Alege imaginea"))
+            }
+            Text(
+                if (purpose == DiaryScanPurpose.DIARY) w.t(
+                    "Local OCR works offline. For handwriting, choose a cloud model below.",
+                    "Локальное распознавание работает офлайн. Для рукописного текста можно выбрать облачную модель ниже.",
+                    "Recunoașterea locală funcționează offline. Pentru scris de mână poți alege un model cloud mai jos.",
+                ) else w.t(
+                    "Check the class, date and lesson number in the recognized rows before saving.",
+                    "Перед сохранением проверьте класс, дату и номер урока в распознанных строках.",
+                    "Verifică clasa, data și numărul lecției din rândurile recunoscute înainte de salvare.",
+                ),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val sources = listOf(
                 w.t("Local OCR", "Локальный OCR", "OCR local"),
@@ -267,7 +307,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected, onClick = null, enabled = !busy && !connecting)
+                        LessonRadioButton(selected, onClick = null, enabled = !busy && !connecting)
                         Text(sources[choice.ordinal], Modifier.padding(start = 8.dp), color = textColor)
                     }
                 }
@@ -305,11 +345,11 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                             "Alege un model cu suport pentru imagini și API compatibil OpenAI. Verificarea trimite o imagine de test. Fotografiile scanate sunt trimise furnizorului salvat.",
                         ), style = MaterialTheme.typography.bodySmall)
                         Box {
-                            OutlinedButton(onClick = { namedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = editable) {
+                            LessonOutlinedButton(onClick = { namedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = editable) {
                                 Text(if (selectedProviderName.isBlank()) w.t("Use active AI provider", "Использовать активный AI-провайдер", "Folosește furnizorul AI activ") else selectedProviderName)
                             }
-                            DropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
-                                DropdownMenuItem(text = { Text(w.t("Active AI provider", "Активный AI-провайдер", "Furnizor AI activ")) }, onClick = {
+                            LessonDropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
+                                LessonDropdownMenuItem(text = { Text(w.t("Active AI provider", "Активный AI-провайдер", "Furnizor AI activ")) }, onClick = {
                                     selectedProviderName = ""
                                     savedProvider = RemoteAiConfigStore.loadPublic(context)
                                     endpoint = savedProvider?.endpoint.orEmpty()
@@ -317,7 +357,7 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                                     providerKey = ""
                                     providerMenuOpen = false
                                 })
-                                namedProviders.forEach { profile -> DropdownMenuItem(text = { Text("${profile.name} · ${profile.model}") }, onClick = {
+                                namedProviders.forEach { profile -> LessonDropdownMenuItem(text = { Text("${profile.name} · ${profile.model}") }, onClick = {
                                     selectedProviderName = profile.name
                                     endpoint = profile.endpoint
                                     visionModel = profile.model
@@ -380,10 +420,6 @@ private enum class ScanMode { LOCAL, GOOGLE, PROVIDER }
                     }
                 }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LessonOutlinedButton(onClick = ::takeFullResolutionPhoto, enabled = !busy && !connecting && configured && !cooldownActive) { Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(8.dp)); Text(w.t("Take photo", "Сфотографировать", "Fotografiază")) }
-            LessonOutlinedButton(onClick = { photo.launch("image/*") }, enabled = !busy && !connecting && configured && !cooldownActive) { Icon(Icons.Outlined.Image, null); Spacer(Modifier.width(8.dp)); Text(w.t("Choose image", "Выбрать фото", "Alege imaginea")) }
         }
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())

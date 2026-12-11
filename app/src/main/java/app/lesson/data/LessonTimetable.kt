@@ -44,6 +44,13 @@ object LessonTimetable {
             it.dayOfWeek == date.dayOfWeek.value &&
                 (it.recurrence == LessonRecurrence.WEEKLY || it.recurrence == week)
         }.sortedBy { it.startMinute }
+        return applyBellOverride(daily, temporaryOverride)
+    }
+
+    internal fun applyBellOverride(
+        daily: List<LessonEntity>,
+        temporaryOverride: TemporaryBellOverrideEntity?,
+    ): List<LessonEntity> {
         if (temporaryOverride == null || daily.isEmpty()) return daily
         val firstStart = daily.first().startMinute
         val stride = temporaryOverride.lessonMinutes + temporaryOverride.breakMinutes
@@ -53,6 +60,9 @@ object LessonTimetable {
             else lesson.copy(startMinute = start, durationMinutes = temporaryOverride.lessonMinutes)
         }
     }
+
+    /** A recurring schedule reused across many calendar dates. */
+    internal fun index(lessons: List<LessonEntity>): LessonTimetableIndex = LessonTimetableIndex(lessons)
 
     fun currentOrNext(dayLessons: List<LessonEntity>, minute: Int): LessonEntity? =
         dayLessons.firstOrNull { it.startMinute + it.durationMinutes > minute }
@@ -69,16 +79,18 @@ object LessonTimetable {
         closedDays: Set<Long>,
         now: LocalDateTime,
         temporaryOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap()
-    ): LocalDateTime? =
-        (0L..14L).asSequence().flatMap { offset ->
+    ): LocalDateTime? {
+        val schedule = index(lessons)
+        return (0L..14L).asSequence().flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)
-            lessonsOn(lessons, date, date.toEpochDay() in closedDays, temporaryOverrides[date.toEpochDay()]).asSequence().flatMap { lesson ->
+            schedule.lessonsOn(date, date.toEpochDay() in closedDays, temporaryOverrides[date.toEpochDay()]).asSequence().flatMap { lesson ->
                 sequenceOf(
                     date.atStartOfDay().plusMinutes(lesson.startMinute.toLong()),
                     date.atStartOfDay().plusMinutes((lesson.startMinute + lesson.durationMinutes).toLong())
                 )
             }
         }.filter { it.isAfter(now) }.minOrNull()
+    }
 
     /** Resolves the clock-driven state for one already-filtered day; end times are exclusive. */
     fun contextState(dayLessons: List<LessonEntity>, minute: Int): LessonContextState {
@@ -104,5 +116,30 @@ object LessonTimetable {
             minutesUntilStart = dayLessons[nextIndex].startMinute - minute,
             laterLessons = dayLessons.size - nextIndex - 1
         )
+    }
+}
+
+internal class LessonTimetableIndex(lessons: List<LessonEntity>, useNative: Boolean = true) {
+    private val buckets = buildBuckets(lessons.toList(), useNative)
+
+    fun lessonsOn(
+        date: LocalDate,
+        dayClosed: Boolean = false,
+        temporaryOverride: TemporaryBellOverrideEntity? = null,
+    ): List<LessonEntity> {
+        if (dayClosed) return emptyList()
+        val weekStart = if (LessonTimetable.alternatingWeek(date) == LessonRecurrence.WEEK_A) 0 else 7
+        return LessonTimetable.applyBellOverride(buckets[weekStart + date.dayOfWeek.value - 1], temporaryOverride)
+    }
+
+    private fun buildBuckets(lessons: List<LessonEntity>, useNative: Boolean): Array<List<LessonEntity>> {
+        if (useNative) NativeTimetable.buckets(lessons)?.let { return it }
+        val buckets = Array(14) { mutableListOf<LessonEntity>() }
+        for (lesson in lessons.sortedBy(LessonEntity::startMinute)) {
+            val day = lesson.dayOfWeek - 1
+            if (lesson.recurrence != LessonRecurrence.WEEK_B) buckets[day].add(lesson)
+            if (lesson.recurrence != LessonRecurrence.WEEK_A) buckets[day + 7].add(lesson)
+        }
+        return Array(buckets.size) { buckets[it].toList() }
     }
 }

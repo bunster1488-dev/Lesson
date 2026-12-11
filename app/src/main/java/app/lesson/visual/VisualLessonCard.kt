@@ -1,5 +1,7 @@
 package app.lesson.visual
 
+import app.lesson.ui.LessonIconButton
+import app.lesson.ui.LessonFilterChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +34,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lesson.ui.LessCalcGraph
 import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonSlider
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalLessonHaptics
 import app.lesson.ui.LocalLessonReducedMotion
@@ -101,7 +104,7 @@ internal fun VisualLessonCard(initial: VisualSpec, onAsk: ((String) -> Unit)? = 
         if (full) LessonTextButton(onClick = { full = false }) { Text(words.t("Close", "Закрыть", "Închide")) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (!full) IconButton(onClick = { full = true }) {
+            if (!full) LessonIconButton(onClick = { full = true }) {
                 Icon(Icons.Outlined.OpenInFull, words.t("Full screen", "На весь экран", "Ecran complet"))
             }
         }
@@ -141,7 +144,7 @@ internal fun VisualLessonCard(initial: VisualSpec, onAsk: ((String) -> Unit)? = 
             val value = scene.value(control.id)
             val label = words.visualParameter(scene.kind, control.id)
             Text(label + "  " + number(value) + words.visualUnit(scene.unit), style = MaterialTheme.typography.bodyMedium)
-            Slider(value.toFloat(), onValueChange = {
+            LessonSlider(value.toFloat(), onValueChange = {
                 scene = scene.update(control.id, it.toDouble())
             }, valueRange = control.min.toFloat()..control.max.toFloat(),
                 steps = if (control.id == "n") 8 else 0, onValueChangeFinished = ::tick,
@@ -150,15 +153,15 @@ internal fun VisualLessonCard(initial: VisualSpec, onAsk: ((String) -> Unit)? = 
         if (graph == null) {
             val labelAllowed = scene.kind !in listOf(VisualKind.SPHERE, VisualKind.CYLINDER, VisualKind.CONE)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (labelAllowed && scene.shows("vertices")) FilterChip(position.labels, { change(position.copy(labels = !position.labels)); tick() },
+                if (labelAllowed && scene.shows("vertices")) LessonFilterChip(position.labels, { change(position.copy(labels = !position.labels)); tick() },
                     label = { Text(words.t("Vertices", "Вершины", "Vârfuri")) })
                 if (scene.kind.solid) {
-                    if (scene.shows("hidden")) FilterChip(position.hidden, { change(position.copy(hidden = !position.hidden)); tick() },
+                    if (scene.shows("hidden")) LessonFilterChip(position.hidden, { change(position.copy(hidden = !position.hidden)); tick() },
                         label = { Text(words.t("Hidden edges", "Скрытые рёбра", "Muchii ascunse")) })
-                    if (scene.shows("section")) FilterChip(position.section, { change(position.copy(section = !position.section, stage = 2)); tick() },
+                    if (scene.shows("section")) LessonFilterChip(position.section, { change(position.copy(section = !position.section, stage = 2)); tick() },
                         label = { Text(words.t("Section", "Сечение", "Secțiune")) })
                 }
-                if (scene.kind.supportsDiagonal && scene.shows("diagonal")) FilterChip(position.diagonal, {
+                if (scene.kind.supportsDiagonal && scene.shows("diagonal")) LessonFilterChip(position.diagonal, {
                     val show = !position.diagonal
                     val step = if (show && scene.kind.quadrilateral) position.stage.coerceAtLeast(1) else position.stage
                     change(position.copy(diagonal = show, stage = step)); tick()
@@ -168,7 +171,7 @@ internal fun VisualLessonCard(initial: VisualSpec, onAsk: ((String) -> Unit)? = 
             if (position.section && scene.kind.solid && scene.shows("section")) {
                 val label = words.t("Section height", "Высота сечения", "Înălțimea secțiunii")
                 Text(label + "  " + number(position.level * 100.0) + "%", style = MaterialTheme.typography.bodyMedium)
-                Slider(position.level, { change(position.copy(level = it, stage = 2)) }, valueRange = .02f..0.98f,
+                LessonSlider(position.level, { change(position.copy(level = it, stage = 2)) }, valueRange = .02f..0.98f,
                     onValueChangeFinished = ::tick, modifier = Modifier.semantics { contentDescription = label })
             }
             Text(scene.stageLabels.getOrNull(position.stage) ?: words.visualStage(scene.kind, position.stage), style = MaterialTheme.typography.labelMedium)

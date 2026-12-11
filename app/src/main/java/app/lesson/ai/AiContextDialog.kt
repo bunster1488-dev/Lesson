@@ -1,5 +1,8 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonIconButton
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonCheckbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +13,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,7 +43,7 @@ internal fun AiContextButton(
     val words = LocalWords.current
     var open by remember { mutableStateOf(false) }
     val label = words.t("Study context", "Учебный контекст", "Context de studiu")
-    if (compact) IconButton(enabled = enabled, onClick = { open = true }) {
+    if (compact) LessonIconButton(enabled = enabled, onClick = { open = true }) {
         Icon(Icons.Outlined.Tune, contentDescription = label)
     } else LessonTextButton(enabled = enabled, onClick = { open = true }) {
         Text(listOfNotNull(label, context.topic.take(60).takeIf(String::isNotBlank),
@@ -77,7 +77,8 @@ internal fun AiContextDialog(
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { exams = emptyList() }
     }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onClose,
         title = { Text(words.t("Study context", "Учебный контекст", "Context de studiu")) },
         text = {
@@ -173,7 +174,7 @@ internal fun AiContextDialog(
 private fun SourceToggle(label: String, checked: Boolean, enabled: Boolean = true, onToggle: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onToggle),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Checkbox(checked, onCheckedChange = null, enabled = enabled)
+        LessonCheckbox(checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }

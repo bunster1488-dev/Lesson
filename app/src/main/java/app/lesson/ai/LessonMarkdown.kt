@@ -48,7 +48,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -59,6 +58,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lesson.ui.LessonCodeFont
+import app.lesson.ui.LessonFormulaFont
 import app.lesson.ui.LessonMathNotation
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
@@ -206,7 +207,7 @@ private fun MarkdownCode(code: String, language: String) {
             if (language.isNotBlank()) Text(language.substringBefore(' ').take(36),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(code.trimEnd('\n'), Modifier.horizontalScroll(rememberScrollState()), softWrap = false,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = LessonCodeFont))
         }
     }
 }
@@ -308,7 +309,7 @@ private fun MarkdownInline(nodes: List<Node>, style: TextStyle, modifier: Modifi
         Text(text, modifier, style = style)
         return
     }
-    val mathStyle = style.copy(fontFamily = FontFamily.Serif)
+    val mathStyle = style.copy(fontFamily = LessonFormulaFont)
     SubcomposeLayout(modifier) { constraints ->
         val inline = equations.associate { (math, expression) ->
             val id = equationIds.getValue(math)
@@ -345,12 +346,12 @@ private fun AnnotatedString.Builder.appendInline(
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendInline(nested, linkColor, codeColor, equationIds, onLink) }
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendInline(nested, linkColor, codeColor, equationIds, onLink) }
             is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendInline(nested, linkColor, codeColor, equationIds, onLink) }
-            is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeColor)) { append(node.literal) }
+            is Code -> withStyle(SpanStyle(fontFamily = LessonCodeFont, background = codeColor)) { append(node.literal) }
             is MarkdownMath -> {
                 val expression = markdownMathExpression(node.expression)
                 val id = equationIds[node]
                 if (id != null) appendInlineContent(id, expression)
-                else withStyle(SpanStyle(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic)) { append(expression) }
+                else withStyle(SpanStyle(fontFamily = LessonFormulaFont, fontStyle = FontStyle.Italic)) { append(expression) }
             }
             is MarkdownImageNode -> appendInline(nested, linkColor, codeColor, equationIds, onLink)
             is Link -> {

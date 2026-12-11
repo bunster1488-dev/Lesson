@@ -79,6 +79,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     }
     var noteImageUri by rememberSaveable { mutableStateOf((entity as? NoteEntity)?.imageUri) }
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraDenied by remember { mutableStateOf(false) }
     val takeNotePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val pending = pendingCapturePath
         if (saved && pending != null) {
@@ -89,20 +90,27 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     }
     val selectNotePhoto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            cameraDenied = false
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             noteImageUri = uri.toString()
             dirty = true
         }
     }
     fun captureNotePhoto() {
+        cameraDenied = false
         runCatching {
             val folder = File(context.filesDir, "note-images").apply { mkdirs() }
             val file = File(folder, "note-${java.util.UUID.randomUUID()}.jpg")
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             pendingCapturePath = file.absolutePath
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             takeNotePhoto.launch(uri)
-        }.onFailure { error = true }
+        }.onFailure {
+            pendingCapturePath?.let { File(it).delete() }
+            pendingCapturePath = null
+            error = true
+        }
     }
+    val requestNotePhoto = rememberLessonCameraRequest(::captureNotePhoto) { cameraDenied = true }
     var subjectId by rememberSaveable {mutableLongStateOf(when(entity){is LessonEntity->entity.subjectId;is HomeworkEntity->entity.subjectId;is GradeEntity->entity.subjectId;else->formDraft?.optLong("subject")?.takeIf { id -> subjects.any { it.id == id } } ?: request.initialSubjectId ?: subjects.firstOrNull()?.id ?: 0})}
     LaunchedEffect(subjects){if(subjectId==0L && request.initialSubjectId == null)subjects.firstOrNull()?.let{subjectId=it.id}}
     var day by rememberSaveable{mutableIntStateOf((entity as? LessonEntity)?.dayOfWeek?:LocalDate.ofEpochDay(date).dayOfWeek.value)}
@@ -160,7 +168,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                 if(subjects.isEmpty()){Text(w.t("Add a subject first, then connect your schoolwork to it.","Сначала добавьте предмет, чтобы связать с ним учебные записи.","Adaugă mai întâi o disciplină pentru a organiza activitățile."));LessonButton(onClick=onAddSubject){Text(w.t("Add subject","Добавить предмет","Adaugă disciplină"))}}
                 else{var expanded by remember{mutableStateOf(false)};ExposedDropdownMenuBox(expanded,{expanded=!expanded}) {
                     LessonTextField(subjects.firstOrNull{it.id==subjectId}?.name?:"",{},readOnly=true,label={Text(w.subject)},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)},modifier=Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
-                    ExposedDropdownMenu(expanded,{expanded=false}) {subjects.forEach{s->DropdownMenuItem(text={Text(s.name)},onClick={subjectId=s.id;expanded=false;dirty=true})}}
+                    LessonExposedDropdownMenu(expanded,{expanded=false}) {subjects.forEach{s->LessonDropdownMenuItem(text={Text(s.name)},onClick={subjectId=s.id;expanded=false;dirty=true})}}
                 }}
             }
             if(request.type!="lesson")LessonTextField(name,{name=it;dirty=true;error=false},Modifier.fillMaxWidth(),label={Text(when(request.type){"subject"->w.t("Subject name","Название предмета","Numele disciplinei");"grade"->w.t("Assessment label (optional)","Название работы (необязательно)","Denumirea evaluării (opțional)");"homework"->if (homeworkKind == "EXAM") w.t("Topics covered on the test","Темы контрольной","Subiectele testului") else w.t("What needs to be done?","Что нужно сделать?","Ce trebuie făcut?");else->w.t("Title","Заголовок","Titlu")})},singleLine=request.type!="homework",minLines=if(request.type=="homework")3 else 1)
@@ -168,8 +176,8 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                 "homework"->{
                     Text(w.t("Assignment type", "Тип задания", "Tipul sarcinii"), color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        FilterChip(homeworkKind=="HOMEWORK",{homeworkKind="HOMEWORK";dirty=true},label={Text(w.t("Homework", "Домашнее задание", "Temă"))})
-                        FilterChip(homeworkKind=="EXAM",{homeworkKind="EXAM";dirty=true},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
+                        LessonFilterChip(homeworkKind=="HOMEWORK",{homeworkKind="HOMEWORK";dirty=true},label={Text(w.t("Homework", "Домашнее задание", "Temă"))})
+                        LessonFilterChip(homeworkKind=="EXAM",{homeworkKind="EXAM";dirty=true},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
                     }
                     LessonTextField(stepsText, {
                         stepsText = it.take(3_000); dirty = true
@@ -180,7 +188,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         })
                     Text(w.t("Importance", "Важность", "Importanță"), color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        (1..3).forEach { level -> FilterChip(importance==level,{importance=level;dirty=true},label={Text(when(level){1->w.t("Normal","Обычная","Normală");2->w.t("Important","Важная","Importantă");else->w.t("Urgent","Срочная","Urgentă")})}) }
+                        (1..3).forEach { level -> LessonFilterChip(importance==level,{importance=level;dirty=true},label={Text(when(level){1->w.t("Normal","Обычная","Normală");2->w.t("Important","Важная","Importantă");else->w.t("Urgent","Срочная","Urgentă")})}) }
                     }
                 }
                 "subject"->{Text(w.t("Subject colour","Цвет предмета","Culoarea disciplinei"));Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){SubjectColors.forEachIndexed{i,c->Box(Modifier.size(48.dp).selectable(color==c.toArgb(),onClick={color=c.toArgb();dirty=true},role=Role.RadioButton).padding(6.dp).background(c,CircleShape).semantics{contentDescription=w.t("Colour","Цвет","Culoare")+" ${i+1}"},contentAlignment=Alignment.Center){if(color==c.toArgb())Icon(Icons.Outlined.Check,null,tint=Color.Black)}}}}
@@ -191,19 +199,19 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         LessonRecurrence.entries.forEach { option ->
-                            FilterChip(
+                            LessonFilterChip(
                                 selected = recurrence == option,
                                 onClick = { recurrence = option; dirty = true },
                                 label = { Text(w.lessonRecurrence(option)) }
                             )
                         }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){(1..7).forEach{d->FilterChip(selected=day==d,onClick={day=d;dirty=true},label={Text(DayOfWeek.of(d).getDisplayName(TextStyle.SHORT,w.locale))})}}
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){(1..7).forEach{d->LessonFilterChip(selected=day==d,onClick={day=d;dirty=true},label={Text(DayOfWeek.of(d).getDisplayName(TextStyle.SHORT,w.locale))})}}
                     if (timePresets.isNotEmpty()) {
                         Text(w.t("Reuse a saved lesson time", "Повторить время урока", "Reutilizează o oră salvată"), style = MaterialTheme.typography.labelLarge)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             timePresets.distinct().take(8).forEach { (presetStart, presetDuration) ->
-                                FilterChip(
+                                LessonFilterChip(
                                     selected = false,
                                     onClick = {
                                         baseDuration = presetDuration
@@ -236,7 +244,12 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         supportingText = { if (minute == null) Text(w.t("Use 24-hour time, for example 08:30", "Введите время, например 08:30", "Introdu ora, de exemplu 08:30")) },
                         trailingIcon = { LessonIconButton(onClick = { timePicker = true }) { Icon(Icons.Outlined.Schedule, w.t("Choose time", "Выбрать время", "Alege ora")) } }
                     )
-                    if(timePicker){val clock=rememberTimePickerState(initialHour=(minute?:480)/60,initialMinute=(minute?:480)%60,is24Hour=true);AlertDialog(onDismissRequest={timePicker=false},confirmButton={LessonTextButton(onClick={val selected=clock.hour*60+clock.minute;start=time(selected);if(!endEdited&&selected+baseDuration<=1440)end=time(selected+baseDuration);dirty=true;timePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={timePicker=false}){Text(w.cancel)}},text={TimePicker(clock)})}
+                    if (timePicker) LessonTimeDialog(minute ?: 480, onDismiss = { timePicker = false }) { selected ->
+                        start = time(selected)
+                        if (!endEdited && selected + baseDuration <= 1440) end = time(selected + baseDuration)
+                        dirty = true
+                        timePicker = false
+                    }
                     LessonTextField(
                         value = end.filter(Char::isDigit),
                         onValueChange = { raw -> end = raw.filter(Char::isDigit).take(4); endEdited = true; dirty = true },
@@ -271,7 +284,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                 }
                 "note"->{
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LessonOutlinedButton(onClick = ::captureNotePhoto, modifier = Modifier.weight(1f)) {
+                        LessonOutlinedButton(onClick = requestNotePhoto, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Outlined.PhotoCamera, null)
                             Spacer(Modifier.width(6.dp))
                             Text(w.t("Take photo", "Сфотографировать", "Fotografiază"))
@@ -282,6 +295,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                             Text(w.t("Choose photo", "Выбрать фото", "Alege fotografia"))
                         }
                     }
+                    if (cameraDenied) Text(w.cameraPermissionDenied(), color = MaterialTheme.colorScheme.error)
                     noteImageUri?.let { uri ->
                         NotePhotoPreview(uri, Modifier.fillMaxWidth().heightIn(max = 260.dp))
                         LessonTextButton(onClick = { noteImageUri = null; dirty = true }) { Text(w.t("Remove photo", "Убрать фото", "Elimină fotografia")) }
@@ -306,7 +320,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                             next?.let { it to w.t("Next lesson", "К следующему уроку", "Lecția următoare") },
                         )
                         choices.forEach { (day, title) ->
-                            FilterChip(dueDay == day || (noHomeworkDeadline && day == NO_HOMEWORK_DEADLINE), { due = if (day == NO_HOMEWORK_DEADLINE) "" else LocalDate.ofEpochDay(day).toString(); dirty = true }, { Text(title) })
+                            LessonFilterChip(dueDay == day || (noHomeworkDeadline && day == NO_HOMEWORK_DEADLINE), { due = if (day == NO_HOMEWORK_DEADLINE) "" else LocalDate.ofEpochDay(day).toString(); dirty = true }, { Text(title) })
                         }
                     }
                 }
@@ -329,7 +343,12 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                         }
                     },
                 )
-                if(datePicker){val state=rememberDatePickerState(initialSelectedDateMillis=(dueDay?:date)*86400000,yearRange=1..9999);DatePickerDialog(onDismissRequest={datePicker=false},confirmButton={LessonTextButton(onClick={state.selectedDateMillis?.let{due=LocalDate.ofEpochDay(Math.floorDiv(it,86400000)).toString();dirty=true};datePicker=false}){Text(w.save)}},dismissButton={LessonTextButton(onClick={datePicker=false}){Text(w.cancel)}}){DatePicker(state)}}
+                if (datePicker) LessonCalendar(LocalDate.ofEpochDay(dueDay ?: date), LocalDate.now(),
+                    onDismiss = { datePicker = false }, yearRange = 1..9999) { selected ->
+                    due = LocalDate.ofEpochDay(selected).toString()
+                    dirty = true
+                    datePicker = false
+                }
             }
             if(entity is SubjectEntity)LessonTextButton(onClick={onDeleteSubject(entity)},enabled=!saving,modifier=Modifier.fillMaxWidth()){Text(w.delete,color=MaterialTheme.colorScheme.error)}
             if(error)Text(w.error,color=MaterialTheme.colorScheme.error)
@@ -350,7 +369,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             }},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){if(saving)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text(w.save)}
         }
     }
-    if(discard)AlertDialog(onDismissRequest={discard=false},title = {
+    if(discard)LessonDialog(onDismissRequest={discard=false},title = {
         Text(if (formDraftKey != null) w.t("Close editor?", "Закрыть редактор?", "Închizi editorul?")
         else w.t("Discard changes?", "Отменить изменения?", "Renunți la modificări?"))
     }, text = {

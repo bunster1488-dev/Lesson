@@ -313,8 +313,8 @@ internal fun WearScheduleSettings(
 @Composable
 private fun WearConnectionOverview(title: String, status: String, backgroundAccess: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Surface(shape = lessonTabShape(22.dp), color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.lessonFeatureDrawing(LessonFeature.Devices).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = colors.onSurfaceVariant)
                 Icon(Icons.Outlined.Bluetooth, contentDescription = null,

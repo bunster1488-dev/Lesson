@@ -60,13 +60,19 @@ object LessonBackgroundSchedule {
         scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
         schoolClass: String = ""
     ): Long? {
-        val boundary = if (scheduleChanges.isEmpty() || schoolClass.isBlank()) LessonTimetable.nextBoundary(lessons, closedDays, now, temporaryOverrides) else
+        val boundary = if (scheduleChanges.isEmpty() || schoolClass.isBlank()) {
+            LessonTimetable.nextBoundary(lessons, closedDays, now, temporaryOverrides)
+        } else {
+            val timetable = LessonTimetable.index(lessons)
+            val changesByDate = scheduleChanges.groupBy(ScheduleChangeEntity::epochDay)
             (0L..14L).asSequence().flatMap { offset ->
                 val date = now.toLocalDate().plusDays(offset)
-                val day = LessonTimetable.lessonsOn(lessons, date, date.toEpochDay() in closedDays, temporaryOverrides[date.toEpochDay()])
-                val effective = ScheduleChangeResolver.effective(day, emptyList(), date, schoolClass, scheduleChanges).lessons
+                val epochDay = date.toEpochDay()
+                val day = timetable.lessonsOn(date, epochDay in closedDays, temporaryOverrides[epochDay])
+                val effective = ScheduleChangeResolver.effective(day, emptyList(), date, schoolClass, changesByDate[epochDay].orEmpty()).lessons
                 effective.asSequence().flatMap { lesson -> sequenceOf(date.atStartOfDay().plusMinutes(lesson.startMinute.toLong()), date.atStartOfDay().plusMinutes((lesson.startMinute + lesson.durationMinutes).toLong())) }
             }.filter { it.isAfter(now) }.minOrNull()
+        }
         val today = now.toLocalDate()
         val baseToday = LessonTimetable.lessonsOn(lessons, today, today.toEpochDay() in closedDays, temporaryOverrides[today.toEpochDay()])
         val effectiveToday = ScheduleChangeResolver.effective(baseToday, emptyList(), today, schoolClass, scheduleChanges).lessons

@@ -7,18 +7,38 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.testTag
 import app.lesson.visual.VisualLessonCard
 import app.lesson.visual.VisualSpec
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,7 +51,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -39,8 +59,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -50,7 +73,13 @@ import app.lesson.data.LessonDatabase
 import java.io.File
 import app.lesson.system.WearChatPhone
 import app.lesson.library.LocalDocumentText
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonCheckbox
+import app.lesson.ui.LessonExpansionArrow
+import app.lesson.ui.LessonFilterChip
+import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonViewModel
@@ -58,6 +87,10 @@ import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
 import app.lesson.ui.Words
 import app.lesson.ui.accentAgainst
+import app.lesson.ui.cameraPermissionDenied
+import app.lesson.ui.lessonHeadingMarker
+import app.lesson.ui.lessonTabShape
+import app.lesson.ui.rememberLessonCameraRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,6 +187,7 @@ private fun LessonChatConversation(
     val w = LocalWords.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val composerFocus = remember { FocusRequester() }
     val localBookScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val reducedMotion = LocalLessonReducedMotion.current
@@ -254,6 +288,7 @@ private fun LessonChatConversation(
         pendingPhoto = null
     }
     fun takePhoto() {
+        if (attachmentUris.size >= 5) return
         attachmentError = null
         val name = "photo-${UUID.randomUUID()}.jpg"
         val folder = File(context.filesDir, "chat-images")
@@ -270,6 +305,7 @@ private fun LessonChatConversation(
             attachmentError = photoError
         }
     }
+    val requestChatPhoto = rememberLessonCameraRequest(::takePhoto) { attachmentError = w.cameraPermissionDenied() }
     val draftAttachments = remember(attachmentUris, w.language) {
         attachmentUris.map { item ->
             val uri = Uri.parse(item)
@@ -741,6 +777,7 @@ private fun LessonChatConversation(
 
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var chatMenuOpen by remember(chatId) { mutableStateOf(false) }
+    var inlineModelsOpen by remember(chatId) { mutableStateOf(false) }
     val wearEnabled = WearChatPhone.enabled(context)
     var wearSending by remember(chatId) { mutableStateOf(false) }
     var wearStatus by remember(chatId) { mutableStateOf<String?>(null) }
@@ -802,68 +839,100 @@ private fun LessonChatConversation(
         submit(ChatTurn(UUID.randomUUID().toString(), question, attachments = draftAttachments, quizRequest = true))
     }
 
-    val modelSelector: @Composable () -> Unit = {
-        DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
-            modifier = Modifier.widthIn(max = 320.dp)) {
-            choices.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    onClick = {
-                        if (smartToday != null) smartTodayActions?.onChatModel?.invoke(option.id)
-                        else selectedModel = option.id
-                        modelMenuOpen = false
-                    },
-                )
-            }
-            if (choices.isNotEmpty()) HorizontalDivider()
-            DropdownMenuItem(text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
-                onClick = { modelMenuOpen = false; onManageProvider() })
+    val modelRows: @Composable (() -> Unit) -> Unit = { closeMenu ->
+        choices.forEach { option ->
+            LessonDropdownMenuItem(
+                text = { Text(option.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = if (option.id == choice?.id) ({ Icon(Icons.Outlined.Check, null) }) else null,
+                onClick = {
+                    if (smartToday != null) smartTodayActions?.onChatModel?.invoke(option.id)
+                    else selectedModel = option.id
+                    closeMenu()
+                },
+            )
         }
+        LessonDropdownMenuItem(
+            text = { Text(w.t("Manage models", "Управление моделями", "Gestionează modelele")) },
+            leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+            onClick = { closeMenu(); onManageProvider() },
+        )
     }
     val chatTools: @Composable () -> Unit = {
             Box {
-                IconButton(onClick = { chatMenuOpen = true }) {
+                LessonIconButton(onClick = { inlineModelsOpen = false; chatMenuOpen = true }) {
                     Icon(Icons.Outlined.MoreVert, w.t("Chat options", "Действия в чате", "Opțiuni de chat"))
                 }
-                DropdownMenu(chatMenuOpen, onDismissRequest = { chatMenuOpen = false }) {
-                    if (choice?.remote == true) DropdownMenuItem(
+                LessonDropdownMenu(chatMenuOpen, onDismissRequest = { chatMenuOpen = false }) {
+                    val showModelsLabel = if (inlineModelsOpen) w.t("Expanded", "Развёрнуто", "Extins")
+                        else w.t("Collapsed", "Свёрнуто", "Restrâns")
+                    val modelLabel = w.t("Model", "Модель", "Model")
+                    LessonDropdownMenuItem(
+                        text = {
+                            Text(choice?.let { "$modelLabel · ${it.label}" }
+                                ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        },
+                        enabled = !model.busy,
+                        leadingIcon = { Icon(Icons.Outlined.Memory, null) },
+                        trailingIcon = { LessonExpansionArrow(inlineModelsOpen) },
+                        onClick = { inlineModelsOpen = !inlineModelsOpen },
+                        modifier = Modifier.testTag(if (smartToday != null) "smart-today-chat-model" else "lesson-chat-menu-model")
+                            .semantics { stateDescription = showModelsLabel },
+                    )
+                    val reduceMenuMotion = LocalLessonReducedMotion.current
+                    AnimatedVisibility(
+                        visible = inlineModelsOpen,
+                        enter = if (reduceMenuMotion) EnterTransition.None else expandVertically() + fadeIn(),
+                        exit = if (reduceMenuMotion) ExitTransition.None else shrinkVertically() + fadeOut(),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
+                            modelRows { chatMenuOpen = false }
+                        }
+                    }
+                    if (choice?.remote == true) LessonDropdownMenuItem(
                         text = { Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud")) },
+                        leadingIcon = { Icon(Icons.Outlined.CloudQueue, null) },
                         enabled = !model.busy,
                         onClick = { chatMenuOpen = false; consentDialogOpen = true },
                     )
+                    if (smartToday == null) LessonDropdownMenuItem(
+                        text = { Text(if (requestVisual) w.t("Turn off visualization", "Выключить визуализацию", "Oprește vizualizarea")
+                            else w.t("Visualize next answer", "Визуализировать следующий ответ", "Vizualizează răspunsul următor")) },
+                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                        enabled = !model.busy,
+                        onClick = { chatMenuOpen = false; requestVisual = !requestVisual },
+                    )
                     if (smartToday != null) {
                         val webOn = smartTodayActions?.webResearch == true
-                        DropdownMenuItem(
+                        LessonDropdownMenuItem(
                             text = { Text(if (webOn) w.t("Turn off web search", "Выключить веб-поиск", "Oprește căutarea web")
                                 else w.t("Allow sending questions to web search", "Разрешить поиск вопроса в интернете", "Permite căutarea întrebării pe web")) },
+                            leadingIcon = { Icon(Icons.Outlined.Language, null) },
                             enabled = !model.busy,
                             onClick = {
                                 chatMenuOpen = false
                                 smartTodayActions?.onWebResearch?.invoke(!webOn)
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            enabled = !model.busy,
-                            onClick = { chatMenuOpen = false; if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true },
-                            modifier = Modifier.testTag("smart-today-chat-model"),
-                        )
-                        DropdownMenuItem(
+                        LessonDropdownMenuItem(
                             text = { Text(w.t("Study sources", "Учебные источники", "Surse de studiu")) },
+                            leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
                             enabled = !model.busy && !saving,
                             onClick = { chatMenuOpen = false; sourceDialogOpen = true },
                         )
-                        DropdownMenuItem(
+                        LessonDropdownMenuItem(
                             text = { Text(if (requestVisual) w.t("Turn off visualization", "Выключить визуализацию", "Oprește vizualizarea")
                                 else w.t("Visualize next answer", "Визуализировать следующий ответ", "Vizualizează răspunsul următor")) },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
                             enabled = !model.busy,
                             onClick = { chatMenuOpen = false; requestVisual = !requestVisual },
                         )
-                        DropdownMenuItem(text = { Text(w.t("Quiz", "Тест", "Test")) }, enabled = readyToSend,
+                        LessonDropdownMenuItem(text = { Text(w.t("Quiz", "Тест", "Test")) },
+                            leadingIcon = { Icon(Icons.Outlined.Quiz, null) }, enabled = readyToSend,
                             onClick = { chatMenuOpen = false; startQuiz() })
-                        DropdownMenuItem(
+                        LessonDropdownMenuItem(
                             text = { Text(w.t("Explain this assignment", "Объясни это задание", "Explică această temă")) },
+                            leadingIcon = { Icon(Icons.Outlined.Lightbulb, null) },
                             onClick = {
                                 chatMenuOpen = false
                                 draft = w.t("Explain how to approach this assignment.",
@@ -873,8 +942,9 @@ private fun LessonChatConversation(
                         val flashcards = smartTodayActions?.onFlashcards
                         val studyExchanges = turns.filter { it.quiz?.completed ?: it.answer.isNotBlank() }
                             .map(ChatTurn::withQuizEvidence)
-                        if (flashcards != null) DropdownMenuItem(
+                        if (flashcards != null) LessonDropdownMenuItem(
                             text = { Text(w.t("Create flashcards", "Создать карточки", "Creează fișe")) },
+                            leadingIcon = { Icon(Icons.Outlined.Style, null) },
                             enabled = canSend && (!allowRemote || historyConsent) && studyExchanges.any { !it.tutorOpening },
                             onClick = {
                                 chatMenuOpen = false
@@ -891,29 +961,55 @@ private fun LessonChatConversation(
                             },
                         )
                     }
-                    if (onStudyPack != null) DropdownMenuItem(
+                    if (onStudyPack != null) LessonDropdownMenuItem(
                         text = { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) },
+                        leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
                         onClick = { chatMenuOpen = false; onStudyPack() },
                     )
-                    if (onSolveMath != null) DropdownMenuItem(
+                    if (onSolveMath != null) LessonDropdownMenuItem(
                         text = { Text(w.t("Solve in LessCalc", "Решить в LessCalc", "Rezolvă în LessCalc")) },
+                        leadingIcon = { Icon(Icons.Outlined.Calculate, null) },
                         onClick = {
                             chatMenuOpen = false
                             onSolveMath(draft.ifBlank { turns.lastOrNull()?.question.orEmpty() }, chatId)
                         },
                     )
-                    DropdownMenuItem(
+                    LessonDropdownMenuItem(
                         text = { Text(w.t("AI settings", "Настройки ИИ", "Setări AI")) },
+                        leadingIcon = { Icon(Icons.Outlined.Tune, null) },
                         onClick = { chatMenuOpen = false; onManageProvider() },
                     )
                 }
-                if (smartToday != null) modelSelector()
             }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
         if (smartTodayHeader != null) smartTodayHeader(keyboardVisible, chatTools)
         else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) {
+                LessonTextButton(
+                    enabled = !model.busy,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("lesson-chat-model"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    onClick = { modelMenuOpen = !modelMenuOpen },
+                ) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (choice != null && !keyboardVisible) Text(
+                            if (choice.remote) w.t("Cloud model", "Облачная модель", "Model în cloud")
+                            else w.t("On this device", "На устройстве", "Pe dispozitiv"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    LessonExpansionArrow(modelMenuOpen)
+                }
+                LessonDropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false },
+                    modifier = Modifier.widthIn(max = 320.dp)) {
+                    modelRows { modelMenuOpen = false }
+                }
+            }
             if (!keyboardVisible) AiContextButton(vm, studyContext, sourceQuery,
                 enabled = !model.busy && !saving, compact = true, onSave = ::saveContext)
             chatTools()
@@ -944,9 +1040,9 @@ private fun LessonChatConversation(
                 }
             }
             if (turns.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(when {
+                    val intro = when {
                         smartToday == null -> openingQuestion
                             ?: w.t("Start with a question", "Начни с вопроса", "Începe cu o întrebare")
                         canSendPhotoOnly(draftAttachments) -> w.t("Ask a question about your photo.",
@@ -960,10 +1056,37 @@ private fun LessonChatConversation(
                         studyContext.textbook != null -> w.t("What should I look for in the textbook?",
                             "Что поискать в учебнике?", "Ce să caut în manual?")
                         else -> w.t("Opening the tutor", "Запускаем репетитора", "Se pornește tutorele")
-                    },
-                        modifier = Modifier.widthIn(max = 480.dp).padding(horizontal = 12.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    Surface(
+                        shape = lessonTabShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(intro, Modifier.weight(1f).lessonHeadingMarker().semantics { heading() },
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                    if (smartToday == null && !keyboardVisible && draft.isBlank() && draftAttachments.isEmpty() &&
+                        initialPrompt == null && choice != null) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val starters = listOf(
+                                w.t("Explain a topic", "Объяснить тему", "Explică o temă") to
+                                    w.t("Explain this topic: ", "Объясни тему: ", "Explică tema: "),
+                                w.t("Work through a problem", "Разобрать задачу", "Rezolvă o problemă") to
+                                    w.t("Help me with this problem: ", "Помоги разобрать задачу: ", "Ajută-mă cu problema: "),
+                            )
+                            starters.forEach { (title, prompt) ->
+                                LessonOutlinedButton(onClick = {
+                                    draft = prompt
+                                    composerFocus.requestFocus()
+                                    keyboard?.show()
+                                }) { Text(title) }
+                            }
+                        }
+                    }
                     if (smartToday != null && choice == null) {
                         LessonTextButton(onClick = onManageProvider) {
                             Text(w.t("Open model settings", "Открыть настройки модели", "Deschide setările modelului"))
@@ -985,10 +1108,10 @@ private fun LessonChatConversation(
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!turn.tutorOpening) Surface(
                         modifier = Modifier.align(Alignment.End).widthIn(max = 360.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) { SelectionContainer { Text(turn.question, Modifier.padding(12.dp)) } }
+                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) { SelectionContainer { Text(turn.question, Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) } }
                     for (source in turn.context.sources) {
                         val bookId = source.objectId.toLongOrNull()
                         val page = source.page
@@ -1044,7 +1167,7 @@ private fun LessonChatConversation(
                         if (turn.cards.isNotEmpty()) LessonChatFlashcards(turn.cards)
                         if (turn.answer.isNotBlank() && !(pending && model.busy)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { clipboard.setText(AnnotatedString(answer)) }) {
+                                LessonIconButton(onClick = { clipboard.setText(AnnotatedString(answer)) }) {
                                     Icon(Icons.Outlined.ContentCopy,
                                         w.t("Copy reply", "Копировать ответ", "Copiază răspunsul"),
                                         modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1128,49 +1251,45 @@ private fun LessonChatConversation(
             }
         }
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            color = MaterialTheme.colorScheme.background,
         ) {
-            Column(Modifier.padding(10.dp)) {
-                if (!keyboardVisible) {
-                    if (smartToday == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            LessonTextButton(enabled = !model.busy, onClick = {
-                                if (choices.isEmpty()) onManageProvider() else modelMenuOpen = true
-                            }) {
-                                Text(choice?.label ?: w.t("Choose a model", "Выбрать модель", "Alege un model"),
-                                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (draftAttachments.isNotEmpty() || requestVisual || attachedScene != null) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(draftAttachments, key = { it.uri }) { file ->
+                            LessonOutlinedButton(onClick = { attachmentUris = attachmentUris - file.uri },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                Text(file.name, Modifier.widthIn(max = 144.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Outlined.Close, w.t("Remove attachment", "Убрать вложение", "Elimină atașamentul"),
+                                    modifier = Modifier.padding(start = 6.dp).size(16.dp))
                             }
-                            modelSelector()
                         }
-                        FilterChip(requestVisual, { requestVisual = !requestVisual }, enabled = !model.busy,
-                            label = { Text(w.t("Visualize", "Визуализация", "Vizualizează"), maxLines = 1) })
+                        if (requestVisual) item(key = "visual-mode") {
+                            LessonFilterChip(true, { requestVisual = false }, enabled = !model.busy,
+                                label = { Text(w.t("Visualization on", "Визуализация включена", "Vizualizare activată"), maxLines = 1) })
+                        }
+                        if (attachedScene != null) item(key = "attached-scene") {
+                            LessonOutlinedButton(onClick = { attachedScene = null },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                                Text(w.t("Scene attached", "Сцена приложена", "Scenă atașată"))
+                                Icon(Icons.Outlined.Close, w.t("Remove scene", "Убрать сцену", "Elimină scena"),
+                                    modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                            }
+                        }
                     }
                 }
-                if (!keyboardVisible || smartToday != null) {
-                    if (draftAttachments.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(draftAttachments, key = { it.uri }) { file ->
-                                InputChip(selected = false, onClick = { attachmentUris = attachmentUris - file.uri },
-                                    label = { Text(file.name, Modifier.widthIn(max = 140.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    trailingIcon = { Text(w.t("Remove", "Убрать", "Elimină"), style = MaterialTheme.typography.labelSmall) })
-                            }
-                        }
-                    }
-                    attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (quizReportError) LessonTextButton(onClick = { quizReportRetry++ }) {
-                        Text(w.t("Retry saving quiz results", "Сохранить результат теста повторно", "Reîncearcă salvarea rezultatului"))
-                    }
-                    if (smartToday == null && choice?.remote == true && analyticsDraft?.explain == true) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(analyticsRemoteConsent, { analyticsRemoteConsent = it }, enabled = !model.busy)
-                            Text(w.t("Send the study-time summary to this provider for an explanation",
-                                "Отправить сводку учебного времени этому провайдеру для пояснения",
-                                "Trimite acestui furnizor rezumatul timpului de studiu pentru o explicație"),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
+                attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (quizReportError) LessonTextButton(onClick = { quizReportRetry++ }) {
+                    Text(w.t("Retry saving quiz results", "Сохранить результат теста повторно", "Reîncearcă salvarea rezultatului"))
+                }
+                if (smartToday == null && choice?.remote == true && analyticsDraft?.explain == true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LessonCheckbox(analyticsRemoteConsent, { analyticsRemoteConsent = it }, enabled = !model.busy)
+                        Text(w.t("Send the study-time summary to this provider for an explanation",
+                            "Отправить сводку учебного времени этому провайдеру для пояснения",
+                            "Trimite acestui furnizor rezumatul timpului de studiu pentru o explicație"),
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (storageError || (model.problem != null && turns.any { it.id == activeTurn })) {
@@ -1226,9 +1345,6 @@ private fun LessonChatConversation(
                         "Nu s-a putut salva sau primi răspunsul. Încearcă din nou.")
                     Text(message, color = MaterialTheme.colorScheme.error)
                 }
-                if (!keyboardVisible && attachedScene != null) FilterChip(true, { attachedScene = null },
-                    label = { Text(w.t("Scene attached", "Сцена приложена", "Scenă atașată")) })
-
                 if (choice?.remote == true && !allowRemote && draftAttachments.isDirectPhotoMessage()) {
                     Text(
                         w.t("Send shares this photo and message with ${choice.label}.",
@@ -1254,9 +1370,10 @@ private fun LessonChatConversation(
                 LessonChatComposer(
                     draft = draft,
                     onDraft = { draft = it.take(4000) },
+                    focusRequester = composerFocus,
                     maxLines = if (keyboardVisible) 3 else 4,
                     canAttach = attachmentUris.size < 5,
-                    onCamera = ::takePhoto,
+                    onCamera = requestChatPhoto,
                     onGallery = {
                         attachmentError = null
                         runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }

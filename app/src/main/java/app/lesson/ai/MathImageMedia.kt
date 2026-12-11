@@ -13,6 +13,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Rect
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
@@ -23,6 +24,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -99,15 +102,7 @@ internal object MathImageMedia {
 
     private fun decodePhoto(file: File, maxSide: Int): Bitmap {
         if (Build.VERSION.SDK_INT >= 28) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                require(info.size.width > 0 && info.size.height > 0)
-                val scale = minOf(1f, maxSide.toFloat() / maxOf(info.size.width, info.size.height))
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                decoder.setTargetSize(
-                    (info.size.width * scale).roundToInt().coerceAtLeast(1),
-                    (info.size.height * scale).roundToInt().coerceAtLeast(1),
-                )
-            }
+            return decodeModern(ImageDecoder.createSource(file), maxSide)
         }
         val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, info)
@@ -117,6 +112,41 @@ internal object MathImageMedia {
         val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: error("Image decoding failed")
         val exif = runCatching { ExifInterface(file) }.getOrNull()
+        return orientCapture(image, exif)
+    }
+
+    suspend fun capture(bytes: ByteArray): Bitmap = withContext(Dispatchers.Default) {
+        require(bytes.size in 1..MaxImageBytes)
+        if (Build.VERSION.SDK_INT >= 28) {
+            decodeModern(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), MaxImageSide)
+        } else {
+            val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, info)
+            require(info.outWidth > 0 && info.outHeight > 0)
+            val options = BitmapFactory.Options().apply {
+                while (maxOf(info.outWidth, info.outHeight) / inSampleSize.coerceAtLeast(1) > MaxImageSide) {
+                    inSampleSize = inSampleSize.coerceAtLeast(1) * 2
+                }
+            }
+            val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("Camera image unavailable")
+            val exif = runCatching { ExifInterface(ByteArrayInputStream(bytes)) }.getOrNull()
+            orientCapture(image, exif)
+        }
+    }
+
+    @RequiresApi(28)
+    private fun decodeModern(source: ImageDecoder.Source, maxSide: Int): Bitmap =
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            require(info.size.width > 0 && info.size.height > 0)
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(info.size.width, info.size.height))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetSize(
+                (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                (info.size.height * scale).roundToInt().coerceAtLeast(1),
+            )
+        }
+
+    private fun orientCapture(image: Bitmap, exif: ExifInterface?): Bitmap {
         val matrix = Matrix().apply {
             if (exif?.isFlipped == true) postScale(-1f, 1f)
             postRotate(exif?.rotationDegrees?.toFloat() ?: 0f)

@@ -2,6 +2,12 @@
 
 package app.lesson.ai
 
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonFilterChip
+import app.lesson.ui.LessonRadioButton
+import app.lesson.ui.LessonCheckbox
 import app.lesson.visual.VisualLessonCard
 
 import android.content.Intent
@@ -60,6 +66,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.BookEntity
 import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonFeature
+import app.lesson.ui.LessonFeaturePanel
 import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonOutlinedButton
@@ -204,7 +212,7 @@ private fun PackLibrary(
     val words = LocalWords.current
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     packs.firstOrNull { it.id == deletingId }?.let { pack ->
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { deletingId = null },
             title = { Text(words.t("Delete this pack?", "Удалить пакет?", "Ștergi acest pachet?")) },
             text = { Text(pack.title) },
@@ -215,14 +223,14 @@ private fun PackLibrary(
     LazyColumn(modifier, contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (error == "STORAGE") item { Text(words.packError(error), color = MaterialTheme.colorScheme.error) }
         item {
-            PackPanel {
+            LessonFeaturePanel(LessonFeature.Study) {
                 Text(words.t("Test preparation", "Подготовка к контрольной", "Pregătire pentru test"),
                     style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 Text(words.t("Build a guide and practice from your class materials.",
                     "Собери материалы уроков и потренируйся по ним.",
                     "Creează un ghid și exersează pe baza materialelor de la clasă."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LessonButton(onCreate, Modifier.fillMaxWidth()) {
+                LessonButton(onCreate) {
                     Icon(Icons.Outlined.Add, null)
                     Spacer(Modifier.width(8.dp))
                     Text(words.t("Create Study Pack", "Создать пакет", "Creează un pachet"))
@@ -355,9 +363,9 @@ private fun PackCreation(
                     LessonOutlinedButton(enabled = !busy, onClick = { subjectMenu = true }) {
                         Text(words.t("Choose", "Выбрать", "Alege"))
                     }
-                    DropdownMenu(expanded = subjectMenu, onDismissRequest = { subjectMenu = false }) {
+                    LessonDropdownMenu(expanded = subjectMenu, onDismissRequest = { subjectMenu = false }) {
                         subjects.forEach { item ->
-                            DropdownMenuItem(text = { Text(item.name) }, onClick = {
+                            LessonDropdownMenuItem(text = { Text(item.name) }, onClick = {
                                 subject = item.name.take(100)
                                 subjectId = item.id
                                 subjectMenu = false
@@ -476,7 +484,8 @@ private fun PackBookPicker(
         }
     } }.orEmpty()
     val additions = (if (sectionsMode) found.orEmpty() else pages).filter { ref -> selected.none { it.id == ref.id } }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onDismiss,
         title = { Text(words.t("Textbook source", "Источник из учебника", "Sursă din manual")) },
         text = {
@@ -487,9 +496,9 @@ private fun PackBookPicker(
                         Text(book?.title ?: words.t("Choose a textbook", "Выбрать учебник", "Alege un manual"),
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    DropdownMenu(bookMenu, { bookMenu = false }) {
+                    LessonDropdownMenu(bookMenu, { bookMenu = false }) {
                         orderedBooks.forEach { item ->
-                            DropdownMenuItem(text = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }, onClick = {
+                            LessonDropdownMenuItem(text = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }, onClick = {
                                 bookId = item.id
                                 bookMenu = false
                                 found = null
@@ -499,9 +508,9 @@ private fun PackBookPicker(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !sectionsMode, enabled = !searching, onClick = { sectionsMode = false },
+                    LessonFilterChip(selected = !sectionsMode, enabled = !searching, onClick = { sectionsMode = false },
                         label = { Text(words.t("Pages", "Страницы", "Pagini")) })
-                    FilterChip(selected = sectionsMode, enabled = !searching, onClick = { sectionsMode = true },
+                    LessonFilterChip(selected = sectionsMode, enabled = !searching, onClick = { sectionsMode = true },
                         label = { Text(words.t("Sections", "Параграфы", "Secțiuni")) })
                 }
                 if (sectionsMode || pdf) {
@@ -593,7 +602,8 @@ private fun PackSourcePicker(
         "LessCards",
     )
     val matched = groups.map { refs -> refs.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) } }
-    AlertDialog(
+    LessonDialog(
+        scrollBody = false,
         onDismissRequest = onDismiss,
         title = { Text(words.t("Select materials", "Выбрать источники", "Selectează materiale")) },
         text = {
@@ -970,7 +980,7 @@ private fun PackQuestion(pack: StudyPack, block: AiBlock, questionIndex: Int, bu
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(choice == index, onClick = null, enabled = !busy)
+                            LessonRadioButton(choice == index, onClick = null, enabled = !busy)
                             Text(option, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
@@ -1014,9 +1024,9 @@ private fun PackMatching(
                 LessonOutlinedButton(onClick = { expanded = index }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                     Text(matches.getOrNull(index).orEmpty().ifBlank { words.t("Choose a match", "Выбрать соответствие", "Alege asocierea") })
                 }
-                DropdownMenu(expanded == index, onDismissRequest = { expanded = -1 }) {
+                LessonDropdownMenu(expanded == index, onDismissRequest = { expanded = -1 }) {
                     rightSides.forEach { right ->
-                        DropdownMenuItem(text = { Text(right) }, onClick = {
+                        LessonDropdownMenuItem(text = { Text(right) }, onClick = {
                             val updated = List(pairs.size) { position ->
                                 when (position) {
                                     index -> right
@@ -1112,7 +1122,7 @@ private fun PackCardImport(pack: StudyPack, vm: StudyPackViewModel, error: Strin
     val valid = drafts.isNotEmpty() && drafts.all { it.front.isNotBlank() && it.back.isNotBlank() } && (deckId != null || deckName.isNotBlank())
     LaunchedEffect(imported, error) { if (imported != null || error != null) importing = false }
 
-    if (confirm) AlertDialog(
+    if (confirm) LessonDialog(
         onDismissRequest = { confirm = false },
         title = { Text(words.t("Save ${drafts.size} cards?", "Сохранить карточки (${drafts.size})?", "Salvezi ${drafts.size} fișe?")) },
         text = { Text(decks.firstOrNull { it.id == deckId }?.name ?: deckName) },
@@ -1133,10 +1143,10 @@ private fun PackCardImport(pack: StudyPack, vm: StudyPackViewModel, error: Strin
                     LessonOutlinedButton(onClick = { deckMenu = true }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {
                         Text(decks.firstOrNull { it.id == deckId }?.name ?: words.t("New deck", "Новая колода", "Pachet nou"))
                     }
-                    DropdownMenu(deckMenu, { deckMenu = false }) {
-                        DropdownMenuItem(text = { Text(words.t("New deck", "Новая колода", "Pachet nou")) }, onClick = { deckId = null; deckMenu = false })
+                    LessonDropdownMenu(deckMenu, { deckMenu = false }) {
+                        LessonDropdownMenuItem(text = { Text(words.t("New deck", "Новая колода", "Pachet nou")) }, onClick = { deckId = null; deckMenu = false })
                         decks.forEach { deck ->
-                            DropdownMenuItem(text = { Text(deck.name) }, onClick = { deckId = deck.id; deckMenu = false })
+                            LessonDropdownMenuItem(text = { Text(deck.name) }, onClick = { deckId = deck.id; deckMenu = false })
                         }
                     }
                 }
@@ -1294,7 +1304,7 @@ private fun PackCheckRow(label: String, checked: Boolean, enabled: Boolean = tru
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChecked),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Checkbox(checked, onCheckedChange = null, enabled = enabled)
+        LessonCheckbox(checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -17,15 +16,28 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lesson.data.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-@Composable fun ProgressScreen(subjects:List<SubjectEntity>,grades:List<GradeEntity>,onAdd:(String)->Unit,onEdit:(EditRequest)->Unit,onDelete:(Any)->Unit,onForecast:(Long)->Unit = {}) {
+@Composable
+fun ProgressScreen(
+    subjects: List<SubjectEntity>,
+    grades: List<GradeEntity>,
+    onAdd: (String) -> Unit,
+    onEdit: (EditRequest) -> Unit,
+    onDelete: (Any) -> Unit,
+    onForecast: (Long) -> Unit = {},
+) {
     val w = LocalWords.current
     var selected by rememberSaveable { mutableLongStateOf(0) }
     var startDate by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -45,16 +57,18 @@ import java.time.format.DateTimeFormatter
         else grades.filter { it.dateEpochDay in first..last }
     }
     val gradesBySubject = remember(filteredByDate) { filteredByDate.groupBy { it.subjectId } }
-    val subjectsById=remember(subjects){subjects.associateBy{it.id}}
-    val subjectMeans=remember(gradesBySubject){gradesBySubject.mapValues{(_,values)->stableGradePercentage(values)}}
+    val subjectsById = remember(subjects) { subjects.associateBy(SubjectEntity::id) }
+    val subjectMeans = remember(gradesBySubject) { gradesBySubject.mapValues { (_, values) -> stableGradePercentage(values) } }
     val overallMean = remember(filteredByDate) { stableGradePercentage(filteredByDate) }
     val filtered = if (selected == 0L) filteredByDate else gradesBySubject[selected].orEmpty()
     val plainMean = remember(filtered) {
         if (filtered.isEmpty()) null else filtered.sumOf { it.value / it.maxValue } / filtered.size * 100
     }
-    val mean=if(selected==0L)overallMean else subjectMeans[selected]
-    val visibleSubjects=remember(subjects,selected){if(selected==0L)subjects else subjects.filter{it.id==selected}}
-    val dateFormatter=remember(w.language){DateTimeFormatter.ofPattern("d MMM yyyy",w.locale)}
+    val mean = if (selected == 0L) overallMean else subjectMeans[selected]
+    val visibleSubjects = remember(subjects, selected) { if (selected == 0L) subjects else subjects.filter { it.id == selected } }
+    val dateFormatter = remember(w.locale) { DateTimeFormatter.ofPattern("d MMM yyyy", w.locale) }
+    // The journal receives the newest entries first from Room. Plot those same entries in reading order.
+    val recent = remember(filtered) { filtered.take(12).asReversed() }
     val filterLabel = w.t("Date range", "Период", "Perioadă")
     if (choosingDates) {
         val picker = rememberDateRangePickerState(
@@ -78,20 +92,31 @@ import java.time.format.DateTimeFormatter
             DateRangePicker(state = picker, modifier = Modifier.heightIn(max = 460.dp))
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = gradeListState, contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=96.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = gradeListState,
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         if (grades.isNotEmpty()) item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 val first = startDate
                 val last = endDate
                 val periodLabel = if (first == null || last == null) filterLabel else {
                     "${LocalDate.ofEpochDay(first).format(dateFormatter)} – ${LocalDate.ofEpochDay(last).format(dateFormatter)}"
                 }
-                LessonTextButton(onClick = { choosingDates = true }, modifier = Modifier.weight(1f)) {
-                    Text(periodLabel)
+                LessonOutlinedButton(onClick = { choosingDates = true }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(periodLabel, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null)
                 }
                 if (first != null && last != null) {
-                    LessonTextButton(onClick = { startDate = null; endDate = null }) {
-                        Text(w.t("Clear dates", "Сбросить даты", "Șterge perioada"))
+                    LessonIconButton(onClick = { startDate = null; endDate = null }) {
+                        Icon(Icons.Outlined.Close, w.t("Clear dates", "Сбросить даты", "Șterge perioada"))
                     }
                 }
             }
@@ -100,14 +125,14 @@ import java.time.format.DateTimeFormatter
             val needsSubject = subjects.isEmpty()
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                shape = MaterialTheme.shapes.large,
+                shape = lessonTabShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                     Text(
                         if (needsSubject) w.t("Start tracking your progress", "Начните отслеживать успехи", "Începe să-ți urmărești progresul") else w.t("Add your first grade", "Добавьте первую оценку", "Adaugă prima notă"),
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
                         if (needsSubject) w.t("Add a subject first. Your averages and subject history will appear here as you record grades.", "Сначала добавьте предмет. Здесь появятся средний балл и история, когда вы внесёте оценки.", "Adaugă mai întâi o disciplină. Mediile și istoricul vor apărea aici după ce înregistrezi note.")
@@ -122,59 +147,244 @@ import java.time.format.DateTimeFormatter
                 }
             }
         }
-        if (grades.isNotEmpty()) item {
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(28.dp)).padding(24.dp)) {
-                    Text(w.t("Weighted average","Средневзвешенный результат","Media ponderată"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment=Alignment.Bottom){Text(mean?.let{number(it)}?:"—",style=MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "'tnum'"),fontSize=56.sp,fontWeight=FontWeight.Light,letterSpacing=(-2).sp);Text("%",fontSize=24.sp,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(bottom=10.dp,start=4.dp))}
-                    plainMean?.let { average ->
-                        Text(
-                            w.t("Simple average", "Средний балл", "Media simplă") + " · ${number(average)}%",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    Text("${filtered.size} · "+w.t("recorded grades · normalised to 100%","оценок · приведены к 100%","note înregistrate · normalizate la 100%"),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        if (grades.isNotEmpty()) item(key = "grade-overview") {
+            GradeOverview(mean, plainMean, filtered.size, recent, subjectsById, dateFormatter)
         }
         item(key = "progress-tools") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LessonTextButton(onClick = { analyticsOpen = true }, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
-                    Text(w.studyAnalyticsTitle)
-                }
-                LessonTextButton(onClick = { onForecast(selected) }, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
-                    Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stacked = maxWidth < (310 * LocalDensity.current.fontScale).dp
+                val openAnalytics = { analyticsOpen = true }
+                val openForecast = { onForecast(selected) }
+                if (stacked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProgressTools(Modifier.fillMaxWidth(), Modifier.fillMaxWidth(), openAnalytics, openForecast)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProgressTools(Modifier.weight(1f), Modifier.weight(1f), openAnalytics, openForecast)
+                    }
                 }
             }
         }
         if (subjects.isNotEmpty()) item {
-            SectionTitle(w.t("By subject","По предметам","Pe discipline"),w.add,{onAdd("grade")})
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected==0L,{selected=0},label={Text(w.t("All","Все","Toate"))})
-                subjects.forEach{s->FilterChip(selected==s.id,{selected=s.id},label={Text(s.name)})}
-            }
-        }
-        items(visibleSubjects,key={"subject-${it.id}"}){subject->
-            val result=subjectMeans[subject.id]?.div(100.0)
-            Column(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=16.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(8.dp).background(Color(subject.color),CircleShape));Spacer(Modifier.width(12.dp));Text(subject.name,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(result?.let{number(it*100)+"%"}?:"—",fontSize=20.sp,color=MaterialTheme.colorScheme.primary)}
-                if(result!=null){Spacer(Modifier.height(12.dp));LinearProgressIndicator(progress={result.toFloat()},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.surfaceVariant)}
-            }
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-        }
-        if (grades.isNotEmpty()) item{SectionTitle(w.t("Grade journal","Журнал оценок","Catalog de note"));if(filtered.isEmpty())Text(w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        if (grades.isNotEmpty()) items(filtered,key={"grade-${it.id}"}){grade->
-            val dateLabel=remember(grade.dateEpochDay,dateFormatter){LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter)}
-            Row(Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
-                Column(Modifier.weight(1f).clickable{onEdit(EditRequest("grade",grade))}.padding(vertical=8.dp)) {
-                    Text(subjectsById[grade.subjectId]?.name?:"",fontWeight=FontWeight.Medium)
-                    Text(listOf(grade.label,dateLabel,"×${number(grade.weight)}").filter{it.isNotBlank()}.joinToString(" · "),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Column {
+                SectionTitle(w.t("By subject", "По предметам", "Pe discipline"), w.add, { onAdd("grade") })
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LessonFilterChip(selected == 0L, { selected = 0L }, label = { Text(w.t("All", "Все", "Toate")) })
+                    subjects.forEach { subject ->
+                        LessonFilterChip(selected == subject.id, { selected = subject.id }, label = { Text(subject.name) })
+                    }
                 }
-                Text("${number(grade.value)}/${number(grade.maxValue)}",fontSize=19.sp,fontWeight=FontWeight.Medium)
-                ItemMenu({onEdit(EditRequest("grade",grade))},{onDelete(grade)})
             }
-            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
+        items(visibleSubjects, key = { "subject-${it.id}" }) { subject ->
+            SubjectGradeRow(subject, subjectMeans[subject.id], gradesBySubject[subject.id]?.size ?: 0)
+        }
+        if (grades.isNotEmpty()) item(key = "grade-journal-heading") {
+            Column {
+                SectionTitle(w.t("Grade journal", "Журнал оценок", "Catalog de note"))
+                if (filtered.isEmpty()) Text(
+                    w.t("No grades match the current filters", "Нет оценок по выбранным фильтрам", "Nicio notă nu corespunde filtrelor"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (grades.isNotEmpty()) items(filtered, key = { "grade-${it.id}" }) { grade ->
+            val dateLabel = remember(grade.dateEpochDay, dateFormatter) { LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter) }
+            GradeJournalRow(
+                grade, subjectsById[grade.subjectId], dateLabel,
+                onEdit = { onEdit(EditRequest("grade", grade)) }, onDelete = { onDelete(grade) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressTools(
+    analyticsModifier: Modifier,
+    forecastModifier: Modifier,
+    onAnalytics: () -> Unit,
+    onForecast: () -> Unit,
+) {
+    val w = LocalWords.current
+    LessonOutlinedButton(onClick = onAnalytics, modifier = analyticsModifier.heightIn(min = 48.dp)) {
+        Icon(Icons.Outlined.Timeline, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(w.studyAnalyticsTitle, modifier = Modifier.weight(1f))
+    }
+    LessonOutlinedButton(onClick = onForecast, modifier = forecastModifier.heightIn(min = 48.dp)) {
+        Icon(Icons.Outlined.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(w.t("Grade calculator", "Калькулятор оценок", "Calculator de note"), modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun GradeOverview(
+    mean: Double?,
+    simpleMean: Double?,
+    count: Int,
+    recent: List<GradeEntity>,
+    subjects: Map<Long, SubjectEntity>,
+    dateFormatter: DateTimeFormatter,
+) {
+    val w = LocalWords.current
+    val palette = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), color = palette.surfaceContainer, shape = lessonTabShape(26.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                w.t("Weighted average", "Средневзвешенный результат", "Media ponderată"),
+                modifier = Modifier.lessonHeadingMarker().semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                mean?.let { "${number(it)}%" } ?: "—",
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "'tnum'"),
+            )
+            simpleMean?.let {
+                Text(
+                    w.t("Simple average", "Средний балл", "Media simplă") + " · ${number(it)}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Text(
+                w.t("Grades included", "Оценок учтено", "Note incluse") + " · $count",
+                color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            )
+            if (recent.size >= 2) {
+                Spacer(Modifier.height(2.dp))
+                RecentGradeChart(recent, subjects, dateFormatter)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentGradeChart(
+    grades: List<GradeEntity>,
+    subjects: Map<Long, SubjectEntity>,
+    dateFormatter: DateTimeFormatter,
+) {
+    val w = LocalWords.current
+    val palette = MaterialTheme.colorScheme
+    val title = w.t("Recent grades", "Последние оценки", "Note recente")
+    val shortDate = remember(w.locale) { DateTimeFormatter.ofPattern("d MMM", w.locale) }
+    val first = LocalDate.ofEpochDay(grades.first().dateEpochDay)
+    val last = LocalDate.ofEpochDay(grades.last().dateEpochDay)
+    val spokenValues = remember(grades, subjects, dateFormatter) {
+        grades.joinToString("; ") { grade ->
+            val subject = subjects[grade.subjectId]?.name.orEmpty()
+            val date = LocalDate.ofEpochDay(grade.dateEpochDay).format(dateFormatter)
+            "$date, $subject, ${number(grade.value)}/${number(grade.maxValue)}"
+        }
+    }
+    val bars = remember(grades, subjects, palette.primary, palette.surfaceContainer) {
+        grades.map { grade ->
+            val color = subjects[grade.subjectId]?.let { Color(it.color) } ?: palette.primary
+            (grade.value / grade.maxValue).toFloat() to accentAgainst(color, palette.surfaceContainer, 3f)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Text("0–100%", style = MaterialTheme.typography.labelMedium, color = palette.onSurfaceVariant)
+    }
+    Canvas(
+        Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "$title. $spokenValues" },
+    ) {
+        val slot = size.width / bars.size
+        val width = minOf(slot * .65f, 20.dp.toPx())
+        val radius = CornerRadius(minOf(width / 2f, 3.dp.toPx()))
+        val baseline = size.height - .5f
+        drawLine(palette.outlineVariant, Offset(0f, baseline / 2f), Offset(size.width, baseline / 2f))
+        drawLine(palette.outlineVariant, Offset(0f, baseline), Offset(size.width, baseline))
+        bars.forEachIndexed { index, (percentage, color) ->
+            val x = (index + .5f) * slot - width / 2f
+            if (percentage == 0f) {
+                drawLine(color, Offset(x, baseline), Offset(x + width, baseline), strokeWidth = 1.dp.toPx())
+            } else {
+                val height = (baseline * percentage).coerceAtLeast(1f)
+                drawRoundRect(color, Offset(x, baseline - height), Size(width, height), radius)
+            }
+        }
+    }
+    Text(
+        if (first == last) first.format(shortDate) else "${first.format(shortDate)} – ${last.format(shortDate)}",
+        color = palette.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+    )
+}
+
+@Composable
+private fun SubjectGradeRow(subject: SubjectEntity, result: Double?, count: Int) {
+    val w = LocalWords.current
+    val palette = MaterialTheme.colorScheme
+    val subjectColor = remember(subject.color, palette.surfaceContainerLow) {
+        accentAgainst(Color(subject.color), palette.surfaceContainerLow, 3f)
+    }
+    Surface(Modifier.fillMaxWidth().graphiteScrollReveal(), shape = lessonTabShape(14.dp), color = palette.surfaceContainerLow) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(8.dp).background(subjectColor, CircleShape))
+                Text(subject.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(result?.let { "${number(it)}%" } ?: "—", style = MaterialTheme.typography.titleMedium)
+            }
+            if (result != null) {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(palette.surfaceContainerHighest, CircleShape)) {
+                    Spacer(Modifier.fillMaxWidth((result / 100).toFloat()).fillMaxHeight().background(subjectColor, CircleShape))
+                }
+                Text(
+                    w.t("Grades", "Оценок", "Note") + " · $count",
+                    style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeJournalRow(
+    grade: GradeEntity,
+    subject: SubjectEntity?,
+    dateLabel: String,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().graphiteScrollReveal()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onEdit)
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(subject?.name.orEmpty(), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        listOf(grade.label, dateLabel, "×${number(grade.weight)}").filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant,
+                    )
+                }
+                Surface(shape = lessonTabShape(10.dp), color = palette.surfaceContainerHigh) {
+                    Text(
+                        "${number(grade.value)}/${number(grade.maxValue)}",
+                        Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "'tnum'"),
+                    )
+                }
+            }
+            ItemMenu(onEdit, onDelete)
+        }
+        HorizontalDivider(color = palette.outlineVariant, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

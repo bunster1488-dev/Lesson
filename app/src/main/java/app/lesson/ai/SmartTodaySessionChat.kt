@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lesson.data.LessonDatabase
-import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
 import kotlinx.coroutines.CancellationException
@@ -386,6 +387,9 @@ private fun SmartTutorHeader(
                 modifier = Modifier.size(20.dp),
             )
         }
+        LessonIconButton(onClick = onShowTasks, modifier = Modifier.testTag("smart-today-session-tasks")) {
+            Icon(Icons.Outlined.Checklist, words.t("Tasks", "Задания", "Sarcini"), modifier = Modifier.size(20.dp))
+        }
         tools()
     }
     if (showDetails) SmartPanel(Modifier.testTag("smart-today-session-expanded")) {
@@ -398,13 +402,8 @@ private fun SmartTutorHeader(
         }
         if (next != null) SmartDetail(words.t("Next subject: $next", "Следующий предмет: $next", "Următoarea materie: $next"), maxLines = 1)
         LinearProgressIndicator(progress = { index.toFloat() / total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LessonOutlinedButton(onShowTasks, modifier = Modifier.testTag("smart-today-session-tasks")) {
-                Text(words.t("Tasks", "Задания", "Sarcini"))
-            }
-            LessonTextButton(onPause, enabled = !working, modifier = Modifier.testTag("smart-today-tutor-pause")) {
-                Text(words.t("Take a break", "Сделать перерыв", "Ia o pauză"))
-            }
+        LessonTextButton(onPause, enabled = !working, modifier = Modifier.testTag("smart-today-tutor-pause")) {
+            Text(words.t("Take a break", "Сделать перерыв", "Ia o pauză"))
         }
     }
 }

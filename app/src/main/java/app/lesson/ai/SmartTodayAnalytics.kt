@@ -13,13 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,7 +34,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
 import app.lesson.ui.LessonOutlinedButton
+import app.lesson.ui.LessonSwitch
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LocalWords
@@ -153,9 +153,9 @@ private fun SmartSubjectTimeChart(
                 Text(selectedName, modifier = Modifier.weight(1f))
                 Icon(Icons.Outlined.ExpandMore, contentDescription = null)
             }
-            DropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
+            LessonDropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
                 subjects.forEachIndexed { index, option ->
-                    DropdownMenuItem(
+                    LessonDropdownMenuItem(
                         text = { Text(option.name.ifBlank { words.t("General study", "Общая подготовка", "Studiu general") }) },
                         onClick = {
                             selectedIndex = index
@@ -268,7 +268,7 @@ internal fun SmartMemorySettings(state: SmartTodayState, vm: SmartTodayViewModel
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            Switch(checked = state.useStudyMemory, onCheckedChange = null)
+            LessonSwitch(checked = state.useStudyMemory, onCheckedChange = null)
         }
         SmartDetail(words.t(
             "AI plans can use your recorded study times, topics, and confirmed mistakes.",
@@ -319,7 +319,7 @@ internal fun SmartHistoryActions(run: SmartRun, vm: SmartTodayViewModel) {
     if (editNote) {
         var value by rememberSaveable(run.startedAt, run.learningNote) { mutableStateOf(run.learningNote) }
         val noteLabel = words.t("Session note", "Заметка о сессии", "Notiță de sesiune")
-        AlertDialog(
+        LessonDialog(
             onDismissRequest = { editNote = false },
             title = { Text(noteLabel) },
             text = {
@@ -357,7 +357,7 @@ internal fun SmartHistoryActions(run: SmartRun, vm: SmartTodayViewModel) {
 @Composable
 private fun SmartDeleteHistoryDialog(title: String, message: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
     val words = LocalWords.current
-    AlertDialog(
+    LessonDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(message) },

@@ -1,5 +1,9 @@
 package app.lesson.ai
 
+import app.lesson.ui.LessonDialog
+import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonCheckbox
 import app.lesson.ui.LessonTextField
 import app.lesson.ui.LessonSwitch
 import androidx.compose.animation.AnimatedVisibility
@@ -33,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.provider.OpenableColumns
 import app.lesson.ui.LessonButton
+import app.lesson.ui.LessonFeature
+import app.lesson.ui.LessonFeaturePanel
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
 import app.lesson.ui.LocalWords
@@ -147,8 +153,12 @@ import kotlinx.coroutines.withContext
             }
         }
         item {
-            Text(w.t("Choose how Lesson AI runs", "Выберите, как работает AI", "Alege cum rulează AI Lesson"), style = MaterialTheme.typography.titleLarge)
-            Text(w.t("Use a model on this phone or connect a remote provider.", "Используйте модель на телефоне или подключите облачный провайдер.", "Folosește un model de pe telefon sau conectează un furnizor la distanță."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LessonFeaturePanel(LessonFeature.Models) {
+                Text(w.t("Choose how Lesson AI runs", "Выберите, как работает AI", "Alege cum rulează AI Lesson"),
+                    style = MaterialTheme.typography.titleLarge)
+                Text(w.t("Use a model on this phone or connect a remote provider.", "Используйте модель на телефоне или подключите облачный провайдер.", "Folosește un model de pe telefon sau conectează un furnizor la distanță."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -184,11 +194,11 @@ import kotlinx.coroutines.withContext
                     // Provider settings remain editable during local model download/import.
                     val canEditRemote = true
                     Box {
-                        OutlinedButton(onClick = { savedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        LessonOutlinedButton(onClick = { savedProviders = RemoteAiConfigStore.namedProviders(context); providerMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (savedProviders.isEmpty()) w.t("Saved providers", "Сохранённые провайдеры", "Furnizori salvați") else w.t("Choose a saved provider · ${savedProviders.size}", "Выбрать сохранённый провайдер · ${savedProviders.size}", "Alege un furnizor salvat · ${savedProviders.size}"))
                         }
-                        DropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
-                            savedProviders.forEach { saved -> DropdownMenuItem(
+                        LessonDropdownMenu(expanded = providerMenuOpen, onDismissRequest = { providerMenuOpen = false }) {
+                            savedProviders.forEach { saved -> LessonDropdownMenuItem(
                                 text = { Text("${saved.name} · ${saved.model}") },
                                 onClick = {
                                     RemoteAiConfigStore.loadNamed(context, saved.name)?.let { config ->
@@ -228,7 +238,7 @@ import kotlinx.coroutines.withContext
                         singleLine = true,
                         visualTransformation = if (revealSavedKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = if (state.remoteConfigured) {{
-                            TextButton(onClick = {
+                            LessonTextButton(onClick = {
                                 if (revealSavedKey) { remoteKey = ""; revealSavedKey = false }
                                 else { remoteKey = RemoteAiConfigStore.load(context)?.apiKey.orEmpty(); revealSavedKey = true }
                             }) { Text(if (revealSavedKey) w.t("Hide", "Скрыть", "Ascunde") else w.t("Show", "Показать", "Arată")) }
@@ -267,11 +277,11 @@ import kotlinx.coroutines.withContext
                     if (state.remoteConfigured) {
                         Text(w.t("✓ Provider and API key saved securely on this phone. The key is hidden; enter a new one above to replace it.", "✓ Провайдер и API-ключ сохранены на этом телефоне. Ключ скрыт; введите новый выше, чтобы заменить его.", "✓ Furnizorul și cheia API sunt salvate securizat pe acest telefon. Cheia este ascunsă; introdu una nouă pentru înlocuire."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(state.remoteEnabled, { vm.setRemoteEnabled(it) }, enabled = !state.busy)
+                            LessonCheckbox(state.remoteEnabled, { vm.setRemoteEnabled(it) }, enabled = !state.busy)
                             Text(w.t("Use this provider", "Использовать этот API", "Folosește acest API"))
                         }
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(remoteConsent, { remoteConsent = it })
+                            LessonCheckbox(remoteConsent, { remoteConsent = it })
                             Text(w.t("I agree to send this question, relevant chat history, lesson context, selected RAG excerpts and up to two textbook page images for visual answers.", "Разрешаю отправить провайдеру вопрос, релевантную историю, контекст урока, фрагменты RAG и до двух изображений страниц учебника для визуальных ответов.", "Sunt de acord să trimit întrebarea, istoricul relevant, contextul lecției, fragmentele RAG și până la două imagini de pagini pentru răspunsuri vizuale."), style = MaterialTheme.typography.bodySmall)
                         }
                         Text(w.t("Only the selected question and enabled source excerpts are sent when you ask. Check the provider’s privacy policy and age requirements.", "При запросе отправляются только выбранный вопрос и включённые фрагменты источников. Проверьте политику конфиденциальности и возрастные условия провайдера.", "La întrebare sunt trimise doar întrebarea și fragmentele selectate. Verifică politica de confidențialitate și cerințele de vârstă."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -494,7 +504,7 @@ import kotlinx.coroutines.withContext
         item { Text(w.t("Model answers may be wrong. Check calculations and sources. This session stays in memory and is not included in backups.", "Модель может ошибаться. Проверяйте вычисления и источники. Сеанс хранится в памяти и не включается в резервные копии.", "Modelul poate greși. Verifică calculele și sursele. Sesiunea se păstrează în memorie și nu este inclusă în copiile de siguranță."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Spacer(Modifier.height(80.dp)) }
     }
-    if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false }, title = { Text(w.t("Remove local model?", "Удалить локальную модель?", "Ștergi modelul local?")) }, text = { Text(w.t("School data is kept. You can import a model again later.", "Учебные данные сохранятся. Позже можно снова импортировать модель.", "Datele școlare sunt păstrate. Poți importa din nou un model mai târziu.")) }, confirmButton = { LessonTextButton(onClick = { confirmRemove = false; vm.removeModel() }) { Text(w.delete) } }, dismissButton = { LessonTextButton(onClick = { confirmRemove = false }) { Text(w.cancel) } })
+    if (confirmRemove) LessonDialog(onDismissRequest = { confirmRemove = false }, title = { Text(w.t("Remove local model?", "Удалить локальную модель?", "Ștergi modelul local?")) }, text = { Text(w.t("School data is kept. You can import a model again later.", "Учебные данные сохранятся. Позже можно снова импортировать модель.", "Datele școlare sunt păstrate. Poți importa din nou un model mai târziu.")) }, confirmButton = { LessonTextButton(onClick = { confirmRemove = false; vm.removeModel() }) { Text(w.delete) } }, dismissButton = { LessonTextButton(onClick = { confirmRemove = false }) { Text(w.cancel) } })
 }
 
 private fun gib(bytes: Long) = String.format(Locale.getDefault(), "%.1f", bytes / 1073741824.0)

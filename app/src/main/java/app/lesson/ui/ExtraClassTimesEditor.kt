@@ -3,7 +3,6 @@ package app.lesson.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -70,7 +69,7 @@ private fun ApproximateTime(label: String, checked: Boolean, onChange: (Boolean)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Checkbox(checked, onCheckedChange = null)
+        LessonCheckbox(checked, onCheckedChange = null)
         Text(label)
     }
 }

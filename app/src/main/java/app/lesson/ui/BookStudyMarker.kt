@@ -55,7 +55,7 @@ internal fun StudyPositionButton(book: BookEntity, page: Int?, onAsk: ((BookStud
         open = true
     }) { Text(w.t("Study marker", "Заметка к учебнику", "Loc în manual")) }
 
-    if (open) AlertDialog(
+    if (open) LessonDialog(
         onDismissRequest = { open = false },
         title = { Text(w.t("Where are we now?", "Где мы сейчас?", "Unde am ajuns?")) },
         text = {

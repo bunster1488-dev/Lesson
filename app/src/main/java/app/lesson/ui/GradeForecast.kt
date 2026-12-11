@@ -50,12 +50,12 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
             subjects.forEach { item ->
                 val scores = entries.getIntArray(item.id.toString())
                 val suffix = scores?.takeIf { it.isNotEmpty() }?.let { " · " + format.format(it.average()) }.orEmpty()
-                FilterChip(item.id == subject.id, { selected = item.id }, { Text(item.name + suffix) })
+                LessonFilterChip(item.id == subject.id, { selected = item.id }, { Text(item.name + suffix) })
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!forecast, { forecast = false }, { Text(w.t("Quick average", "Быстрый расчёт", "Medie rapidă")) })
-            FilterChip(forecast, { forecast = true }, { Text(w.t("Journal forecast", "Прогноз по журналу", "Prognoză din catalog")) })
+            LessonFilterChip(!forecast, { forecast = false }, { Text(w.t("Quick average", "Быстрый расчёт", "Medie rapidă")) })
+            LessonFilterChip(forecast, { forecast = true }, { Text(w.t("Journal forecast", "Прогноз по журналу", "Prognoză din catalog")) })
         }
         if (forecast) {
             key(subject.id) { JournalForecast(grades.filter { it.subjectId == subject.id }, gradeScale) }
@@ -66,16 +66,16 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true, isError = target.isNotBlank() && goal == null,
             )
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LessonFeaturePanel(LessonFeature.Study) {
                     Text(subject.name, style = MaterialTheme.typography.titleMedium)
                     Text(average?.let(format::format) ?: "—", style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"))
                     if (overall != null) Text(w.t("Across entered subjects: ", "Средний по введённым предметам: ", "Media disciplinelor introduse: ") + format.format(overall))
                     if (goal != null && overall != null) {
-                        val targetFraction = ((goal - 1) / 9).toFloat()
+                        val span = (gradeScale - 1).toDouble()
+                        val targetFraction = ((goal - 1) / span).toFloat()
                         val markerColor = MaterialTheme.colorScheme.onSurface
                         LinearProgressIndicator(
-                            progress = { ((overall - 1) / 9).toFloat().coerceIn(0f, 1f) },
+                            progress = { ((overall - 1) / span).toFloat().coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().height(8.dp).drawWithContent {
                                 drawContent()
                                 val fraction = if (layoutDirection == LayoutDirection.Rtl) 1 - targetFraction else targetFraction
@@ -89,13 +89,12 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
                         Text(if (gap <= 1e-9) w.t("Target met", "Цель достигнута", "Țintă atinsă")
                         else w.t("To reach your target: +", "До цели: +", "Până la țintă: +") + format.format(gap))
                     }
-                }
             }
             Text(w.t("Tap to add a grade", "Нажми, чтобы добавить оценку", "Atinge pentru a adăuga o notă"))
             for (row in (1..gradeScale).chunked(5)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (number in row) {
-                        FilledTonalButton(
+                        LessonOutlinedButton(
                             onClick = { update(numbers + number) },
                             enabled = numbers.size < 500,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
