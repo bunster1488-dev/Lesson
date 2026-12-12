@@ -1,5 +1,8 @@
 package app.lesson.ui
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
+
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -22,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,16 +34,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 
-private val popupShape = lessonTabShape(22.dp)
+internal val lessonMenuShape = lessonTabShape(22.dp)
 private val menuItemShape = RoundedCornerShape(14.dp)
-private val LocalMenuSlide = staticCompositionLocalOf<MenuSlideSelection?> { null }
+internal val LocalMenuSlide = staticCompositionLocalOf<MenuSlideSelection?> { null }
 
 @Composable
 internal fun LessonDropdownMenu(
@@ -55,7 +61,7 @@ internal fun LessonDropdownMenu(
         onDismissRequest = onDismissRequest,
         modifier = modifier.menuSlideSelection(slide, scroll, expanded),
         scrollState = scroll,
-        shape = popupShape,
+        shape = lessonMenuShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
@@ -79,7 +85,7 @@ internal fun ExposedDropdownMenuBoxScope.LessonExposedDropdownMenu(
         onDismissRequest = onDismissRequest,
         modifier = Modifier.menuSlideSelection(slide, scroll, expanded),
         scrollState = scroll,
-        shape = popupShape,
+        shape = lessonMenuShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
@@ -101,7 +107,19 @@ internal fun LessonDropdownMenuItem(
     val source = remember { MutableInteractionSource() }
     val reducedMotion = LocalLessonReducedMotion.current
     val slide = LocalMenuSlide.current
-    val currentAction = rememberUpdatedState(onClick)
+    val gliding = slide?.gliding == true
+    val haptics = gliding && LocalLessonHaptics.current
+    val view = LocalView.current
+    val activate = {
+        if (enabled && slide?.interactive?.value != false) {
+            if (haptics) view.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+                else HapticFeedbackConstants.KEYBOARD_TAP,
+            )
+            onClick()
+        }
+    }
+    val currentAction = rememberUpdatedState(activate)
     val currentEnabled = rememberUpdatedState(enabled)
     val row = remember(slide) { MenuSlideRow(currentAction, currentEnabled) }
     DisposableEffect(slide, row) {
@@ -110,12 +128,15 @@ internal fun LessonDropdownMenuItem(
     }
     val highlighted = enabled && row.highlighted
     val colorScheme = MaterialTheme.colorScheme
-    val trackRow = if (slide == null) Modifier else Modifier.onGloballyPositioned { row.coordinates = it }
+    val trackRow = if (slide == null) Modifier else Modifier.onGloballyPositioned {
+        row.coordinates = it
+        slide.updateHighlightBounds()
+    }
     MaterialDropdownMenuItem(
         text = { ProvideTextStyle(MaterialTheme.typography.bodyMedium, content = text) },
-        onClick = onClick,
+        onClick = activate,
         modifier = modifier.padding(horizontal = 6.dp).then(trackRow)
-            .lessonPressFeedback(source, reducedMotion, enabled)
+            .lessonPressFeedback(source, reducedMotion, enabled, hapticOnPress = !gliding)
             .clip(menuItemShape)
             .then(if (highlighted) Modifier.background(colorScheme.primaryContainer) else Modifier),
         leadingIcon = leadingIcon,
@@ -131,7 +152,7 @@ internal fun LessonDropdownMenuItem(
     )
 }
 
-private class MenuSlideRow(
+internal class MenuSlideRow(
     val action: State<() -> Unit>,
     val enabled: State<Boolean>,
 ) {
@@ -139,9 +160,22 @@ private class MenuSlideRow(
     var highlighted by mutableStateOf(false)
 }
 
-private class MenuSlideSelection {
+internal class MenuSlideSelection(
+    val gliding: Boolean = false,
+    val interactive: State<Boolean>? = null,
+) {
     val rows = linkedSetOf<MenuSlideRow>()
     var viewport: LayoutCoordinates? = null
+    var sectionHeight by mutableIntStateOf(0)
+    var sectionProgress by mutableStateOf<State<Float>?>(null)
+    val hiddenSectionHeight: Float
+        get() = sectionHeight * (1f - (sectionProgress?.value ?: 1f).coerceIn(0f, 1f))
+    var highlightBounds by mutableStateOf<Rect?>(null)
+        private set
+    var highlightVisible by mutableStateOf(false)
+        private set
+    var gesture by mutableIntStateOf(0)
+        private set
     private var current: MenuSlideRow? = null
 
     fun rowAt(position: Offset): MenuSlideRow? {
@@ -156,11 +190,30 @@ private class MenuSlideSelection {
         }
     }
 
+    fun begin(row: MenuSlideRow) {
+        if (gliding) gesture++
+        highlight(row)
+    }
+
     fun highlight(row: MenuSlideRow?) {
         if (row === current) return
-        current?.highlighted = false
-        row?.highlighted = true
+        if (!gliding) {
+            current?.highlighted = false
+            row?.highlighted = true
+        }
         current = row
+        updateHighlightBounds()
+    }
+
+    fun updateHighlightBounds() {
+        if (!gliding) return
+        val menu = viewport
+        val row = current?.coordinates
+        val bounds = if (menu?.isAttached == true && row?.isAttached == true) {
+            menu.localBoundingBoxOf(row, clipBounds = true).takeIf { it.width > 0f && it.height > 0f }
+        } else null
+        if (bounds != null) highlightBounds = bounds
+        highlightVisible = bounds != null
     }
 
     fun remove(row: MenuSlideRow) {
@@ -169,12 +222,16 @@ private class MenuSlideSelection {
     }
 }
 
-private fun Modifier.menuSlideSelection(
+internal fun Modifier.menuSlideSelection(
     slide: MenuSlideSelection,
     scroll: ScrollState,
     expanded: Boolean,
-): Modifier = onGloballyPositioned { slide.viewport = it }
-    .pointerInput(slide, scroll, expanded) {
+    onPreview: State<(() -> Unit)>? = null,
+): Modifier = onGloballyPositioned {
+    slide.viewport = it
+    slide.updateHighlightBounds()
+}
+    .pointerInput(slide, scroll, expanded, onPreview) {
         if (!expanded) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -182,7 +239,8 @@ private fun Modifier.menuSlideSelection(
             if (scroll.isScrollInProgress) return@awaitEachGesture
             val first = slide.rowAt(down.position) ?: return@awaitEachGesture
             var selecting = !scroll.canScrollForward && !scroll.canScrollBackward
-            slide.highlight(first)
+            var previous = first
+            slide.begin(first)
             if (selecting) down.consume()
             try {
                 while (true) {
@@ -202,6 +260,10 @@ private fun Modifier.menuSlideSelection(
                     if (!change.pressed) {
                         if (selecting) row?.action?.value?.invoke()
                         break
+                    }
+                    if (selecting && row != null && row !== previous) {
+                        onPreview?.value?.invoke()
+                        previous = row
                     }
                     slide.highlight(row)
                 }

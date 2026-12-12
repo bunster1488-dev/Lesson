@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lesson.data.SubjectEntity
 import app.lesson.ui.LessonDialog
-import app.lesson.ui.LessonDropdownMenu
+import app.lesson.ui.LessonOverflowMenu
 import app.lesson.ui.LessonDropdownMenuItem
 import app.lesson.ui.LessonFeature
 import app.lesson.ui.LessonButton
@@ -476,7 +476,7 @@ private fun SmartPlanMoveMenu(name: String, canMoveUp: Boolean, canMoveDown: Boo
         LessonIconButton(onClick = { expanded = true }) {
             Icon(Icons.Outlined.MoreVert, words.t("Options for $name", "Действия: $name", "Opțiuni pentru $name"))
         }
-        LessonDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        LessonOverflowMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             LessonDropdownMenuItem(
                 text = { Text(words.t("Move up", "Переместить выше", "Mută mai sus")) },
                 enabled = canMoveUp,

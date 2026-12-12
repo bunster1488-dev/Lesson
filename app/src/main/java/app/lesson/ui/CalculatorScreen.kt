@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -218,8 +219,7 @@ private fun CalculatorDisplay(
             else -> null
         },
     ) {
-        val drawing = if (expression.text.isEmpty()) Modifier.lessonFeatureDrawing(LessonFeature.Calculator) else Modifier
-        Column(drawing.padding(start = 18.dp, top = 10.dp, end = 10.dp, bottom = 8.dp)) {
+        Column(Modifier.padding(start = 18.dp, top = 10.dp, end = 10.dp, bottom = 8.dp)) {
             Text(
                 expressionLabel,
                 modifier = Modifier.clearAndSetSemantics {},
@@ -254,7 +254,10 @@ private fun CalculatorDisplay(
                     )
                 }
             }
-            HorizontalDivider(Modifier.padding(end = 8.dp), color = colors.outlineVariant)
+            HorizontalDivider(
+                Modifier.padding(end = 8.dp),
+                color = if (result.isNotEmpty() || invalid) colors.outlineVariant else Color.Transparent,
+            )
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 62.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically,
@@ -296,26 +299,18 @@ private fun CalculatorDisplay(
 
 @Composable
 private fun CalculatorResult(result: String) {
+    if (result.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.displaySmall.copy(
         fontFeatureSettings = "tnum",
         textAlign = TextAlign.End,
         textDirection = TextDirection.Ltr,
     )
-    if (result.isEmpty()) {
-        Text(
-            "—",
-            Modifier.fillMaxWidth().clearAndSetSemantics {},
-            color = colors.outline,
-            style = style,
-        )
-    } else {
-        Box(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), reverseScrolling = true),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            Text(result, color = colors.onSurface, style = style, softWrap = false)
-        }
+    Box(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), reverseScrolling = true),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Text(result, color = colors.onSurface, style = style, softWrap = false)
     }
 }
 

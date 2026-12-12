@@ -1370,7 +1370,7 @@ private fun DestinationLoading() {
                         LessonIconButton(onClick = { more = true }) {
                             Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Другие действия", "Alte acțiuni"))
                         }
-                        LessonDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        LessonOverflowMenu(expanded = more, onDismissRequest = { more = false }) {
                             LessonDropdownMenuItem(
                                 text = { Text(w.t("Scan diary", "Сканировать дневник", "Scanează agenda")) },
                                 leadingIcon = { Icon(Icons.Outlined.DocumentScanner, null) },
@@ -1988,7 +1988,7 @@ private fun LessonSnackbarHost(hostState: SnackbarHostState, modifier: Modifier 
 @Composable fun ItemMenu(onEdit:()->Unit,onDelete:()->Unit, extra: Pair<String, () -> Unit>? = null, actions: List<Pair<String, () -> Unit>> = emptyList(), modifier: Modifier = Modifier) {
     val w=LocalWords.current;var open by remember{mutableStateOf(false)}
     Box { LessonIconButton(onClick={open=true}, modifier = modifier){Icon(Icons.Outlined.MoreHoriz,w.t("More actions","Действия","Mai multe acțiuni"))}
-        LessonDropdownMenu(expanded=open,onDismissRequest={open=false}) {
+        LessonOverflowMenu(expanded=open,onDismissRequest={open=false}) {
             LessonDropdownMenuItem(text={Text(w.edit)},onClick={open=false;onEdit()})
             (actions + listOfNotNull(extra)).forEach { (label, action) ->
                 LessonDropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })

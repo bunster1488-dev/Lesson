@@ -48,6 +48,7 @@ import app.lesson.lesscards.LessCardsRating
 import app.lesson.ui.LessonDialog
 import app.lesson.ui.LessonDropdownMenu
 import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonOverflowMenu
 import app.lesson.ui.LocalLessonPageActive
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonFilterChip
@@ -88,7 +89,7 @@ internal fun SmartTodayCard(vm: SmartTodayViewModel, onOpen: () -> Unit) {
                 LessonIconButton(onClick = { menu = true }) {
                     Icon(Icons.Outlined.MoreVert, words.t("Smart Today options", "Настройки плана на сегодня", "Opțiuni pentru planul de azi"))
                 }
-                LessonDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                LessonOverflowMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     LessonDropdownMenuItem(
                         text = { Text(words.smartPostpone()) },
                         onClick = { menu = false; vm.postpone() },

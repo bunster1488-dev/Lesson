@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-internal enum class LessonFeature { Alarm, Reminder, DiaryScan, Calculator, Timetable, Devices, Models, Study }
+internal enum class LessonFeature { Alarm, Reminder, DiaryScan, Timetable, Devices, Models, Study }
 
 /** Groups the first useful action or current state, with a quiet drawing specific to the tool. */
 @Composable
@@ -87,14 +87,6 @@ internal fun Modifier.lessonFeatureDrawing(feature: LessonFeature): Modifier {
                 line(18, 14, 32, 14)
                 line(71, 90, 86, 90)
                 line(86, 90, 86, 74)
-            }
-            LessonFeature.Calculator -> {
-                frame(19, 19, 84, 83)
-                line(30, 40, 71, 40)
-                line(34, 60, 51, 60)
-                line(42, 51, 42, 69)
-                line(61, 57, 73, 57)
-                line(61, 64, 73, 64)
             }
             LessonFeature.Timetable -> {
                 frame(18, 23, 84, 81)

@@ -7,13 +7,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -75,6 +68,8 @@ import app.lesson.system.WearChatPhone
 import app.lesson.library.LocalDocumentText
 import app.lesson.ui.LessonDropdownMenu
 import app.lesson.ui.LessonDropdownMenuItem
+import app.lesson.ui.LessonOverflowMenu
+import app.lesson.ui.LessonOverflowMenuSection
 import app.lesson.ui.LessonButton
 import app.lesson.ui.LessonCheckbox
 import app.lesson.ui.LessonExpansionArrow
@@ -861,7 +856,7 @@ private fun LessonChatConversation(
                 LessonIconButton(onClick = { inlineModelsOpen = false; chatMenuOpen = true }) {
                     Icon(Icons.Outlined.MoreVert, w.t("Chat options", "Действия в чате", "Opțiuni de chat"))
                 }
-                LessonDropdownMenu(chatMenuOpen, onDismissRequest = { chatMenuOpen = false }) {
+                LessonOverflowMenu(chatMenuOpen, onDismissRequest = { chatMenuOpen = false }) {
                     val showModelsLabel = if (inlineModelsOpen) w.t("Expanded", "Развёрнуто", "Extins")
                         else w.t("Collapsed", "Свёрнуто", "Restrâns")
                     val modelLabel = w.t("Model", "Модель", "Model")
@@ -878,106 +873,105 @@ private fun LessonChatConversation(
                         modifier = Modifier.testTag(if (smartToday != null) "smart-today-chat-model" else "lesson-chat-menu-model")
                             .semantics { stateDescription = showModelsLabel },
                     )
-                    val reduceMenuMotion = LocalLessonReducedMotion.current
-                    AnimatedVisibility(
-                        visible = inlineModelsOpen,
-                        enter = if (reduceMenuMotion) EnterTransition.None else expandVertically() + fadeIn(),
-                        exit = if (reduceMenuMotion) ExitTransition.None else shrinkVertically() + fadeOut(),
+                    LessonOverflowMenuSection(
+                        expanded = inlineModelsOpen,
+                        content = {
+                            Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
+                                modelRows { chatMenuOpen = false }
+                            }
+                        },
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
-                            modelRows { chatMenuOpen = false }
-                        }
-                    }
-                    if (choice?.remote == true) LessonDropdownMenuItem(
-                        text = { Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud")) },
-                        leadingIcon = { Icon(Icons.Outlined.CloudQueue, null) },
-                        enabled = !model.busy,
-                        onClick = { chatMenuOpen = false; consentDialogOpen = true },
-                    )
-                    if (smartToday == null) LessonDropdownMenuItem(
-                        text = { Text(if (requestVisual) w.t("Turn off visualization", "Выключить визуализацию", "Oprește vizualizarea")
-                            else w.t("Visualize next answer", "Визуализировать следующий ответ", "Vizualizează răspunsul următor")) },
-                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
-                        enabled = !model.busy,
-                        onClick = { chatMenuOpen = false; requestVisual = !requestVisual },
-                    )
-                    if (smartToday != null) {
-                        val webOn = smartTodayActions?.webResearch == true
-                        LessonDropdownMenuItem(
-                            text = { Text(if (webOn) w.t("Turn off web search", "Выключить веб-поиск", "Oprește căutarea web")
-                                else w.t("Allow sending questions to web search", "Разрешить поиск вопроса в интернете", "Permite căutarea întrebării pe web")) },
-                            leadingIcon = { Icon(Icons.Outlined.Language, null) },
+                        if (choice?.remote == true) LessonDropdownMenuItem(
+                            text = { Text(w.t("Cloud sharing", "Отправка в облако", "Trimitere în cloud")) },
+                            leadingIcon = { Icon(Icons.Outlined.CloudQueue, null) },
                             enabled = !model.busy,
-                            onClick = {
-                                chatMenuOpen = false
-                                smartTodayActions?.onWebResearch?.invoke(!webOn)
-                            },
+                            onClick = { chatMenuOpen = false; consentDialogOpen = true },
                         )
-                        LessonDropdownMenuItem(
-                            text = { Text(w.t("Study sources", "Учебные источники", "Surse de studiu")) },
-                            leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
-                            enabled = !model.busy && !saving,
-                            onClick = { chatMenuOpen = false; sourceDialogOpen = true },
-                        )
-                        LessonDropdownMenuItem(
+                        if (smartToday == null) LessonDropdownMenuItem(
                             text = { Text(if (requestVisual) w.t("Turn off visualization", "Выключить визуализацию", "Oprește vizualizarea")
                                 else w.t("Visualize next answer", "Визуализировать следующий ответ", "Vizualizează răspunsul următor")) },
                             leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
                             enabled = !model.busy,
                             onClick = { chatMenuOpen = false; requestVisual = !requestVisual },
                         )
-                        LessonDropdownMenuItem(text = { Text(w.t("Quiz", "Тест", "Test")) },
-                            leadingIcon = { Icon(Icons.Outlined.Quiz, null) }, enabled = readyToSend,
-                            onClick = { chatMenuOpen = false; startQuiz() })
-                        LessonDropdownMenuItem(
-                            text = { Text(w.t("Explain this assignment", "Объясни это задание", "Explică această temă")) },
-                            leadingIcon = { Icon(Icons.Outlined.Lightbulb, null) },
+                        if (smartToday != null) {
+                            val webOn = smartTodayActions?.webResearch == true
+                            LessonDropdownMenuItem(
+                                text = { Text(if (webOn) w.t("Turn off web search", "Выключить веб-поиск", "Oprește căutarea web")
+                                    else w.t("Allow sending questions to web search", "Разрешить поиск вопроса в интернете", "Permite căutarea întrebării pe web")) },
+                                leadingIcon = { Icon(Icons.Outlined.Language, null) },
+                                enabled = !model.busy,
+                                onClick = {
+                                    chatMenuOpen = false
+                                    smartTodayActions?.onWebResearch?.invoke(!webOn)
+                                },
+                            )
+                            LessonDropdownMenuItem(
+                                text = { Text(w.t("Study sources", "Учебные источники", "Surse de studiu")) },
+                                leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
+                                enabled = !model.busy && !saving,
+                                onClick = { chatMenuOpen = false; sourceDialogOpen = true },
+                            )
+                            LessonDropdownMenuItem(
+                                text = { Text(if (requestVisual) w.t("Turn off visualization", "Выключить визуализацию", "Oprește vizualizarea")
+                                    else w.t("Visualize next answer", "Визуализировать следующий ответ", "Vizualizează răspunsul următor")) },
+                                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                enabled = !model.busy,
+                                onClick = { chatMenuOpen = false; requestVisual = !requestVisual },
+                            )
+                            LessonDropdownMenuItem(text = { Text(w.t("Quiz", "Тест", "Test")) },
+                                leadingIcon = { Icon(Icons.Outlined.Quiz, null) }, enabled = readyToSend,
+                                onClick = { chatMenuOpen = false; startQuiz() })
+                            LessonDropdownMenuItem(
+                                text = { Text(w.t("Explain this assignment", "Объясни это задание", "Explică această temă")) },
+                                leadingIcon = { Icon(Icons.Outlined.Lightbulb, null) },
+                                onClick = {
+                                    chatMenuOpen = false
+                                    draft = w.t("Explain how to approach this assignment.",
+                                        "Объясни, как подойти к этому заданию.", "Explică cum să abordez această temă.")
+                                },
+                            )
+                            val flashcards = smartTodayActions?.onFlashcards
+                            val studyExchanges = turns.filter { it.quiz?.completed ?: it.answer.isNotBlank() }
+                                .map(ChatTurn::withQuizEvidence)
+                            if (flashcards != null) LessonDropdownMenuItem(
+                                text = { Text(w.t("Create flashcards", "Создать карточки", "Creează fișe")) },
+                                leadingIcon = { Icon(Icons.Outlined.Style, null) },
+                                enabled = canSend && (!allowRemote || historyConsent) && studyExchanges.any { !it.tutorOpening },
+                                onClick = {
+                                    chatMenuOpen = false
+                                    scope.launch {
+                                        try {
+                                            flashcards(SmartTodayTutorMessage(smartToday, UUID.randomUUID().toString(), "",
+                                                studyContext, allowRemote, choice?.profile, studyExchanges.takeLast(if (allowRemote) 3 else 6)))
+                                        } catch (cancel: CancellationException) {
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            storageError = true
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        if (onStudyPack != null) LessonDropdownMenuItem(
+                            text = { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) },
+                            leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
+                            onClick = { chatMenuOpen = false; onStudyPack() },
+                        )
+                        if (onSolveMath != null) LessonDropdownMenuItem(
+                            text = { Text(w.t("Solve in LessCalc", "Решить в LessCalc", "Rezolvă în LessCalc")) },
+                            leadingIcon = { Icon(Icons.Outlined.Calculate, null) },
                             onClick = {
                                 chatMenuOpen = false
-                                draft = w.t("Explain how to approach this assignment.",
-                                    "Объясни, как подойти к этому заданию.", "Explică cum să abordez această temă.")
+                                onSolveMath(draft.ifBlank { turns.lastOrNull()?.question.orEmpty() }, chatId)
                             },
                         )
-                        val flashcards = smartTodayActions?.onFlashcards
-                        val studyExchanges = turns.filter { it.quiz?.completed ?: it.answer.isNotBlank() }
-                            .map(ChatTurn::withQuizEvidence)
-                        if (flashcards != null) LessonDropdownMenuItem(
-                            text = { Text(w.t("Create flashcards", "Создать карточки", "Creează fișe")) },
-                            leadingIcon = { Icon(Icons.Outlined.Style, null) },
-                            enabled = canSend && (!allowRemote || historyConsent) && studyExchanges.any { !it.tutorOpening },
-                            onClick = {
-                                chatMenuOpen = false
-                                scope.launch {
-                                    try {
-                                        flashcards(SmartTodayTutorMessage(smartToday, UUID.randomUUID().toString(), "",
-                                            studyContext, allowRemote, choice?.profile, studyExchanges.takeLast(if (allowRemote) 3 else 6)))
-                                    } catch (cancel: CancellationException) {
-                                        throw cancel
-                                    } catch (_: Exception) {
-                                        storageError = true
-                                    }
-                                }
-                            },
+                        LessonDropdownMenuItem(
+                            text = { Text(w.t("AI settings", "Настройки ИИ", "Setări AI")) },
+                            leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                            onClick = { chatMenuOpen = false; onManageProvider() },
                         )
                     }
-                    if (onStudyPack != null) LessonDropdownMenuItem(
-                        text = { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) },
-                        leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
-                        onClick = { chatMenuOpen = false; onStudyPack() },
-                    )
-                    if (onSolveMath != null) LessonDropdownMenuItem(
-                        text = { Text(w.t("Solve in LessCalc", "Решить в LessCalc", "Rezolvă în LessCalc")) },
-                        leadingIcon = { Icon(Icons.Outlined.Calculate, null) },
-                        onClick = {
-                            chatMenuOpen = false
-                            onSolveMath(draft.ifBlank { turns.lastOrNull()?.question.orEmpty() }, chatId)
-                        },
-                    )
-                    LessonDropdownMenuItem(
-                        text = { Text(w.t("AI settings", "Настройки ИИ", "Setări AI")) },
-                        leadingIcon = { Icon(Icons.Outlined.Tune, null) },
-                        onClick = { chatMenuOpen = false; onManageProvider() },
-                    )
                 }
             }
     }

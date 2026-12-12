@@ -166,7 +166,7 @@ import java.io.File
                 trailingContent = {
                     Box {
                         LessonIconButton(onClick = { actions = true }) { Icon(Icons.Outlined.MoreHoriz, w.t("Book actions", "Действия с учебником", "Acțiuni manual")) }
-                        LessonDropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                        LessonOverflowMenu(expanded = actions, onDismissRequest = { actions = false }) {
                             if (onBookStudyPack != null) LessonDropdownMenuItem(
                                 text = { Text(w.t("Study Pack", "Учебный набор", "Pachet de studiu")) },
                                 onClick = { actions = false; onBookStudyPack(book) },
@@ -272,7 +272,7 @@ private fun NoteMenu(onEdit: () -> Unit, onDelete: () -> Unit, onExport: () -> U
         LessonIconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Действия", "Mai multe acțiuni"))
         }
-        LessonDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        LessonOverflowMenu(expanded = open, onDismissRequest = { open = false }) {
             LessonDropdownMenuItem(text = { Text(w.edit) }, onClick = { open = false; onEdit() })
             LessonDropdownMenuItem(
                 text = { Text(w.t("Export as PDF", "Экспорт в PDF", "Exportă ca PDF")) },

@@ -37,8 +37,9 @@ fun Modifier.lessonPressFeedback(
     interactionSource: MutableInteractionSource,
     reducedMotion: Boolean = false,
     enabled: Boolean = true,
+    hapticOnPress: Boolean = true,
 ): Modifier {
-    val haptics = LocalLessonHaptics.current
+    val haptics = hapticOnPress && LocalLessonHaptics.current
     val view = LocalView.current
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
