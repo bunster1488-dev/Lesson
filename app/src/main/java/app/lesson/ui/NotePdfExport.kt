@@ -14,6 +14,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import app.lesson.R
 import app.lesson.data.NoteEntity
 import java.io.File
 import java.io.IOException
@@ -34,7 +35,7 @@ internal object NotePdfExport {
         return "${base.ifBlank { "note-${note.id}" }}.pdf"
     }
 
-    fun render(note: NoteEntity, destination: File) {
+    fun render(context: Context, note: NoteEntity, destination: File) {
         val title = normalizeLineEndings(note.title)
         val content = SpannableStringBuilder(title)
         content.setSpan(RelativeSizeSpan(1.65f), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -44,7 +45,7 @@ internal object NotePdfExport {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = 12f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = context.resources.getFont(R.font.lesson_fold_sans)
         }
         val layout = StaticLayout.Builder.obtain(content, 0, content.length, paint, CONTENT_WIDTH)
             .setLineSpacing(2f, 1f)

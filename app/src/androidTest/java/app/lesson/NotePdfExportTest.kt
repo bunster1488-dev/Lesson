@@ -27,7 +27,7 @@ class NotePdfExportTest {
         })
         val pdf = File.createTempFile("multilingual-note-", ".pdf", context.cacheDir)
         try {
-            NotePdfExport.render(note, pdf)
+            NotePdfExport.render(context, note, pdf)
             assertTrue(NotePdfExport.fileName(note).contains(title))
             val descriptor = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)
             PdfRenderer(descriptor).use { renderer ->

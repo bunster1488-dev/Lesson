@@ -46,7 +46,7 @@ class TypographyTest {
             CompositionLocalProvider(LocalDensity provides Density(density, 2f)) {
                 LessonTheme(Preferences()) {
                     Column(Modifier.width(248.dp)) {
-                        Text(sample.value.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge)
+                        Text(sample.value.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall)
                         Text(sample.value.body, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge)
                     }
                 }

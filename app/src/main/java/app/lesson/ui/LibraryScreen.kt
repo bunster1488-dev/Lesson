@@ -360,7 +360,7 @@ private fun rememberNotePdfExport(): (NoteEntity) -> Unit {
                 try {
                     val temporaryPdf = File.createTempFile("lesson-note-", ".pdf", context.cacheDir)
                     file = temporaryPdf
-                    withContext(Dispatchers.IO) { NotePdfExport.render(note, temporaryPdf) }
+                    withContext(Dispatchers.IO) { NotePdfExport.render(context, note, temporaryPdf) }
                     pendingFile = temporaryPdf.name
                     createDocument.launch(NotePdfExport.fileName(note))
                 } catch (cancelled: CancellationException) {

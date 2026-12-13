@@ -138,7 +138,7 @@ class LessonWidgetWorker(context:Context,parameters:WorkerParameters):CoroutineW
                     views.setChronometer(R.id.widget_time, SystemClock.elapsedRealtime() + remaining * 1000L, format, true)
                 }
             }
-            val font = applicationContext.resources.getFont(R.font.unbounded_variable)
+            val font = applicationContext.resources.getFont(R.font.lesson_fold_display)
             val widgetTypeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(font, 650, false)
                 else Typeface.create(font, Typeface.BOLD)
             fun title(views: RemoteViews, id: Int, text: String, maxWidthDp: Int) {
