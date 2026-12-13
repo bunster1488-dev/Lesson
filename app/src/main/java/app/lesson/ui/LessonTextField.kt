@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -141,7 +142,10 @@ private fun LessonFieldDecoration(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (focused || error) Spacer(Modifier.width(2.dp).height(26.dp).background(stateInk, RoundedCornerShape(2.dp)))
+            if (focused || error) {
+                val markerInk = if (error) stateInk else lerp(colors.primary, colors.onSurface, .25f)
+                Spacer(Modifier.width(2.dp).height(26.dp).background(markerInk, RoundedCornerShape(2.dp)))
+            }
             Spacer(Modifier.width(if (focused || error) 10.dp else 12.dp))
             CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
                 if (leadingIcon != null) {

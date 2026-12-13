@@ -209,8 +209,12 @@ private fun LessonChatConversation(
     var storageError by remember { mutableStateOf(false) }
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var modelMenuOpen by remember { mutableStateOf(false) }
-    val defaultRemote = remember(context) { RemoteAiConfigStore.loadPublic(context) }
-    val named = remember(context) { RemoteAiConfigStore.namedProviders(context) }
+    val providerCatalogFlow = remember(context) { RemoteAiConfigStore.observeCatalog(context) }
+    val providerCatalog by providerCatalogFlow.collectAsStateWithLifecycle(
+        initialValue = remember(context) { RemoteAiConfigStore.catalog(context) },
+    )
+    val defaultRemote = providerCatalog.active
+    val named = providerCatalog.named
     val choices = buildList {
         if (model.modelName.isNotBlank()) add(ChatModelChoice("local", model.modelName, false))
         if (model.remoteEnabled && defaultRemote != null) add(ChatModelChoice(

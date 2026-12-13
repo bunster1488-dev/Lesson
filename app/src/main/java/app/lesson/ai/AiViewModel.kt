@@ -168,9 +168,10 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String): Boolean {
-        val keyToSave = apiKey.ifBlank { runCatching { RemoteAiConfigStore.load(app)?.apiKey }.getOrNull().orEmpty() }
-        return runCatching { RemoteAiConfigStore.save(app, endpoint, modelName, keyToSave) }
+    fun saveRemoteConfig(endpoint: String, modelName: String, apiKey: String, preserveReplacedKey: Boolean = false): Boolean {
+        return runCatching {
+            RemoteAiConfigStore.save(app, endpoint, modelName, apiKey, preserveReplacedKey = preserveReplacedKey)
+        }
             .fold(
                 onSuccess = { mutable.update { it.copy(remoteConfigured = true, problem = null) }; true },
                 onFailure = { mutable.update { it.copy(problem = AiProblem.REMOTE_CONFIG) }; false }
