@@ -143,7 +143,8 @@ struct StudyPDFReader: View {
     }
 
     private func pager(_ document: PDFDocument) -> some View {
-        HStack(spacing: 6) {
+        let name = pageName(page, in: document)
+        return HStack(spacing: 6) {
             Button {
                 go(page - 1)
             } label: {
@@ -153,11 +154,13 @@ struct StudyPDFReader: View {
             .disabled(page <= 0)
             .accessibilityLabel(language.text("Предыдущая страница", "Pagina anterioară", "Previous page"))
             Spacer(minLength: 6)
-            Text("\(page + 1) / \(document.pageCount)")
+            Text("\(name) / \(document.pageCount)")
                 .font(.callout.monospacedDigit())
-                .accessibilityLabel(language.text("Страница \(page + 1) из \(document.pageCount)",
-                                                 "Pagina \(page + 1) din \(document.pageCount)",
-                                                 "Page \(page + 1) of \(document.pageCount)"))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityLabel(language.text("Страница \(name) из \(document.pageCount)",
+                                                 "Pagina \(name) din \(document.pageCount)",
+                                                 "Page \(name) of \(document.pageCount)"))
                 .accessibilityIdentifier("study.library.page")
             Spacer(minLength: 6)
             Button {
@@ -201,12 +204,13 @@ struct StudyPDFReader: View {
                 }
                 .buttonStyle(StudyActionStyle())
                 .disabled(pageInput.isEmpty)
-                ForEach(material.bookmarkedPages.filter { $0 < document.pageCount }, id: \.self) { bookmark in
+                ForEach(material.bookmarkedPages.filter { (0..<document.pageCount).contains($0) }, id: \.self) { bookmark in
+                    let name = pageName(bookmark, in: document)
                     Button {
                         go(bookmark)
                         showNavigation = false
                     } label: {
-                        Label(language.text("Страница \(bookmark + 1)", "Pagina \(bookmark + 1)", "Page \(bookmark + 1)"), systemImage: "bookmark")
+                        Label(language.text("Страница \(name)", "Pagina \(name)", "Page \(name)"), systemImage: "bookmark")
                     }
                     .buttonStyle(StudyActionStyle())
                 }
@@ -226,12 +230,13 @@ struct StudyPDFReader: View {
                     .buttonStyle(StudyActionStyle())
                 }
                 ForEach(matches) { match in
+                    let name = pageName(match.id, in: document)
                     Button {
                         go(match.id)
                         showNavigation = false
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(language.text("Страница \(match.id + 1)", "Pagina \(match.id + 1)", "Page \(match.id + 1)")).font(.headline)
+                            Text(language.text("Страница \(name)", "Pagina \(name)", "Page \(name)")).font(.headline)
                             Text(match.excerpt).lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,10 +270,11 @@ struct StudyPDFReader: View {
     }
 
     private func pageIndex(number: String, document: PDFDocument) -> Int? {
-        let ordinal = Int(number).flatMap { (1...document.pageCount).contains($0) ? $0 - 1 : nil }
-        if let ordinal, document.page(at: ordinal)?.label == number { return ordinal }
-        let match = (0..<document.pageCount).first { document.page(at: $0)?.label == number }
-        return match ?? ordinal
+        TextbookPage.index(for: number, pageCount: document.pageCount) { document.page(at: $0)?.label }
+    }
+
+    private func pageName(_ index: Int, in document: PDFDocument) -> String {
+        TextbookPage.reference(at: index, label: document.page(at: index)?.label)
     }
 
     private func go(_ index: Int) {
@@ -279,17 +285,18 @@ struct StudyPDFReader: View {
     }
 
     private func pageDidChange(_ index: Int) {
+        if index != page { contextTask?.cancel() }
         page = index
         material.lastPage = index
     }
 
     private func askAboutPage(includeImage: Bool) {
-        guard !preparingContext, document?.page(at: page) != nil else { return }
+        guard !preparingContext, let document, document.page(at: page) != nil else { return }
         let index = page
         let url = source
         let title = material.title
-        let pageName = document?.page(at: index)?.label ?? String(index + 1)
-        let reference = language.text("\(title) · стр. \(pageName)", "\(title) · p. \(pageName)", "\(title) · p. \(pageName)")
+        let name = pageName(index, in: document)
+        let reference = language.text("\(title) · стр. \(name)", "\(title) · p. \(name)", "\(title) · p. \(name)")
         preparingContext = true
         message = nil
         contextTask = Task {

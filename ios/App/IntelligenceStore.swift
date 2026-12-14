@@ -88,9 +88,15 @@ final class IntelligenceChatStore {
     @ObservationIgnored private var generation: UUID?
 
     private init() {
-        let support = URL.applicationSupportDirectory.appending(path: "Lesson", directoryHint: .isDirectory)
+        let liveSupport = URL.applicationSupportDirectory.appending(path: "Lesson", directoryHint: .isDirectory)
+        #if DEBUG && targetEnvironment(simulator)
+        let testSupport = LessonSmokeFixtures.directory
+        #else
+        let testSupport: URL? = nil
+        #endif
+        let support = testSupport ?? liveSupport
         storageURL = support.appending(path: "ai-conversations-v1.json")
-        if let saved = UserDefaults.standard.data(forKey: configurationKey),
+        if testSupport == nil, let saved = UserDefaults.standard.data(forKey: configurationKey),
            let settings = try? JSONDecoder().decode(IntelligencePreferences.self, from: saved) {
             providers = settings.providers
             activeProviderID = settings.activeProviderID

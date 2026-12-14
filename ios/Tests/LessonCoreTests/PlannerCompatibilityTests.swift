@@ -73,6 +73,62 @@ final class PlannerCompatibilityTests: XCTestCase {
         XCTAssertEqual(try PlannerBackup.decode(PlannerBackup.encode(planner)), planner)
     }
 
+    func testAndroidV8PlannerRecordsSurviveConfirmedImportAndReopen() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = PlannerFile(url: folder.appendingPathComponent("Planner.json"))
+        var original = PlannerData()
+        original.subjects = [.init(id: 1, name: "Existing")]
+        try file.save(original)
+
+        let archive = Data("""
+            {"format":"lesson-backup","version":8,
+             "subjects":[{"id":42,"name":"Română","color":-549088}],
+             "lessons":[{"id":5,"subjectId":42,"day":1,"start":540,"duration":45,"room":"12","recurrence":"WEEK_A","teacher":"Prof."}],
+             "homework":[{"id":7,"subjectId":42,"text":"Pagina 55","due":9223372036854775807,"completed":false,"kind":"EXAM","importance":2,
+                "steps":[{"text":"Citește","done":true},{"text":"Rezolvă","done":false}]}],
+             "grades":[{"id":8,"subjectId":42,"value":9,"max":10,"weight":2,"date":20458,"label":"Lectură"}],
+             "notes":[],"books":[],"lessCardsDecks":[{"id":10,"name":"Cuvinte"}],
+             "lessCardsCards":[{"id":11,"deckId":10,"front":"a","back":"b","due":20460,"interval":2,"reviews":1,
+                "stability":2.0,"difficulty":4.0,"lastReviewDay":20458,"lapses":0}],
+             "lessonDayClosures":[{"date":20459}],
+             "temporaryBellOverrides":[{"date":20458,"lessonMinutes":40,"breakMinutes":5}],
+             "scheduleChanges":[{"id":2,"date":20458,"class":"7A","lesson":1,"through":1,"kind":"ROOM_CHANGE",
+                "subject":"","room":"14","teacher":"","note":"","sourceText":"","createdAt":0}]}
+            """.utf8)
+        let preview = try PlannerBackup.decode(archive)
+        XCTAssertEqual(try file.load(), original, "Decoding a preview must not replace the current plan")
+        XCTAssertEqual(preview.lessons.first?.recurrence, .weekA)
+        XCTAssertEqual(preview.lessons.first?.teacher, "Prof.")
+        XCTAssertEqual(preview.homework.first?.steps.map(\.done), [true, false])
+        XCTAssertEqual(preview.homework.first?.kind, .exam)
+        XCTAssertEqual(preview.closedDays, [20_459])
+        XCTAssertEqual(preview.bellOverrides.first?.lessonMinutes, 40)
+        XCTAssertEqual(preview.scheduleChanges.first?.room, "14")
+        XCTAssertFalse(file.hasRecoverySnapshot)
+
+        try file.restore(preview)
+        let reopened = PlannerFile(url: file.url)
+        XCTAssertEqual(try reopened.load(), preview)
+        XCTAssertTrue(reopened.hasRecoverySnapshot)
+        XCTAssertEqual(try reopened.restorePrevious(), original)
+        XCTAssertEqual(try reopened.load(), original)
+        XCTAssertEqual(try reopened.restorePrevious(), preview)
+    }
+
+    func testRecoveryWriteFailureLeavesCurrentFileIntact() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = PlannerFile(url: folder.appendingPathComponent("Planner.json"))
+        var original = PlannerData()
+        original.subjects = [.init(id: 1, name: "Existing")]
+        try file.save(original)
+        try FileManager.default.createDirectory(at: file.url.appendingPathExtension("pre-restore"),
+                                                withIntermediateDirectories: false)
+        XCTAssertThrowsError(try file.restore(PlannerData()))
+        XCTAssertEqual(try file.load(), original)
+    }
+
     func testExplicitHomeworkPageReferencesRequireAPageLabel() {
         XCTAssertEqual(PlannerAssignmentReference.firstPage(in: "Страница 55, упражнение 2"), 55)
         XCTAssertEqual(PlannerAssignmentReference.firstPage(in: "Rezolvă pagina 12, ex. 4"), 12)
@@ -96,7 +152,7 @@ final class PlannerCompatibilityTests: XCTestCase {
         XCTAssertEqual(try plannerFile.load(), planner)
         XCTAssertThrowsError(try PlannerBackup.decode(Data(String(repeating: "[", count: 17).utf8)))
         XCTAssertThrowsError(try PlannerBackup.decode(Data("""
-            {"format":"lesson-backup-encrypted","version":1}
+            {"format":"lesson-encrypted-backup","version":1}
             """.utf8))) { XCTAssertEqual($0 as? PlannerError, .unsupportedBackup) }
     }
 }

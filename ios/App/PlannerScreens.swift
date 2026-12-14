@@ -420,6 +420,7 @@ private struct PlannerAssignmentRow: View {
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("lesson.planner.assignment.\(assignment.id)")
                 if let page = PlannerAssignmentReference.firstPage(in: assignment.text) {
                     NavigationLink {
                         LibraryScreen(language: language, requestedPage: page)

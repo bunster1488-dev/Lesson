@@ -5,11 +5,14 @@ import SwiftUI
 struct LessonLiveScreen: View {
     let store: PlannerStore
     let language: LessonLanguage
-    @State private var current: Activity<LessonLiveAttributes>?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showing: LiveLesson?
+    @State private var changing = false
     @State private var error: String?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            let lesson = liveLesson(at: timeline.date)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     LessonHeading(title: "Lesson Live", subtitle: language.text(
@@ -21,30 +24,33 @@ struct LessonLiveScreen: View {
                             "Activează Activitățile live pentru Lesson în Configurări.",
                             "Enable Live Activities for Lesson in Settings."))
                             .foregroundStyle(LessonStyle.muted)
-                    } else if let current, current.content.state.end > timeline.date {
-                        row(subject: current.attributes.subject, room: current.content.state.room)
-                    } else if case let .active(lesson, _, _) = store.lessonContext(on: timeline.date) {
-                        row(subject: lesson.subject.name, room: lesson.lesson.room)
-                        Button(language.text("Показать урок", "Afișează lecția", "Show lesson")) {
-                            Task { await start(lesson, at: timeline.date) }
+                    } else if let lesson {
+                        row(subject: lesson.subject, room: lesson.state.room)
+                        if showing == lesson {
+                            Button(language.text("Завершить показ", "Oprește afișarea", "End Live Activity")) {
+                                Task { await apply(.stop) }
+                            }
+                            .buttonStyle(LessonAction())
+                        } else {
+                            Button(language.text("Показать урок", "Afișează lecția", "Show lesson")) {
+                                Task { await apply(.show(lesson)) }
+                            }
+                            .buttonStyle(LessonAction(selected: true))
                         }
-                        .buttonStyle(LessonAction(selected: true))
                     } else {
                         Text(language.text("Сейчас нет активного урока.", "Nicio lecție activă acum.", "No lesson in progress."))
                             .foregroundStyle(LessonStyle.muted)
-                    }
-                    if current != nil {
-                        Button(language.text("Завершить показ", "Oprește afișarea", "End Live Activity")) {
-                            Task { await stop() }
-                        }
-                        .buttonStyle(LessonAction())
                     }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
                 .padding(20)
             }
+            .disabled(changing)
+            .task(id: Refresh(tick: Int(timeline.date.timeIntervalSinceReferenceDate / 30),
+                              phase: scenePhase, lesson: lesson)) {
+                await apply(.refresh)
+            }
         }
-        .task { current = Activity<LessonLiveAttributes>.activities.first }
     }
 
     private func row(subject: String, room: String) -> some View {
@@ -56,26 +62,56 @@ struct LessonLiveScreen: View {
         .modifier(LessonField())
     }
 
-    private func start(_ lesson: PlannerScheduledLesson, at now: Date) async {
-        let calendar = Calendar.current
-        let day = calendar.startOfDay(for: now)
-        guard let start = calendar.date(byAdding: .minute, value: lesson.lesson.startMinute, to: day),
-              let end = calendar.date(byAdding: .minute, value: lesson.lesson.duration, to: start),
-              end > Date.now else { return }
-        await stop()
-        do {
-            let content = ActivityContent(state: LessonLiveAttributes.ContentState(
-                start: start, end: end, room: lesson.lesson.room), staleDate: end)
-            current = try Activity.request(attributes: LessonLiveAttributes(subject: lesson.subject.name),
-                                           content: content, pushType: nil)
-        } catch { self.error = error.localizedDescription }
+    private struct LiveLesson: Equatable {
+        let subject: String
+        let state: LessonLiveAttributes.ContentState
     }
 
-    private func stop() async {
-        error = nil
-        for activity in Activity<LessonLiveAttributes>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
+    private struct Refresh: Equatable {
+        let tick: Int
+        let phase: ScenePhase
+        let lesson: LiveLesson?
+    }
+
+    private enum Action { case refresh, stop, show(LiveLesson) }
+
+    private func liveLesson(at date: Date) -> LiveLesson? {
+        guard case let .active(entry, _, _) = store.lessonContext(on: date),
+              let timing = LessonLiveTiming(for: entry.lesson, at: date) else { return nil }
+        return LiveLesson(subject: entry.subject.name,
+                          state: .init(start: timing.start, end: timing.end, room: entry.lesson.room))
+    }
+
+    @MainActor private func apply(_ action: Action) async {
+        guard scenePhase == .active, !changing else { return }
+        changing = true
+        defer { changing = false }
+
+        var expected = liveLesson(at: .now)
+        switch action {
+        case .stop: expected = nil; error = nil
+        case .show: error = nil
+        case .refresh: break
         }
-        current = nil
+        var matched: LiveLesson?
+        for activity in Activity<LessonLiveAttributes>.activities {
+            if matched == nil, let expected, activity.activityState == .active,
+               activity.attributes.subject == expected.subject, activity.content.state == expected.state {
+                matched = expected
+            } else {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        showing = matched
+
+        // A tap near the bell must never start the next lesson on the user's behalf.
+        guard case let .show(lesson) = action, matched == nil, scenePhase == .active,
+              liveLesson(at: .now) == lesson else { return }
+        do {
+            let content = ActivityContent(state: lesson.state, staleDate: lesson.state.end)
+            _ = try Activity.request(attributes: LessonLiveAttributes(subject: lesson.subject),
+                                     content: content, pushType: nil)
+            showing = lesson
+        } catch { self.error = error.localizedDescription }
     }
 }

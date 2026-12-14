@@ -18,19 +18,23 @@ jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Xcode project generator
         run: brew install xcodegen
       - name: Test Swift core and iOS Simulator
-        run: bash ios/scripts/verify-simulator.sh
+        run: bash ios/scripts/verify-simulator.sh "${{ matrix.device }}"
       - name: Upload iOS Simulator build and test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: lesson-ios-simulator
+          name: lesson-ios-simulator-${{ matrix.device }}
           path: |
             ios/DerivedData/Build/Products/Debug-iphonesimulator/Lesson.app
-            ios/DerivedData/Verification.*/Lesson.xcresult
+            ios/DerivedData/Verification.*/
           if-no-files-found: warn
           retention-days: 14

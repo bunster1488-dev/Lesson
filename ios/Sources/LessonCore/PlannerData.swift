@@ -141,7 +141,8 @@ public enum PlannerBackup {
         }
     }
 
-    public static func read(_ url: URL) throws -> Data {
+    public static func read(_ url: URL, maxBytes: Int = PlannerBackup.maxBytes) throws -> Data {
+        guard (1..<Int.max).contains(maxBytes) else { throw PlannerError.exceededLimit }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var result = Data()
@@ -152,7 +153,7 @@ public enum PlannerBackup {
         return result
     }
 
-    private static func checkDepth(_ bytes: Data) throws {
+    static func checkDepth(_ bytes: Data) throws {
         var depth = 0
         var quoted = false
         var escaped = false
@@ -221,6 +222,32 @@ public struct PlannerFile: Sendable {
         self.url = url
     }
 
+    private var recoveryURL: URL {
+        url.appendingPathExtension("pre-restore")
+    }
+
+    public var hasRecoverySnapshot: Bool {
+        FileManager.default.fileExists(atPath: recoveryURL.path)
+    }
+
+    /// Used only for confirmed replacements, not routine planner edits.
+    public func restore(_ next: PlannerData) throws {
+        let replacement = try PlannerBackup.encode(next)
+        let previous = try PlannerBackup.encode(load())
+        try write(previous, to: recoveryURL)
+        guard try PlannerBackup.read(recoveryURL) == previous else {
+            throw PlannerError.existingDataUnavailable
+        }
+        try write(replacement, to: url)
+    }
+
+    /// Replaces the current plan with the prior one, keeping the current plan as the new recovery copy.
+    public func restorePrevious() throws -> PlannerData {
+        let previous = try PlannerBackup.decode(PlannerBackup.read(recoveryURL))
+        try restore(previous)
+        return previous
+    }
+
     public func load() throws -> PlannerData {
         do {
             return try PlannerBackup.decode(PlannerBackup.read(url))
@@ -230,8 +257,11 @@ public struct PlannerFile: Sendable {
     }
 
     public func save(_ data: PlannerData) throws {
-        let bytes = try PlannerBackup.encode(data)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try bytes.write(to: url, options: .atomic)
+        try write(PlannerBackup.encode(data), to: url)
+    }
+
+    private func write(_ bytes: Data, to destination: URL) throws {
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: destination, options: .atomic)
     }
 }

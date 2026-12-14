@@ -4,7 +4,12 @@ import SwiftUI
 
 extension URL {
     static var lessonStudyDirectory: URL {
-        applicationSupportDirectory.appendingPathComponent("LessonStudy", isDirectory: true)
+        #if DEBUG && targetEnvironment(simulator)
+        if let test = LessonSmokeFixtures.directory {
+            return test.appendingPathComponent("Study", isDirectory: true)
+        }
+        #endif
+        return applicationSupportDirectory.appendingPathComponent("LessonStudy", isDirectory: true)
     }
 }
 

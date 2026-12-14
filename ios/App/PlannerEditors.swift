@@ -80,6 +80,7 @@ struct PlannerRecordEditor: View {
                         .tint(LessonStyle.muted)
                     Spacer()
                     Button(language.text("Сохранить", "Salvează", "Save")) { save() }
+                        .accessibilityIdentifier("lesson.planner.save")
                         .buttonStyle(LessonAction(selected: true))
                         .disabled(store.subject(subjectId) == nil || store.loadError != nil)
                 }
@@ -128,7 +129,7 @@ struct PlannerRecordEditor: View {
     }
 
     @ViewBuilder private var assignmentFields: some View {
-        PlannerTextInput(label: language.text("Задание", "Sarcină", "Assignment"), text: $text, multiline: true)
+        PlannerTextInput(label: language.text("Задание", "Sarcină", "Assignment"), text: $text, multiline: true, fieldID: "lesson.planner.assignmentText")
         Toggle(language.text("Указать срок", "Adaugă termen", "Set a due date"), isOn: $hasDueDate)
             .toggleStyle(PlannerToggleStyle())
         if hasDueDate {
@@ -279,6 +280,7 @@ struct PlannerTextInput: View {
     let label: String
     @Binding var text: String
     var multiline = false
+    var fieldID: String? = nil
     var number = false
 
     var body: some View {
@@ -290,6 +292,7 @@ struct PlannerTextInput: View {
                 .lineLimit(multiline ? 3...8 : 1...1)
                 .tint(LessonStyle.accent)
                 .accessibilityLabel(label)
+                .accessibilityIdentifier(fieldID ?? label)
         }
         .plannerPanel()
     }
@@ -327,7 +330,8 @@ struct PlannerSubjectsScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
-                PlannerTextInput(label: language.text("Название предмета", "Numele materiei", "Subject name"), text: $name)
+                PlannerTextInput(label: language.text("Название предмета", "Numele materiei", "Subject name"),
+                                 text: $name, fieldID: "lesson.planner.subjectName")
                 HStack {
                     ForEach(colors, id: \.self) { color in
                         Button {

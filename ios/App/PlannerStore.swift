@@ -7,17 +7,24 @@ final class PlannerStore {
     private let file: PlannerFile
     private(set) var data: PlannerData
     private(set) var loadError: String?
+    private var hasRecoverySnapshot: Bool
     private(set) var timetable: PlannerTimetable
 
     init(url: URL? = nil) {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ??
             URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
                 .appendingPathComponent("Library/Application Support", isDirectory: true)
-        let location = url ?? appSupport
+        #if DEBUG && targetEnvironment(simulator)
+        let testURL = LessonSmokeFixtures.directory?.appendingPathComponent("Planner.json")
+        #else
+        let testURL: URL? = nil
+        #endif
+        let location = url ?? testURL ?? appSupport
             .appendingPathComponent("Lesson", isDirectory: true)
             .appendingPathComponent("Planner.json", isDirectory: false)
         let repository = PlannerFile(url: location)
         file = repository
+        hasRecoverySnapshot = repository.hasRecoverySnapshot
         do {
             let saved = try repository.load()
             data = saved
@@ -43,6 +50,25 @@ final class PlannerStore {
         try file.save(validated)
         data = validated
         timetable = PlannerTimetable(validated)
+    }
+
+    var canRestorePrevious: Bool { loadError == nil && hasRecoverySnapshot }
+
+    func restoreBackup(_ next: PlannerData) throws {
+        guard loadError == nil else { throw PlannerError.existingDataUnavailable }
+        try file.restore(next)
+        absorbRestore(next)
+    }
+
+    func restorePreviousBackup() throws {
+        guard loadError == nil else { throw PlannerError.existingDataUnavailable }
+        try absorbRestore(file.restorePrevious())
+    }
+
+    private func absorbRestore(_ next: PlannerData) {
+        data = next
+        timetable = PlannerTimetable(next)
+        hasRecoverySnapshot = file.hasRecoverySnapshot
     }
 
     func subject(_ id: Int64) -> PlannerSubject? {
