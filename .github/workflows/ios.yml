@@ -38,3 +38,26 @@ jobs:
             ios/DerivedData/Verification.*/
           if-no-files-found: warn
           retention-days: 14
+
+  device-preflight:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Xcode project generator
+        run: brew install xcodegen
+      - name: Archive for physical iOS devices without signing
+        run: bash ios/scripts/verify-device-archive.sh
+      - name: Upload diagnostic logs (not an installation package)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lesson-ios-device-diagnostics
+          path: |
+            ios/DerivedData/DevicePreflight.*/commit.txt
+            ios/DerivedData/DevicePreflight.*/xcode-version.txt
+            ios/DerivedData/DevicePreflight.*/xcodegen.log
+            ios/DerivedData/DevicePreflight.*/xcodebuild.log
+            ios/DerivedData/DevicePreflight.*/device-verification.txt
+          if-no-files-found: warn
+          retention-days: 14
