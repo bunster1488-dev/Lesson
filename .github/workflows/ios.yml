@@ -1,0 +1,36 @@
+name: iOS verification
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml', 'app/src/main/res/font/lesson_fold*', 'app/src/main/assets/licenses/lesson-fold-ofl.txt']
+  push:
+    branches: [main, 'codex/lesson-ios']
+    paths: ['ios/**', '.github/workflows/ios.yml', 'app/src/main/res/font/lesson_fold*', 'app/src/main/assets/licenses/lesson-fold-ofl.txt']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Xcode project generator
+        run: brew install xcodegen
+      - name: Test Swift core and iOS Simulator
+        run: bash ios/scripts/verify-simulator.sh
+      - name: Upload iOS Simulator build and test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lesson-ios-simulator
+          path: |
+            ios/DerivedData/Build/Products/Debug-iphonesimulator/Lesson.app
+            ios/DerivedData/Verification.*/Lesson.xcresult
+          if-no-files-found: warn
+          retention-days: 14

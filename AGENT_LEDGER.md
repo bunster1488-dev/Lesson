@@ -85,3 +85,10 @@ Dispatch follows current machine load and scope isolation. No lifetime dispatch 
 - Agent05 replacement /root/drawer_render_review: one real scoped read-only rendering review,2 relevant source files + intermediate screenshots; found Android12 sharp-copy path and edge-detail defect. No files changed or tests run by the reviewer. Root applied the common-base fix to both paths and ran3 passing API36 tests; final arm64 physical/Android12 qualification remains open.
 
 - Drawer density follow-up. `/root/drawer_translucency_review` completed one read-only rendering review of both blur paths and the pixel test. Identified the opaque base and the 95% tint as separate contributors, and recommended the previous tint and a stronger background visibility assertion. No agent edits or builds.
+
+## Lesson iOS · 14 декабря 2026
+
+- `ios_planner` перенёс планировщик, редактирование расписания, задания, оценки и импорт записей Android. Проверил пять сценариев ядра.
+- `ios_study` перенёс библиотеку PDF/TXT, LessCards, LessCalc, распознавание формул и отправку выбранной PDF-страницы в чат. Проверил восемь сценариев ядра и отдельно проверил интеграцию ресурсов и навигации по исходникам.
+- `ios_intelligence` перенёс чат с фото, Keychain, HTTPS-провайдеры и Smart Today. Проверил пять сценариев ядра до интеграции ссылки на страницу.
+- Основной агент интегрировал навигацию, Lesson Fold, заметки, сканер дневника, системные сигналы и Lesson Live. Сгенерировал Xcode-проект и перепроверил 23 теста ядра Swift. Проверка Apple SDK и исполнение UI-тестов остаются открытыми.
