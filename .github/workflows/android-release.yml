@@ -94,6 +94,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.sign.outputs.tag }}
         run: |
-          gh release create "$RELEASE_TAG" signed/*.apk signed/SHA256SUMS.txt \
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          assets=()
+          for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
+            apk="Lesson-${RELEASE_TAG#v}-$abi.apk"
+            assets+=("$apk" "$apk.idsig")
+          done
+          (cd signed && sha256sum "${assets[@]}") | cmp - signed/SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" "${assets[@]/#/signed/}" signed/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Lesson ${RELEASE_TAG#v}" --generate-notes --draft

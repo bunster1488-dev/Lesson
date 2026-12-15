@@ -39,7 +39,11 @@ Anyone can propose changes through a pull request. Android verification builds d
    - `LESSON_KEY_PASSWORD`: signing key password.
 3. Add the environment variable `LESSON_SIGNING_CERT_SHA256` with the certificate fingerprint from `keytool -list -v -keystore PATH -alias ALIAS`. Colons and uppercase are accepted.
 4. Bump `versionCode` and `versionName` in `app/build.gradle.kts` for a new update. Merge the change and run **Actions → Signed Android release → Run workflow** on `main`. Approve the signing job when prompted.
-5. Download `lesson-signed-apks`. The workflow verifies the signing certificate and ABI contents and writes `SHA256SUMS.txt` for the universal APK and the four smaller ABI-specific APKs. LessWear RPKs are built separately.
+5. Download `lesson-signed-apks`. The workflow verifies v2/v3 on each APK, verifies the matching v4 signature in its `.apk.idsig` file, and checks the same owner certificate and expected ABI contents. The artifact and the GitHub draft contain all five APKs, five matching sidecars and `SHA256SUMS.txt` for those ten files. LessWear RPKs are built separately.
+
+For a normal installation or in-app update, download only the APK. The v2 signature preserves Android 8 compatibility. The sidecar is for ADB incremental installation on supported Android 11 and later devices. Keep the matching `Lesson-<version>-<abi>.apk.idsig` next to its APK and run `adb install --incremental Lesson-<version>-<abi>.apk`. A sidecar is not an app and cannot be used with a different APK.
+
+To recheck a pair with Android Build Tools 35.0.0, run `apksigner verify --verbose --print-certs --v4-signature-file <name>.apk.idsig <name>.apk`. Require v2, v3 and v4 to each report `true` and compare the single certificate with the existing release certificate. A successful exit alone does not prove v4 verified. See [APK signature scheme v4](https://source.android.com/docs/security/features/apksigning/v4).
 
 ### GitHub authentication
 
@@ -51,7 +55,7 @@ Anyone can propose changes through a pull request. Android verification builds d
 
 1. Confirm the intended version and commit on `main`. Check whether tag `v<versionName>` or a draft already exists. Reuse the correct draft when retrying and stop to resolve any tag that points to another commit.
 2. Run **Signed Android release** with `draft_release: true` to create a draft. Compare the reviewed `docs/release-notes-<versionName>.md` with the copy bundled in the APK. Use the reviewed file to replace the generated draft description and apply the title format below. [GitHub CLI release edit](https://cli.github.com/manual/gh_release_edit)
-3. Compare the draft assets to the intended signed APKs and `SHA256SUMS.txt`. Confirm the package ID, version code, signature continuity and in-place update from the preceding release in the same installation channel. Attach separately built RPKs when the release includes LessWear. Identify the supported device and describe any unverified scenarios accurately.
+3. Compare the draft assets to the intended signed APKs, matching `.apk.idsig` files and `SHA256SUMS.txt`. Confirm the package ID, version code, signature continuity and in-place update from the preceding release in the same installation channel. Attach separately built RPKs when the release includes LessWear. Identify the supported device and describe any unverified scenarios accurately.
 4. After approval to publish, select the agreed stable or prerelease channel. Verify the public release URL and download the assets from GitHub to check their SHA-256 hashes. Give the user the verified release link, the appropriate APK or RPK link, and any installation caveats.
 
 Android accepts an in-place update when the installed package and signing certificate match, or a supported signing lineage permits the change. The published 8.52 APK uses the previous debug signing certificate. Choosing a different release key changes installation compatibility, so export an app backup before moving devices onto the new signing key. [Android update requirements](https://developer.android.com/google/play/app-updates).

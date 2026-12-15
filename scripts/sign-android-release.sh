@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+export LC_ALL=C
 
 input_dir="${1:?Provide the unsigned APK directory}"
 output_dir="${2:?Provide the signed APK directory}"
@@ -35,7 +36,7 @@ unset LESSON_KEYSTORE_BASE64
 mkdir -p "$output_dir"
 version=''
 version_code=''
-apk_names=()
+asset_names=()
 for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
     source_apk="$input_dir/app-$abi-release-unsigned.apk"
     [[ -f "$source_apk" ]]
@@ -61,10 +62,29 @@ for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
     [[ "$version" == "$apk_version" && "$version_code" == "$apk_version_code" ]]
     apk_name="Lesson-$version-$abi.apk"
     signed_apk="$output_dir/$apk_name"
+    idsig_file="$signed_apk.idsig"
     "$build_tools/apksigner" sign --ks "$keystore" --ks-key-alias "$LESSON_KEY_ALIAS" \
         --ks-pass env:LESSON_KEYSTORE_PASSWORD --key-pass env:LESSON_KEY_PASSWORD \
-        --v4-signing-enabled false --out "$signed_apk" "$aligned_apk"
-    certificate_report="$("$build_tools/apksigner" verify --print-certs "$signed_apk")"
+        --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled true \
+        --out "$signed_apk" "$aligned_apk"
+    if [[ ! -s "$idsig_file" ]]; then
+        printf 'Missing APK Signature Scheme v4 sidecar for %s\n' "$abi" >&2
+        exit 1
+    fi
+    # Build Tools 35.0.0 does not verify adjacent .idsig files implicitly.
+    # A mismatched sidecar can leave the command successful with v4=false.
+    certificate_report="$("$build_tools/apksigner" verify --verbose --print-certs \
+        --v4-signature-file "$idsig_file" "$signed_apk")"
+    for scheme in 2 3 4; do
+        if ! grep -Fxq "Verified using v$scheme scheme (APK Signature Scheme v$scheme): true" <<< "$certificate_report"; then
+            printf 'APK Signature Scheme v%s did not verify for %s\n' "$scheme" "$abi" >&2
+            exit 1
+        fi
+    done
+    if ! grep -Fxq 'Number of signers: 1' <<< "$certificate_report"; then
+        printf 'Expected exactly one signer for %s\n' "$abi" >&2
+        exit 1
+    fi
     if grep -Eq '^Signer #1 certificate DN: .*CN=Android Debug(,|$)' <<< "$certificate_report"; then
         printf 'The Android debug certificate cannot sign the stable release APKs\n' >&2
         exit 1
@@ -74,9 +94,9 @@ for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
         printf 'Unexpected signing certificate for %s\n' "$abi" >&2
         exit 1
     fi
-    apk_names+=("$apk_name")
+    asset_names+=("$apk_name" "$apk_name.idsig")
 done
-(cd "$output_dir" && sha256sum "${apk_names[@]}" > SHA256SUMS.txt)
+(cd "$output_dir" && sha256sum "${asset_names[@]}" > SHA256SUMS.txt)
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
 fi
