@@ -517,6 +517,34 @@ test('only a previously unseen valid part grants progress; duplicates never exte
   }
 })
 
+test('a timed-out schedule read is not an empty key, even if storage responds after a retry', () => {
+  const timers = new Map()
+  const runtime = {
+    module: { exports: {} }, require: require('node:module').createRequire(require.resolve('../src/common/schedule-link')),
+    setTimeout(callback, delay) { timers.set(callback, delay); return callback },
+    clearTimeout(callback) { timers.delete(callback) }
+  }
+  vm.runInNewContext(readFileSync(require.resolve('../src/common/schedule-link'), 'utf8'), runtime)
+  const { readSavedSchedule } = runtime.module.exports
+  const reads = []
+  const storage = { get({ success }) { reads.push(success) } }
+  const results = []
+  const report = (snapshot, missing) => results.push([snapshot, missing])
+  readSavedSchedule(storage, report)
+  readSavedSchedule(storage, report)
+  assert.equal(reads.length, 1)
+  assert.deepEqual([...timers.values()], [900])
+  const expire = [...timers.keys()][0]
+  expire()
+  assert.deepEqual(results, [[null, false], [null, false]])
+  readSavedSchedule(storage, report)
+  reads[0]('')
+  assert.equal(results.length, 2)
+  reads[1]('')
+  assert.deepEqual(results[2], [null, true])
+  assert.equal(timers.size, 0)
+})
+
 test('incomplete schedules have a single bounded cleanup timer that cannot clear a newer transfer', () => {
   const timers = new Map()
   const runtime = {

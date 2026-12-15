@@ -47,7 +47,7 @@ function loadPage(name, overrides = {}) {
     scheduleColor,
     peekSavedSchedule() { return null },
     rememberSchedule() {},
-    readSavedSchedule(_storage, callback) { callback(null) },
+    readSavedSchedule(_storage, callback) { callback(null, true) },
     require() { throw new Error('Unexpected module load') },
     router: { push() {}, back() {} },
     setTimeout: () => 1,
@@ -577,19 +577,95 @@ test('the clock counts seconds and consumes saved lessons in read-only mode', ()
   const lessons = JSON.stringify({ 5: [{ day: 5, subject: 'География', start: 620, end: 666 }] })
   const page = loadPage('clock', {
     Date: FakeDate,
-    storage: { get({ success }) { success(lessons) } },
+    readSavedSchedule,
+    storage: { get({ key, success }) { success(key === 'lesson-edited-week-v1' ? lessons : '') } },
     setTimeout(callback, delay) { if (delay === 140) read = callback; return 1 }
   })
   page.onShow()
   assert.equal(page.clockLabel, '11:00')
-  assert.equal(page.remainingLabel, '05:00')
+  assert.equal(page.remainingLabel, '')
   now += 1000
   page.tick()
-  assert.equal(page.remainingLabel, '04:59')
+  assert.equal(page.subjectLabel, '')
   read()
-  page.tick()
   assert.equal(page.subjectLabel, 'География')
   assert.equal(page.remainingLabel, '05:59')
+  now += 1000
+  page.tick()
+  assert.equal(page.remainingLabel, '05:58')
+})
+
+test('the cold clock waits for the dated copy without showing a fallback class, next row or progress', () => {
+  let now = new Date(2026, 11, 28, 9, 5).getTime()
+  let read, respond
+  const page = loadPage('clock', {
+    Date: class extends Date { static now() { return now } },
+    readSavedSchedule,
+    storage: { get({ key, success }) {
+      if (key === 'lesson-dated-schedule-v1') respond = success
+      else success('')
+    } },
+    setTimeout(callback, delay) { if (delay === 140) read = callback; return 1 }
+  })
+  page.onShow()
+  assert.equal(page.clockLabel, '09:05')
+  assert.equal(page.subjectLabel, '')
+  assert.equal(page.nextLabel, '')
+  assert.equal(page.remainingLabel, '')
+  assert.equal(page.showProgress, false)
+  assert.equal(page.phaseLabel, 'Загрузка…')
+  read()
+  page.applyAppearance({ appearance: { language: 'ro', theme: 'dark' } }, 7)
+  assert.equal(page.phaseLabel, 'Se încarcă…')
+  page.applyAppearance({ appearance: { language: 'en', theme: 'dark' } }, 8)
+  assert.equal(page.phaseLabel, 'Loading…')
+  now += 61000
+  page.tick()
+  assert.equal(page.clockLabel, '09:06')
+  assert.equal(page.phaseLabel, 'Read failed')
+  page.applyAppearance({ appearance: { language: 'ro', theme: 'dark' } }, 9)
+  assert.equal(page.phaseLabel, 'Citire eșuată')
+  assert.equal(page.subjectLabel, '')
+  const body = JSON.stringify({ date: '2026-12-24', timezone: 'Europe/Chisinau',
+    days: Array.from({ length: 7 }, (_, i) => ({ date: '2026-12-' + (24 + i), closed: i > 0, lessons: [] })) })
+  respond(JSON.stringify({ revision: 8, body, checksum: checksum(body) }))
+  assert.equal(page.phaseLabel, page.labels.closed)
+  assert.equal(page.subjectLabel, '')
+  assert.equal(page.remainingLabel, '')
+  page.onHide()
+})
+
+test('an unreadable dated copy is not permission to substitute the offline school week', () => {
+  for (const outcome of ['failed', 'corrupt', 'local-failed', 'local-stalled']) {
+    let now = new Date(2027, 0, 11, 9, 5).getTime()
+    let read
+    const reads = []
+    const page = loadPage('clock', {
+      Date: class extends Date { static now() { return now } },
+      readSavedSchedule,
+      storage: { get({ key, success, fail }) {
+        reads.push(key)
+        if (key === 'lesson-edited-week-v1') {
+          if (outcome === 'local-failed') fail()
+          return
+        }
+        if (key !== 'lesson-dated-schedule-v1' || outcome.startsWith('local-')) success('')
+        else if (outcome === 'failed') fail()
+        else success('bad cache')
+      } },
+      setTimeout(callback, delay) { if (delay === 140) read = callback; return 1 }
+    })
+    page.onShow()
+    read()
+    now += 2000
+    page.tick()
+    assert.equal(reads.includes('lesson-edited-week-v1'), outcome.startsWith('local-'))
+    assert.equal(page.phaseLabel, 'Сбой чтения')
+    assert.equal(page.subjectLabel, '')
+    assert.equal(page.remainingLabel, '')
+    assert.equal(page.showProgress, false)
+    page.onHide()
+  }
 })
 
 test('first launch shows the clock immediately and uses the old snapshot for the body theme', () => {
@@ -944,8 +1020,15 @@ test('a palette callback from a previous show cannot update the reopened clock',
 test('progress bar follows the current lesson and break and clears outside either interval', () => {
   let now = new Date(2026, 11, 4, 10, 42, 30).getTime()
   class FakeDate extends Date { static now() { return now } }
-  const page = loadPage('clock', { Date: FakeDate })
+  let read
+  const page = loadPage('clock', {
+    Date: FakeDate,
+    readSavedSchedule,
+    storage: { get({ success }) { success('') } },
+    setTimeout(callback, delay) { if (delay === 140) read = callback; return 1 }
+  })
   page.onShow()
+  read() // Both records are absent; the offline weekly timetable now applies.
   assert.equal(page.showProgress, true)
   assert.equal(page.progressPercent, 50)
   assert.equal(page.remainingLabel, '22:30')

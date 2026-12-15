@@ -136,7 +136,7 @@ function rememberSchedule(app, snapshot) {
 
 function readSavedSchedule(storage, callback) {
   if (scheduleCache && scheduleCache.storage === storage) {
-    callback(scheduleCache.snapshot)
+    callback(scheduleCache.snapshot, false)
     return
   }
   const active = scheduleReads.get(storage)
@@ -157,10 +157,13 @@ function readSavedSchedule(storage, callback) {
       scheduleCache = { storage, snapshot }
     }
     const latest = scheduleCache && scheduleCache.storage === storage ? scheduleCache.snapshot : null
-    callbacks.forEach(waiter => { try { waiter(latest) } catch (_) {} })
+    // A missing storage key succeeds with ''. Corrupt data, failure or a timeout
+    // must not be interpreted as permission to replace a dated copy with a local week.
+    const missing = !latest && raw === ''
+    callbacks.forEach(waiter => { try { waiter(latest, missing) } catch (_) {} })
   }
   try {
-    storage.get({ key: SNAPSHOT_KEY, success: finish, fail: () => finish(null) })
+    storage.get({ key: SNAPSHOT_KEY, default: '', success: finish, fail: () => finish(null) })
   } catch (_) { finish(null) }
 }
 
