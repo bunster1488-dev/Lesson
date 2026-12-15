@@ -8,7 +8,7 @@
   <title>Lesson — твой день по расписанию</title>
   <link rel="icon" href="./assets/lesson.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./styles.df9d4af7.css">
+  <link rel="stylesheet" href="./styles.5e6a261f.css">
   <script src="./script.d4c63931.js" defer></script>
 </head>
 <body>
@@ -101,25 +101,111 @@
     </div>
   </section>
 
-  <section class="more" id="features" aria-labelledby="more-title">
-    <div class="more-head">
-      <p class="eyebrow"><span></span> Учебные инструменты</p>
-      <h2 id="more-title">Не только расписание.</h2>
-      <p>Задания, оценки и учебники в одном месте.</p>
+  <section class="more feature-catalog" id="features" aria-labelledby="more-title">
+    <div class="catalog-heading">
+      <p class="eyebrow"><span></span> Lesson 9.14 / Android</p>
+      <h2 id="more-title">От снимка до повторения.</h2>
+      <p>Три учебных инструмента: разобрать задачу, перенести записи из дневника и повторить то, что не запомнилось.</p>
     </div>
-    <div class="feature-list">
-      <details>
-        <summary><span>01</span><strong>Задания</strong></summary>
-        <p>Записывай домашние задания по предметам и отмечай выполненные, чтобы видеть, что ещё осталось.</p>
-      </details>
-      <details>
-        <summary><span>02</span><strong>Оценки</strong></summary>
-        <p>Добавляй оценки и проверяй, как меняется средний балл по каждому предмету.</p>
-      </details>
-      <details>
-        <summary><span>03</span><strong>Учебники PDF</strong></summary>
-        <p>Добавляй PDF в библиотеку Lesson, открывай учебник и переходи на нужную страницу.</p>
-      </details>
+
+    <div class="tool-cards">
+      <article class="tool-card">
+        <figure class="tool-visual tool-visual-math">
+          <span class="tool-tag" aria-hidden="true">01 / ВЫЧИСЛЕНИЕ</span>
+          <div class="tool-preview"><img src="./assets/lesscalc-preview.webp" width="275" height="458" alt="Разбор примера (8 + 4) × 3 в LessCalc: результат 36 и раздел шагов решения." loading="lazy" decoding="async"></div>
+          <figcaption>Настоящий экран · Lesson 8.110</figcaption>
+        </figure>
+        <div class="tool-copy">
+          <h3>LessCalc</h3>
+          <p>Введи формулу, сфотографируй пример или выбери его из фото либо PDF. Проверь распознанный ввод, затем посмотри решение по шагам и график, если он доступен для задачи.</p>
+          <p class="tool-route">Меню → Калькулятор → Решить задачу</p>
+        </div>
+      </article>
+      <article class="tool-card">
+        <figure class="tool-visual tool-visual-scan">
+          <span class="tool-tag" aria-hidden="true">02 / РАСПОЗНАВАНИЕ</span>
+          <div class="scan-example" aria-hidden="true">
+            <svg viewBox="0 0 80 64" width="80" height="64" fill="none" aria-hidden="true">
+              <path d="M7 18V7h14m38 0h14v11m0 28v11H59m-38 0H7V46" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path d="M26 20h29m-29 9h29m-29 9h20m-20 9h24" stroke="#c1b7ae" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span>Фото → Черновик</span>
+          </div>
+          <figcaption>Схема сканирования, не скриншот</figcaption>
+        </figure>
+        <div class="tool-copy">
+          <h3>Сканер дневника</h3>
+          <p>Сними страницу с домашними заданиями. Сканер предложит записи расписания, задания и оценки. Исправь текст и выбери, что сохранить. Фото отдельного математического примера разбирается в LessCalc.</p>
+          <p class="tool-route">Меню → Сканировать дневник</p>
+        </div>
+      </article>
+      <article class="tool-card">
+        <figure class="tool-visual tool-visual-cards">
+          <span class="tool-tag" aria-hidden="true">03 / ПОВТОРЕНИЕ</span>
+          <div class="tool-preview"><img src="./assets/lesscards-preview.webp" width="430" height="398" alt="Экран LessCards с приглашением создать первую колоду." loading="lazy" decoding="async"></div>
+          <figcaption>Настоящий экран · Lesson 8.23</figcaption>
+        </figure>
+        <div class="tool-copy">
+          <h3>LessCards</h3>
+          <p>Создавай колоды, сохраняй трудные шаги из LessCalc и переноси карточки из учебного набора. Проверяй себя, оценивай ответ и получай следующую дату повтора.</p>
+          <p class="tool-route">Меню → LessCards</p>
+        </div>
+      </article>
+    </div>
+    <p class="catalog-caption">Другие реальные экраны приложения — в <a href="#interactive">демо</a>.</p>
+
+    <div class="catalog-directory">
+      <div class="directory-heading"><p class="eyebrow"><span></span> Каталог возможностей</p><h3>Что ещё умеет Lesson</h3><p>Открой нужный раздел. Расписание, задания и заметки не требуют подключения ИИ.</p></div>
+      <div class="feature-list">
+        <details>
+          <summary><span>01</span><strong>Сегодня, расписание и календарь</strong></summary>
+          <p>Текущий и следующий урок, кабинеты, звонки, перемены и таймер «Режима урока». Недельное расписание, календарь, разовые и регулярные дополнительные занятия, замены, отмены, каникулы и режим «Я болею сегодня».</p>
+        </details>
+        <details>
+          <summary><span>02</span><strong>План: домашние задания и контрольные</strong></summary>
+          <p>Сроки и приоритеты, вложения, чек-листы, поиск и группировка. Отметку о выполнении можно отменить. Отдельные списки для важных, просроченных и выполненных. Из карточки можно перейти к странице учебника или, с настроенным ИИ, к подготовке к контрольной.</p>
+        </details>
+        <details>
+          <summary><span>03</span><strong>Успехи и LessNotes</strong></summary>
+          <p>Журнал оценок, шкала 5 или 10, средний балл и учебная статистика. LessNotes рассчитывает прогноз и помогает понять, какие оценки нужны для цели.</p>
+        </details>
+        <details>
+          <summary><span>04</span><strong>Библиотека, PDF и заметки</strong></summary>
+          <p>Импорт PDF и TXT, история чтения, поиск по текстовому слою и переход к страницам. Локальные заметки с фото, учебными ссылками и экспортом текста в PDF.</p>
+        </details>
+        <details>
+          <summary><span>05</span><strong>Калькулятор и математический разбор</strong></summary>
+          <p>Обычный калькулятор со скобками, процентами и историей. LessCalc решает поддерживаемые уравнения и неравенства офлайн, строит графики, позволяет сохранить разбор и отправить шаг в LessCards. Не любой тип формулы поддерживается.</p>
+        </details>
+        <details>
+          <summary><span>06</span><strong>Сканер дневника и подтверждение импорта</strong></summary>
+          <p>В локальном режиме фотографии остаются на телефоне. Можно выбрать настроенный облачный режим. Перед импортом проверь и исправь распознавание, особенно рукопись, и выбери нужные записи.</p>
+        </details>
+        <details>
+          <summary><span>07</span><strong>Чат с ИИ и помощник по уроку</strong></summary>
+          <p>Учебные беседы с выбранными источниками, фото и страницами PDF. Помощник открывается из урока, предлагает вопросы по теме и показывает источники, когда они есть. Нужна совместимая локальная модель или настроенный облачный провайдер. Фото и страницы как изображения требуют модели с поддержкой изображений; облачным режимам нужен интернет.</p>
+        </details>
+        <details>
+          <summary><span>08</span><strong>Study Pack, LessCards и Smart Today</strong></summary>
+          <p>Учебные наборы с конспектами, карточками и тренировками. LessCards составляет очередь интервальных повторов. Smart Today помогает собрать план на день и запустить учебные действия. Для генерации нужна настроенная модель; сохранённые материалы и повторение карточек доступны офлайн.</p>
+        </details>
+        <details>
+          <summary><span>09</span><strong>AlarmLess, LessUpdate и уведомления</strong></summary>
+          <p>Будильники, напоминания о заданиях и школьных событиях, повторение карточек через уведомления. В режиме урока доступны тихий режим и Live Update на совместимом Android. Уведомления, точность будильников и работа в фоне зависят от разрешений и настроек системы.</p>
+        </details>
+        <details>
+          <summary><span>10</span><strong>Виджеты, оформление и обучение</strong></summary>
+          <p>Настраиваемые модули «Сегодня» и виджеты Android. Светлая, тёмная и AMOLED-темы, выбор акцента и обоев, настройки вибрации и уменьшения движения. Языки: русский, română и English. Есть обучение и быстрый доступ к учебным действиям.</p>
+        </details>
+        <details>
+          <summary><span>11</span><strong>Данные, резервные копии и обновления</strong></summary>
+          <p>Основные учебные записи хранятся на устройстве; их можно экспортировать и восстановить из резервной копии. Совместимые Android-обновления проверяются в «Настройки → Обновления».</p>
+        </details>
+        <details>
+          <summary><span>12</span><strong>LessWear на браслете</strong></summary>
+          <p>Для Xiaomi Smart Band 9 Pro CN: часы, урок, кабинет, таймер и последнее принятое расписание без телефона. Можно передавать учебные материалы, работать с заметками и карточками, отправлять вопросы ИИ на телефон. Для обмена нужны совместимые APK и Direct RPK, привязка в Mi Fitness и разрешения. Bluetooth-обмен именно этой пары на физическом браслете ещё не подтверждён.</p>
+        </details>
+      </div>
     </div>
   </section>
   <section class="callout" aria-labelledby="download-title">
@@ -134,6 +220,9 @@
     </div>
   </section>
 </main>
-<footer class="shell foot"><span>Lesson / Для учебного дня</span><a href="https://github.com/bunster1488-dev/Lesson">Проект на GitHub ↗</a></footer>
+<footer class="shell foot"><span>Lesson / Для учебного дня</span><nav class="site-links" aria-label="Ссылки Lesson">
+  <a href="https://github.com/bunster1488-dev/Lesson">Проект на GitHub ↗</a>
+  <a href="https://t.me/LessTelegram">Канал в Telegram ↗</a>
+</nav></footer>
 </body>
 </html>
