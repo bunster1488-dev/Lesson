@@ -1,0 +1,24 @@
+/* Real shaded meshes share the gallery camera and answer no input themselves. */
+.fg-artwork>[data-mesh-canvas]{
+  display:block;position:absolute;inset:0;width:100%;height:100%;
+  opacity:0;pointer-events:none;z-index:1
+}
+.fg-artwork[data-mesh-ready]>[data-mesh-canvas]{opacity:var(--mesh-blend,1)}
+.fg-artwork[data-mesh-ready] [data-art]>.fg-face{opacity:calc(1 - var(--mesh-blend,1))}
+.fg [data-mesh-inspect]{
+  margin:.28rem auto .1rem;min-height:2.75rem;padding:.35rem .9rem;
+  color:var(--accent);background:transparent;border:1px solid #64775678;border-radius:99rem;
+  font-size:.78rem;cursor:pointer
+}
+.fg [data-mesh-inspect]:hover,.fg [data-mesh-inspect][aria-pressed=true]{background:#25331f}
+.fg [data-mesh-hint]{max-width:35ch;margin:.3rem auto .45rem;color:var(--sub);font-size:.71rem;text-align:center}
+.fg[data-inspecting] .fg-controls{visibility:hidden}
+.fg[data-inspecting] .fg-artwork [data-art]{cursor:grab}
+.fg[data-inspecting] .fg-artwork [data-art]:active{cursor:grabbing}
+.fg[data-inspecting] .fg-intro [data-move]{visibility:hidden}
+@media(forced-colors:active),(prefers-reduced-motion:reduce){
+  .fg-artwork>[data-mesh-canvas]{display:none}
+  .fg-artwork[data-mesh-ready] [data-art]>.fg-face{opacity:1}
+}
+/* During model inspection, the transparent geometry-demo SVG must not steal its drag. */
+.fg[data-inspecting] .fg-artwork [data-art]>.fg-face{pointer-events:none}

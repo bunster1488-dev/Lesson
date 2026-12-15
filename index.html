@@ -43,9 +43,9 @@
   <link rel="stylesheet" href="./objects.b3ef18bd.css">
   <link rel="stylesheet" href="./calculator.54cd8054.css">
   <script src="./calculator.24030aba.js" defer></script>
-  <link rel="stylesheet" href="./volume.0bb930bd.css">
-  <script src="./volume.2e1fbe0f.js" defer></script>
-  <script src="./objects.320ed263.js" defer></script>
+  <link rel="stylesheet" href="./mesh-stage.d6cd3f32.css">
+  <script src="./mesh-engine.36d5394d.js" defer></script>
+  <script src="./objects.e9207a03.js" defer></script>
   <script src="./demo-beats.197dbba1.js" defer></script>
   <link rel="stylesheet" href="./hero-atmosphere.991d845d.css">
   <link rel="stylesheet" href="./hero-chassis.55ff47d7.css">
@@ -177,7 +177,7 @@
           <div class="fg-panel" id="fg-panel">
             <div class="fg-stage" role="group" aria-roledescription="карусель" aria-label="Интерактивные предметы Lesson">
               <div class="fg-orbit" aria-hidden="true"></div>
-              <div class="fg-artwork"></div>
+              <div class="fg-artwork"><canvas data-mesh-canvas aria-hidden="true"></canvas></div>
               <div class="fg-live-calculator" hidden></div>
             </div>
             <div class="fg-intro">
@@ -195,6 +195,8 @@
                 <a href="#catalog" data-fg-skip>К каталогу ↓</a>
               </div>
               <button type="button" data-calc-mode hidden>Разобрать пример</button>
+              <button type="button" data-mesh-inspect aria-pressed="false" hidden>Повернуть модель</button>
+              <p data-mesh-hint hidden>Крути пальцем или стрелками на клавиатуре.</p>
               <div class="fg-controls" hidden>
                 <div class="fg-turns" role="group" aria-label="Вращение фигуры" hidden>
                   <button type="button" data-lgm-turn="left" aria-label="Повернуть влево">←</button>
