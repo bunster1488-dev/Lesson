@@ -1,0 +1,171 @@
+
+/* The control artwork is a real hit-tested plane, not a dialog layer. */
+.fg[data-cockpit-open] .fg-stop{display:block}
+.fg[data-cockpit-open] .fg-head{position:relative;inset:auto;width:100%;margin:0}
+.fg[data-cockpit-open] .fg-panel{display:block}
+.fg[data-cockpit-open] .fg-intro,
+.fg[data-cockpit-open] .fg-links,
+.fg[data-cockpit-open] .fg-disclaimer{display:none}
+.fg[data-cockpit-open] .fg-stage{width:min(var(--fg-viewport,100vw),99rem);overflow:clip}
+.fg[data-cockpit-open] .fg-artwork{
+  height:min(calc(100svh - 64px),720px);
+  min-height:min(280px,calc(100svh - 64px));
+}
+.fg[data-cockpit-open] .fg-artwork [data-art]{cursor:default}
+.fg[data-cockpit-open][data-scene-id=geometry] .fg-artwork [data-art]{cursor:grab}
+.fg-cockpit-layer{
+  position:absolute;inset:0;pointer-events:none;z-index:150;
+}
+.fg-cockpit-layer[hidden],.fg-cockpit-plane[hidden],.fg-cockpit-plane [hidden]{display:none!important}
+.fg-cockpit-plane{
+  position:absolute;inset:0 auto auto 0;transform-origin:0 0;
+  backface-visibility:hidden;display:grid;align-content:center;gap:.38rem;
+  overflow:clip;pointer-events:auto;container:cockpit / inline-size;
+  box-sizing:border-box;min-width:0;min-height:0;
+  color:#f2f2df;background:#182119;
+  font:500 15px/1.25 var(--font);font-optical-sizing:auto;
+  overflow-wrap:anywhere;isolation:isolate;
+}
+.fg-cockpit-plane[data-cockpit-slot=main]{border-radius:8px;padding:clamp(7px,3cqw,14px)}
+.fg-cockpit-plane[data-cockpit-finish=glass]{
+  background:linear-gradient(148deg,#273528,#17271e 54%,#132018);
+  border:1px solid #7b947052;
+}
+.fg-cockpit-plane[data-cockpit-finish=metal]{
+  background:linear-gradient(175deg,#353d33,#282f26 50%,#2e382d);
+  border:1px solid #97a19768;
+}
+.fg-cockpit-plane[data-cockpit-finish=dial]{
+  background:radial-gradient(ellipse at 50% 28%,#363d2f,#212b20 72%);
+  border-radius:17%;border:1px solid #8c977766;
+}
+.fg-cockpit-plane[data-cockpit-finish=card],
+.fg-cockpit-plane[data-cockpit-finish=paper]{
+  color:#20281d;background:linear-gradient(133deg,#e7e0bd,#d3d2a9);
+  border:1px solid #84936c;--accent:#385637;--sub:#404633;
+}
+.fg-cockpit-plane[data-cockpit-finish=glass]:focus-within{border-color:#a4be8475}
+.fg-cockpit-plane p{margin:0}
+.fg-cockpit-plane input,.fg-cockpit-plane select,.fg-cockpit-plane textarea{
+  box-sizing:border-box;max-width:100%;min-width:0;min-height:46px;width:100%;margin:0;
+  padding:.45rem .58rem;border-radius:7px;border:1px solid #657762;
+  background:#101c15;color:#edf2d9;font:inherit;
+}
+.fg-cockpit-plane input[type=checkbox],.fg-cockpit-plane input[type=radio]{width:auto;min-height:0}
+.fg-cockpit-plane button{
+  min-height:46px;line-height:1.13;padding:.36rem .56rem;
+  border-radius:7px;border:1px solid #8694767a;background:#344a33;
+  color:#e5f6cb;font:650 15px/1.13 var(--font);cursor:pointer;
+}
+.fg-cockpit-plane button[aria-pressed=true]{background:#bced8f;color:#17251a}
+.fg-cockpit-plane button:disabled{opacity:.68;cursor:default}
+.fg-cockpit-plane .fg-try-field{display:grid;gap:.23rem;min-width:0}
+.fg-cockpit-plane .fg-try-actions{display:flex;gap:.26rem;flex-wrap:wrap}
+.fg-cockpit-plane .fg-try-result{padding:.22rem .38rem;font-size:.91em;line-height:1.2;max-width:100%}
+.fg-cockpit-plane[data-cockpit-finish=paper] :is(input,select,textarea,button),
+.fg-cockpit-plane[data-cockpit-finish=card] :is(input,select,textarea,button){
+  border-color:#778867;background:#eef0d9;color:#202c20;
+}
+.fg-cockpit-plane:focus-visible,.fg-cockpit-plane :focus-visible{outline:2px solid #cfeabc;outline-offset:-2px}
+.fg-cockpit-plane[data-cockpit-finish=paper] :focus-visible{outline-color:#2e572e}
+/* Keep truly separate physical keys under the same native calculator root:
+   screen and keypad each project at their own real depth. */
+.fg-cockpit-calc-host,.fg-cockpit-calc-host .lesscalc,.fg-cockpit-calc-host .lc-shell{
+  position:absolute;inset:0;width:100%;height:100%;max-width:none;
+  margin:0;padding:0;pointer-events:none;background:none;box-shadow:none;
+  font-family:var(--font);isolation:auto;outline-offset:-3px;
+  container-type:normal;
+}
+.fg-cockpit-calc-host .lc-screen{
+  display:grid;min-height:0;grid-template-rows:auto 1fr;align-items:center;margin:0;
+  padding:4% 6%;background:linear-gradient(144deg,#b3dc85,#a5cf76);
+  border:0;border-radius:8px;box-shadow:inset 0 0 0 1px #efffc85e;
+  color:#192d16;text-align:right;pointer-events:auto;
+}
+.fg-cockpit-calc-host .lc-screen [data-calc-caption]{
+  font:650 clamp(12px,6cqw,19px)/1.2 var(--font);color:#263a1e;
+}
+.fg-cockpit-calc-host .lc-screen [data-calc-display]{
+  margin:0;font:650 clamp(24px,15cqw,56px)/1 var(--display);
+  letter-spacing:-.04em;color:#142a11;white-space:nowrap;
+}
+.fg-cockpit-calc-host .lc-screen [data-size=m]{font-size:clamp(19px,11cqw,36px)}
+.fg-cockpit-calc-host .lc-screen [data-size=s]{font-size:clamp(15px,8cqw,28px)}
+.fg-cockpit-calc-host .lc-signal{display:none}
+.fg-cockpit-calc-host .lc-pad{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));
+  grid-auto-rows:auto;align-content:stretch;gap:0;padding:0;background:transparent;
+  border:0;margin:0;overflow:visible;pointer-events:none;
+}
+.fg-cockpit-calc-host .lc-pad .lc-key{
+  pointer-events:auto;width:100%;height:100%;padding:0;min-height:0;
+  border:0;background:transparent;display:grid;place-items:center;color:inherit;
+}
+.fg-cockpit-calc-host .lc-pad .lc-cap{width:87%;height:83%;opacity:0}
+.fg-cockpit-calc-host .lc-pad .lc-key:active .lc-cap{
+  opacity:.25;color:transparent;background:#a5c490;box-shadow:none;
+}
+.fg[data-cockpit-mode=flat] .fg-cockpit-calc-host .lc-pad .lc-cap{opacity:1}
+.fg[data-cockpit-mode=flat] .fg-cockpit-calc-host .lc-pad .lc-cap path{stroke:currentColor}
+.fg[data-cockpit-mode=flat][data-scene-id=calc] .fg-artwork [data-art] .fg-face{visibility:hidden}
+.fg[data-cockpit-mode=flat] .fg-cockpit-calc-host .lc-pad .lc-key:active .lc-cap{color:inherit}
+@media(forced-colors:active){
+ .fg-cockpit-plane,.fg-cockpit-plane input,.fg-cockpit-plane select,
+ .fg-cockpit-plane textarea,.fg-cockpit-plane button{background:Canvas;color:CanvasText;border:1px solid CanvasText}
+ .fg-cockpit-plane :focus-visible{outline:2px solid Highlight}
+}
+.fg[data-scene-id=geometry] .fg-cockpit-plane[data-cockpit-slot=main]{
+ padding:0;border:0;background:transparent;
+}
+.fg[data-scene-id=geometry] .lgc-console{padding:5px 6px;gap:3px}
+.fg[data-scene-id=geometry] .lgc-readout{min-height:23px}
+.fg[data-scene-id=geometry] .lgc-qualifier{
+ position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+ clip-path:inset(50%);white-space:nowrap;border:0
+}
+@media(max-height:480px) and (orientation:landscape){
+ .fg[data-cockpit-open] .fg-artwork{height:min(calc(100svh - 52px),720px)}
+}
+.fg[data-cockpit-open] [data-fg-play]{visibility:hidden;pointer-events:none}
+.fg[data-cockpit-mode=flat][data-scene-id=geometry] .fg-artwork [data-art] .fg-face{
+ transform:translateY(-20%) scale(.73);
+}
+
+.fg[data-cockpit-mode=flat][data-scene-id=geometry] .fg-artwork [data-art] .fg-face{
+ transform:translateY(-18%) scale(.73);
+}
+.fg[data-cockpit-mode=flat][data-scene-id=geometry] [data-lgm-model]>text:is([y="295"],[y="305"],[y="316"]){
+ display:none;
+}
+.fg[data-cockpit-mode=flat][data-scene-id=geometry] .fg-cockpit-layer::before{
+ content:"";position:absolute;left:50%;top:47.8%;height:10%;width:min(15%,62px);
+ transform:translateX(-50%);border-radius:8px;
+ background:linear-gradient(90deg,#202a21,#778571 45%,#263128);opacity:.82;
+}
+.fg-cockpit-calc-host .lc-cockpit-outline{
+ pointer-events:none;border-radius:13%;background:linear-gradient(145deg,#3e4b3e,#1b2520 62%);
+ border:2px solid #889687;box-shadow:inset 0 0 0 3px #212c23;
+}
+.fg[data-cockpit-side][data-scene-id=geometry] .fg-cockpit-layer::before{
+ content:"";position:absolute;left:43%;top:59%;height:9%;width:min(16%,102px);
+ transform:rotate(-6deg);border-radius:8px;pointer-events:none;
+ background:linear-gradient(174deg,#778577,#323d33 42%,#19231d 76%);
+ border-top:1px solid #a5b09e;
+}
+.fg[data-cockpit-side][data-cockpit-mode=flat][data-scene-id=geometry] .fg-artwork [data-art] .fg-face{
+ transform:translate(-31%,-5%) scale(.73);
+}
+/* On a 640×320 handset the real 5-row instrument needs a little native
+   travel. Preserve the key size and keep Back within reach; it is still
+   the single sculpted calculator and its LCD, not a second panel below. */
+@media(max-height:389px) and (orientation:landscape){
+ .fg[data-cockpit-open][data-scene-id=calc] .fg-artwork{min-height:342px}
+ .fg[data-cockpit-open][data-scene-id=calc] .fg-head{position:sticky;top:0;z-index:7;background:#10130eee}
+}
+.fg[data-motion=closing] .fg-toolbar button:disabled{
+ opacity:.44;cursor:default;background:none;
+}
+/* During a real, brief top-card turn the page result swaps while the leaf
+   faces away. No detached plaque or visible-but-disabled control follows. */
+.fg[data-cockpit-flipping] .fg-cockpit-layer{visibility:hidden}
+.fg[data-motion=closing] [data-fg-open]:disabled{opacity:.52;cursor:default}

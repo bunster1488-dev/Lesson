@@ -1,0 +1,29 @@
+/* Metal stage dial and recessed readout. Size is measured in the projected plane. */
+.lgc-console {
+  color:#e6eddf;background:
+    repeating-linear-gradient(97deg,#d1dfcc06 0 1px,transparent 1px 3px),
+    linear-gradient(146deg,#343d34 0%,#242e25 35%,#151e17 100%);
+  border:1px solid #78856d;border-radius:16px;
+  box-shadow:inset 0 1px #dbe5ce4d,inset 0 -2px #0a100b,0 3px 7px #03070452;
+  display:grid;grid-template-rows:auto auto auto auto;gap:4px;padding:7px 7px 5px;
+  width:100%;max-width:100%;box-sizing:border-box;
+  font:650 15px/1.15 var(--body,system-ui,sans-serif);
+}
+.lgc-modes,.lgc-dial{display:grid;gap:3px;min-width:0}
+.lgc-modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+.lgc-dial{grid-template-columns:repeat(5,minmax(0,1fr))}
+.lgc-console button{position:relative;appearance:none;cursor:pointer;font:inherit;color:inherit;margin:0;min-width:0;touch-action:manipulation;line-height:1.1;letter-spacing:normal;-webkit-tap-highlight-color:transparent;white-space:normal;overflow-wrap:anywhere}
+.lgc-console .lgc-mode{min-height:49px;padding:3px 1px;font-size:clamp(12px,5.7cqw,14px);white-space:nowrap;overflow-wrap:normal;border:1px solid #62705a;border-radius:7px;background:linear-gradient(#38433a,#263029);box-shadow:inset 0 1px #afc3aa36}
+.lgc-console .lgc-mode[aria-pressed=true]{border-color:#a2ba83;color:#e6f8d5;background:#41563a;box-shadow:inset 0 -3px #b0dc8d}
+.lgc-readout{display:flex;align-items:center;justify-content:space-around;gap:6px;min-height:29px;padding:2px 4px;border:1px solid #5c6c54;border-radius:6px;color:#c4e8a7;background:#101a13;box-shadow:inset 0 1px 5px #0009;text-align:center}
+.lgc-value,.lgc-formula{font-variant-numeric:tabular-nums;white-space:nowrap}
+.lgc-formula,.lgc-hint{font-size:14px;font-weight:500;color:#d0dbcc}
+.lgc-console .lgc-key{min-width:0;min-height:49px;display:grid;place-content:center;padding:0;border:1px solid #748070;border-radius:8px;background:linear-gradient(167deg,#586354,#3d493e 49%,#29372b 100%);box-shadow:inset 0 1px #b7c6ad55,inset 0 -2px #0e150f}
+.lgc-key[data-home]{background:linear-gradient(151deg,#6e844f,#314830);border-color:#91a877}
+.lgc-key svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;transition:translate .14s ease-out,rotate .16s ease-out}
+.lgc-key[data-geometry-turn=left]:hover svg{translate:-2px 0}.lgc-key[data-geometry-turn=right]:hover svg{translate:2px 0}.lgc-key[data-geometry-turn=up]:hover svg{translate:0 -2px}.lgc-key[data-geometry-turn=down]:hover svg{translate:0 2px}.lgc-key[data-home]:hover svg{rotate:-13deg}
+.lgc-console button:active{box-shadow:inset 0 2px 3px #071007;background-color:#283e2c}
+.lgc-console button:focus-visible{outline:2px solid #c9f3a1;outline-offset:1px;z-index:1}
+.lgc-qualifier{text-align:center;color:#bcc9b4;font-size:12px;line-height:1.12}
+@media(prefers-reduced-motion:reduce){.lgc-key svg{transition:none}.lgc-key:hover svg{translate:none!important;rotate:none!important}}
+@media(forced-colors:active){.lgc-mode[aria-pressed=true]{border:2px solid Highlight}.lgc-console button:focus-visible{outline-color:Highlight}}
