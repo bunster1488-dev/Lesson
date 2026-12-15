@@ -10,8 +10,10 @@
   <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.019cbca7.css">
   <script src="./reel.06de2bc0.js" defer></script>
-  <link rel="stylesheet" href="./gallery.ea8e4401.css">
-  <script src="./gallery.d8117adb.js" defer></script>
+  <link rel="stylesheet" href="./objects.ae2e14f5.css">
+  <link rel="stylesheet" href="./calculator.85bae62c.css">
+  <script src="./calculator.a7eac695.js" defer></script>
+  <script src="./objects.c9dde917.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Перейти к содержимому</a>
@@ -109,63 +111,60 @@
 
   <section class="more feature-catalog" id="features" aria-labelledby="more-title">
     <div class="fg" data-gallery hidden>
-      <div class="fg-journey"><div class="fg-stop">
-      <div class="fg-head"><p class="eyebrow"><span></span> Функции</p><button type="button" data-fg-play aria-pressed="false">Смотреть подборку</button></div>
-      <div class="fg-directory">
-        <div class="fg-filters">
+      <div class="fg-journey">
+        <div class="fg-stop">
+          <div class="fg-head">
+            <p class="eyebrow"><span></span> Функции</p>
+            <button type="button" data-fg-back hidden>К выбору</button>
+            <button type="button" data-fg-play aria-pressed="false"><span>Смотреть </span>подборку</button>
+          </div>
           <div class="fg-topics" role="group" aria-label="Разделы функций">
-            <button type="button" data-topic="study" aria-pressed="true">Учёба</button>
+            <button type="button" data-topic="all" aria-pressed="true">Все <span data-topic-total></span></button>
+            <button type="button" data-topic="study" aria-pressed="false">Учёба</button>
             <button type="button" data-topic="day" aria-pressed="false">День</button>
             <button type="button" data-topic="device" aria-pressed="false">Устройство</button>
-            <button type="button" data-topic="all" aria-pressed="false">Все <span data-topic-total></span></button>
           </div>
-          <div class="fg-strip-nav" role="group" aria-label="Листать ленту функций">
-            <button type="button" data-pan="-1" aria-label="Листать функции влево">←</button>
-            <button type="button" data-pan="1" aria-label="Листать функции вправо">→</button>
-          </div>
-        </div>
-        <div class="fg-choices" role="group" aria-label="Выбери функцию"></div>
-      </div>
-      <div class="fg-panel" id="fg-panel">
-        <div class="fg-intro">
-          <div class="fg-toolbar">
-            <p class="fg-id"><span data-fg-current>01</span><span data-fg-total></span> <span data-fg-kind></span></p>
-            <div class="fg-nav">
-              <button type="button" data-move="-1" aria-label="Предыдущая функция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-7-7 7 7 7"/></svg></button>
-              <button type="button" data-move="1" aria-label="Следующая функция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-7 7 7-7 7"/></svg></button>
+          <div class="fg-panel" id="fg-panel">
+            <div class="fg-stage" role="group" aria-roledescription="карусель" aria-label="Интерактивные предметы Lesson">
+              <div class="fg-orbit" aria-hidden="true"></div>
+              <div class="fg-artwork"></div>
+              <div class="fg-live-calculator" hidden></div>
+            </div>
+            <div class="fg-intro">
+              <div class="fg-toolbar">
+                <button type="button" data-move="-1" aria-label="Предыдущая функция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-7-7 7 7 7"/></svg></button>
+                <div class="fg-label">
+                  <p class="fg-id"><span data-fg-current>01</span><span data-fg-total></span><span data-fg-kind></span></p>
+                  <h2 data-fg-name>LessCalc</h2>
+                </div>
+                <button type="button" data-move="1" aria-label="Следующая функция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-7 7 7-7 7"/></svg></button>
+              </div>
+              <p data-fg-title></p>
+              <div class="fg-hints" data-fg-enter>
+                <button type="button" data-fg-open>Попробовать</button>
+                <a href="#catalog" data-fg-skip>К каталогу ↓</a>
+              </div>
+              <button type="button" data-calc-mode hidden>Разобрать пример</button>
+              <div class="fg-controls" hidden>
+                <div class="fg-turns" role="group" aria-label="Вращение фигуры" hidden>
+                  <button type="button" data-lgm-turn="left" aria-label="Повернуть влево">←</button>
+                  <button type="button" data-lgm-turn="up" aria-label="Наклонить вверх">↑</button>
+                  <button type="button" data-lgm-turn="reset" aria-label="Вернуть исходный вид">↺</button>
+                  <button type="button" data-lgm-turn="down" aria-label="Наклонить вниз">↓</button>
+                  <button type="button" data-lgm-turn="right" aria-label="Повернуть вправо">→</button>
+                  <span class="sr-only" aria-live="polite" data-lgm-status></span>
+                </div>
+                <div class="fg-steps" role="group" aria-label="Шаги примера">
+                  <button type="button" data-step="0"><b></b></button>
+                  <button type="button" data-step="1"><b></b></button>
+                  <button type="button" data-step="2"><b></b></button>
+                </div>
+                <p class="fg-status" data-fg-caption></p>
+              </div>
             </div>
           </div>
-          <h2 data-fg-name>LessCalc</h2>
-          <p data-fg-title></p>
-        </div>
-        <div class="fg-stage" role="group" aria-label="Интерактивные иллюстрации функций">
-          <div class="fg-orbit" aria-hidden="true"></div>
-          <div class="fg-artwork"></div>
-          <p class="fg-stage-action" data-fg-enter>Нажми, чтобы открыть</p>
-          <div class="fg-turns" role="group" aria-label="Вращение фигуры" hidden>
-            <button type="button" data-lgm-turn="left" aria-label="Повернуть влево">←</button>
-            <button type="button" data-lgm-turn="up" aria-label="Наклонить вверх">↑</button>
-            <button type="button" data-lgm-turn="reset" aria-label="Вернуть исходный вид">↺</button>
-            <button type="button" data-lgm-turn="down" aria-label="Наклонить вниз">↓</button>
-            <button type="button" data-lgm-turn="right" aria-label="Повернуть вправо">→</button>
-            <span class="sr-only" aria-live="polite" data-lgm-status></span>
-          </div>
-        </div>
-        <div class="fg-controls">
-          <div class="fg-modes"><p class="fg-hint">Выбери шаг</p><button type="button" data-fg-back hidden>К обзору</button></div>
-          <div class="fg-steps" role="group" aria-label="Шаги примера">
-            <button type="button" data-step="0"><span>1</span><b></b></button>
-            <button type="button" data-step="1"><span>2</span><b></b></button>
-            <button type="button" data-step="2"><span>3</span><b></b></button>
-          </div>
-          <p class="fg-status" data-fg-caption></p>
-        </div>
-        <div class="fg-info">
-          <p data-fg-description></p>
-          <p data-fg-route></p>
         </div>
       </div>
-      </div></div>
       <div class="fg-links">
         <details class="fg-notes">
           <summary>Как это работает</summary>
