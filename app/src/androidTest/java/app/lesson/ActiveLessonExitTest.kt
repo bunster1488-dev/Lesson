@@ -12,8 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -26,6 +25,7 @@ import app.lesson.data.SubjectEntity
 import app.lesson.ui.*
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,17 +42,17 @@ class ActiveLessonExitTest {
 
     @Test fun disabledGestureStillOffersAccessibleExitAndPauseOnlyAffectsThisLesson() {
         show("ru", gesture = false, fontScale = 2f)
-        val exit = compose.onNodeWithText("Выйти из режима урока")
-        exit.assertIsDisplayed().assertHasClickAction()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        val exit = "Выйти из режима урока"
+        compose.onNodeWithText(exit).assertDoesNotExist()
         compose.onNodeWithTag("active-lesson-focus").performTouchInput { swipeUp(); swipeUp(); swipeUp() }
         compose.runOnIdle { assertEquals(0, quickAccess) }
-        exit.performClick()
+        performAccessibleExit("Текущий урок: Math", exit)
         compose.onNodeWithTag("today-list").assertIsDisplayed()
         compose.onNodeWithTag("active-lesson-focus").assertDoesNotExist()
         compose.onNodeWithText("Вернуться в режим урока").performScrollTo().performClick()
-        exit.assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText(exit).assertDoesNotExist()
+        assertAccessibleExit("Текущий урок: Math", exit)
+        pressBack()
         compose.onNodeWithTag("today-list").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(2, exits)
@@ -61,37 +61,60 @@ class ActiveLessonExitTest {
         }
         compose.onNodeWithTag("active-lesson-focus").assertIsDisplayed()
         compose.onNodeWithText("BIOLOGY").assertExists()
-        exit.assertIsDisplayed()
+        compose.onNodeWithText(exit).assertDoesNotExist()
+        assertAccessibleExit("Текущий урок: Biology", exit)
     }
 
     @Test fun quickAccessStillRequiresThreeSwipesAndOutgoingFocusDoesNotAlsoHandleBack() {
         show("ro", gesture = true)
         val focus = compose.onNodeWithTag("active-lesson-focus")
-        val exit = compose.onNodeWithText("Ieși din modul lecție")
-        exit.assertIsDisplayed()
+        val subject = "Lecția curentă: Math"
+        val exit = "Ieși din modul lecție"
+        compose.onNodeWithText(exit).assertDoesNotExist()
+        assertAccessibleExit(subject, exit)
         focus.performTouchInput { swipeUp(); swipeUp() }
         compose.runOnIdle { assertEquals(0, quickAccess) }
         focus.performTouchInput { swipeUp() }
-        exit.assertDoesNotExist()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText(exit).assertDoesNotExist()
+        compose.onNodeWithContentDescription(subject)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+        pressBack()
         compose.runOnIdle {
             assertEquals(1, quickAccess)
             assertEquals(1, outerBack)
             assertEquals(0, exits)
             foreground.value = true
         }
-        exit.performClick()
+        performAccessibleExit(subject, exit)
         compose.onNodeWithTag("today-list").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, exits) }
     }
 
     @Test fun recurringLessonReentersFocusOnANewDate() {
         show("en", gesture = false)
-        compose.onNodeWithText("Leave lesson mode").performClick()
+        val exit = "Leave lesson mode"
+        compose.onNodeWithText(exit).assertDoesNotExist()
+        assertAccessibleExit("Current lesson: Math", exit)
+        pressBack()
         compose.onNodeWithTag("today-list").assertIsDisplayed()
         compose.runOnIdle { clock.value = clock.value.plusWeeks(1) }
         compose.onNodeWithTag("active-lesson-focus").assertIsDisplayed()
-        compose.onNodeWithText("Leave lesson mode").assertIsDisplayed()
+        compose.onNodeWithText(exit).assertDoesNotExist()
+        assertAccessibleExit("Current lesson: Math", exit)
+    }
+
+    private fun pressBack() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    private fun assertAccessibleExit(subject: String, label: String) {
+        val heading = compose.onNodeWithContentDescription(subject).performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        assertEquals(listOf(label), heading.fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label })
+    }
+
+    private fun performAccessibleExit(subject: String, label: String) {
+        assertAccessibleExit(subject, label)
+        val action = compose.onNodeWithContentDescription(subject).fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        compose.runOnIdle { assertTrue(action.action()) }
     }
 
     private fun show(language: String, gesture: Boolean, fontScale: Float = 1f) {

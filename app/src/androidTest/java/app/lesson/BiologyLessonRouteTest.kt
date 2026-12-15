@@ -4,6 +4,7 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import app.lesson.ai.LessonQuickAccessScreen
 import app.lesson.data.LessonContextState
 import app.lesson.data.LessonEntity
 import app.lesson.data.LessonTimetable
@@ -87,13 +89,37 @@ class BiologyLessonRouteTest {
         compose.onNodeWithText("БИОЛОГИЯ").assertIsDisplayed()
         compose.onNodeWithText("УРОК 1").assertIsDisplayed()
         checkCountdown(started)
-        val exit = compose.onNodeWithText("Выйти из режима урока").assertIsDisplayed().assertHasClickAction()
+        val exit = compose.onNodeWithText("Выйти из режима урока")
+        val quickAccess = compose.onNodeWithText("Быстрый доступ к уроку")
+        exit.assertDoesNotExist()
         capture("active")
         compose.onNodeWithText("Алгебра").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Перемена · 09:45–09:55 · 10 мин").performScrollTo().assertIsDisplayed()
 
+        fun openAfterThreeSwipes() {
+            repeat(2) {
+                focus.performTouchInput { swipeUp() }
+                focus.assertIsDisplayed()
+                quickAccess.assertDoesNotExist()
+                exit.assertDoesNotExist()
+            }
+            focus.performTouchInput { swipeUp() }
+            quickAccess.assertIsDisplayed()
+            focus.assertDoesNotExist()
+            exit.assertIsDisplayed().assertHasClickAction()
+        }
+        openAfterThreeSwipes()
+        // System Back from quick access returns to this lesson, not the timetable.
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        focus.assertIsDisplayed()
+        today.assertDoesNotExist()
+        quickAccess.assertDoesNotExist()
+        exit.assertDoesNotExist()
+        openAfterThreeSwipes()
         exit.performTouchInput { click() }
         focus.assertDoesNotExist()
+        quickAccess.assertDoesNotExist()
+        exit.assertDoesNotExist()
         today.assertIsDisplayed()
         upcoming.assertDoesNotExist()
         compose.onNodeWithText("Вернуться в режим урока").assertIsDisplayed()
@@ -130,13 +156,26 @@ class BiologyLessonRouteTest {
         val now = clock.value
         val active = LessonTimetable.contextState(lessons, now.hour * 60 + now.minute) as? LessonContextState.Active
         var paused by remember(active?.lesson?.id) { mutableStateOf(false) }
+        var quickLesson by remember(active?.lesson?.id) { mutableStateOf<LessonEntity?>(null) }
         val focused = active != null && !paused
         CompositionLocalProvider(LocalWords provides words) {
             LessonTheme(Preferences(theme = "amoled", accent = 3, reducedMotion = true, haptics = false)) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     // Capture only the safe app viewport, without system icons or the emulator clock.
                     Box(Modifier.fillMaxSize().systemBarsPadding().testTag("school-day")) {
-                        Column(Modifier.fillMaxSize()) {
+                        val quick = quickLesson
+                        if (quick != null) {
+                            BackHandler { quickLesson = null }
+                            LessonQuickAccessScreen(
+                                sessionKey = lessonFocusKey(quick.id, day),
+                                context = subjects.single { it.id == quick.subjectId }.name,
+                                onLeaveLesson = {
+                                    paused = true
+                                    quickLesson = null
+                                },
+                                onStart = {},
+                            )
+                        } else Column(Modifier.fillMaxSize()) {
                             if (!focused) {
                                 val date = day.format(DateTimeFormatter.ofPattern("EEE, d MMM", words.locale))
                                     .replaceFirstChar { it.titlecase(words.locale) }
@@ -152,11 +191,12 @@ class BiologyLessonRouteTest {
                                 onAdd = {}, onEdit = {}, onDelete = {}, onToggle = {}, clock = clock,
                                 homeWidgetOrder = listOf("lesson", "clock", "schedule"),
                                 homeWidgetSizes = mapOf("clock" to HomeWidgetSize.COMPACT),
+                                onQuickAccess = { quickLesson = it },
                                 showLessonFocus = !paused, onLeaveLessonFocus = { paused = true },
                                 onResumeLessonFocus = { paused = false },
                             )
                         }
-                        if (!focused) LessonDock(
+                        if (!focused && quick == null) LessonDock(
                             selected = 0, onSelect = {}, onMenu = {}, reducedMotion = true,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )

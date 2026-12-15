@@ -1068,32 +1068,15 @@ private fun HomeClockTile(now: LocalDateTime, size: Int) {
 @Composable
 private fun ActiveLessonLayout(
     modifier: Modifier,
-    onLeaveLesson: (() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val exit = if (LocalLessonPageActive.current) onLeaveLesson else null
-    BackHandler(enabled = exit != null) { exit?.invoke() }
     Column(modifier.padding(horizontal = 26.dp, vertical = 16.dp)) {
-        // Keep an exit reachable even in landscape and with very large text.
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             content = content,
         )
-        if (exit != null) {
-            Spacer(Modifier.height(12.dp))
-            LessonButton(
-                onClick = exit,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252528), contentColor = Color.White),
-            ) {
-                Text(
-                    LocalWords.current.t("Leave lesson mode", "Выйти из режима урока", "Ieși din modul lecție"),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
-        }
     }
 }
 
@@ -1135,6 +1118,9 @@ private fun ActiveLessonFocusScreen(
         enter = if (LocalLessonReducedMotion.current) EnterTransition.None else fadeIn(animationSpec = tween(420)) +
             androidx.compose.animation.scaleIn(initialScale = 0.975f, animationSpec = androidx.compose.animation.core.tween(420))
     ) {
+    val exit = if (LocalLessonPageActive.current) onLeaveLesson else null
+    val exitLabel = words.t("Leave lesson mode", "Выйти из режима урока", "Ieși din modul lecție")
+    BackHandler(enabled = exit != null) { exit?.invoke() }
     ActiveLessonLayout(
         Modifier.fillMaxSize()
             .background(Color.Black)
@@ -1144,7 +1130,6 @@ private fun ActiveLessonFocusScreen(
                 onProgress = { swipeCount = it },
                 onComplete = onQuickAccess
             ),
-        onLeaveLesson = onLeaveLesson,
     ) {
         Text(
             subjectName.uppercase(words.locale),
@@ -1154,7 +1139,16 @@ private fun ActiveLessonFocusScreen(
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.2.sp,
             maxLines = 2,
-            modifier = Modifier.semantics { contentDescription = words.t("Current lesson", "Текущий урок", "Lecția curentă") + ": $subjectName" }
+            modifier = Modifier.semantics {
+                contentDescription = words.t("Current lesson", "Текущий урок", "Lecția curentă") + ": $subjectName"
+                if (exit != null) {
+                    // Keep a TalkBack action without a visible button or a hidden ordinary tap.
+                    customActions = listOf(CustomAccessibilityAction(exitLabel) {
+                        exit()
+                        true
+                    })
+                }
+            }
         )
         Spacer(Modifier.height(12.dp))
         Text(

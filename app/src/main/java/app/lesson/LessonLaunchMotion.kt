@@ -6,6 +6,37 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+
+/** Start the visual clock from its own first frame, not from startup or preference I/O. */
+internal suspend fun CoroutineScope.animateLessonLaunch(
+    awaitReducedMotion: suspend () -> Boolean,
+    awaitVisible: suspend () -> Unit,
+    prepareWordmark: suspend () -> Unit,
+    animatorsEnabled: () -> Boolean,
+    nextFrame: suspend () -> Long,
+    onFrame: (Float) -> Unit,
+) {
+    if (!animatorsEnabled() || awaitReducedMotion() || !animatorsEnabled()) return
+    // Start Fold as soon as real preferences allow motion, but never wait for it.
+    val wordmark = launch(start = CoroutineStart.UNDISPATCHED) { prepareWordmark() }
+    try {
+        awaitVisible()
+        if (!animatorsEnabled()) return
+        val start = nextFrame()
+        if (!animatorsEnabled()) return
+        onFrame(0f)
+        while (animatorsEnabled()) {
+            val ms = (nextFrame() - start) / 1_000_000f
+            if (ms >= LessonLaunchFrame.DURATION_MS || !animatorsEnabled()) break
+            onFrame(ms)
+        }
+    } finally {
+        wordmark.cancel()
+    }
+}
 
 /** Main-thread, process-local: an initial deep link or a restore also consumes this launch. */
 internal class LessonLaunchGate {

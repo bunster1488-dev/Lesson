@@ -1,5 +1,7 @@
 package app.lesson
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,6 +19,44 @@ class LessonLaunchMotionTest {
             assertFalse(gate.take(launcher, restoring, enabled))
             assertFalse(gate.take(launcher = true, restoring = false, animatorsEnabled = true))
         }
+    }
+
+    @Test fun slowPreferencesAndPlatformSplashDoNotConsumeAnimationFrames() = runBlocking {
+        var now = 1_000_000L
+        var waitingForTitle = false
+        val presented = mutableListOf<Float>()
+        animateLessonLaunch(
+            awaitReducedMotion = { now += 650_000_000L; false },
+            awaitVisible = {
+                assertTrue(waitingForTitle)
+                assertTrue(presented.isEmpty())
+                now += 310_000_000L
+            },
+            prepareWordmark = { waitingForTitle = true; awaitCancellation() },
+            animatorsEnabled = { true },
+            nextFrame = { now += 10_000_000L; now },
+        ) { presented += it }
+        assertEquals(51, presented.size)
+        assertEquals(0f, presented.first(), 0f)
+        assertEquals(500f, presented.last(), 0f)
+        assertTrue(LessonLaunchFrame(presented[10]).upperAlpha > 0f)
+        assertTrue(LessonLaunchFrame(presented[30]).unfold > 0f)
+        assertTrue(LessonLaunchFrame(presented.last()).opacity < .05f)
+    }
+
+    @Test fun animationDisabledDuringPlatformHandoffNeverPaintsAMotionFrame() = runBlocking {
+        var enabled = true
+        var wordmarkCancelled = false
+        animateLessonLaunch(
+            awaitReducedMotion = { false },
+            awaitVisible = { enabled = false },
+            prepareWordmark = { try { awaitCancellation() } finally { wordmarkCancelled = true } },
+            animatorsEnabled = { enabled },
+            nextFrame = { error("The disabled launch must not wait for a frame") },
+        ) { error("The disabled launch must not draw a frame") }
+        // Run the cancelled child to completion before checking its cleanup.
+        kotlinx.coroutines.yield()
+        assertTrue(wordmarkCancelled)
     }
 
     @Test fun firstFrameMatchesStaticLaunchAndLPrecedesTheTwoStaggeredBars() {

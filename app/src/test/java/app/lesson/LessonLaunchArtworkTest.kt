@@ -46,9 +46,14 @@ class LessonLaunchArtworkTest {
 
     @Test fun reducedMotionDoesNotRequestAFrameOrLoadFold() = runBlocking {
         val probe = FontProbe()
-        animateLessonLaunch(LessonLaunchArt(probe), start = 0L, reducedMotion = true) {
-            error("Reduced motion must skip all animation frames")
-        }
+        val art = LessonLaunchArt(probe)
+        animateLessonLaunch(
+            awaitReducedMotion = { true },
+            awaitVisible = { error("Reduced motion must not wait for the splash") },
+            prepareWordmark = { art.prepareWordmark() },
+            animatorsEnabled = { true },
+            nextFrame = { error("Reduced motion must skip all animation frames") },
+        ) { error("Reduced motion must skip all animation frames") }
         assertEquals(0, probe.calls.get())
     }
 
