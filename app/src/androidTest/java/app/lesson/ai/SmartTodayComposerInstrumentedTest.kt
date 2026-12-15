@@ -1,7 +1,10 @@
 package app.lesson.ai
 
+import android.Manifest
 import android.app.Activity
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -15,6 +18,8 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -38,6 +43,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,26 +55,59 @@ class SmartTodayComposerInstrumentedTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun cameraGalleryAndTemporaryDocumentReachTheDraftWhileTyping() {
+        exerciseComposerAttachments(cameraGranted = true)
+    }
+
+    @Test fun cameraDenialDoesNotCaptureAndGalleryStillReachesTheDraft() {
+        exerciseComposerAttachments(cameraGranted = false)
+    }
+
+    private fun exerciseComposerAttachments(cameraGranted: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixturesDir = File(context.filesDir, "chat-images").apply { mkdirs() }
-        val original = fixturesDir.listFiles().orEmpty().map { it.name }.toSet()
+        val originalPhotos = fixturesDir.listFiles().orEmpty().map { it.name }.toSet()
         val attachmentsDir = File(context.filesDir, "chat-attachments")
         val originalCopies = attachmentsDir.listFiles().orEmpty().map { it.name }.toSet()
         val photo = File.createTempFile("study-gallery-", ".jpg", fixturesDir)
-        val document = File(fixturesDir, "study-composer-fixture.txt")
+        val document = File.createTempFile("study-composer-", ".txt", fixturesDir)
+        val documentText = "Research notes for this temporary fixture: ${document.name}"
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
         val fileUri = FileProvider.getUriForFile(context, "${context.packageName}.files", document)
         val actions = mutableListOf<String>()
-        try {
-            val bitmap = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(android.graphics.Color.BLUE)
-                photo.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
-            } finally {
-                bitmap.recycle()
+        val cameraTargets = mutableListOf<Uri>()
+        var galleryJpeg: ByteArray? = null
+        var cameraJpeg: ByteArray? = null
+        var postedCameraGrant = false
+        fun ownPhotoCopies(expected: ByteArray?): List<File> {
+            if (expected == null) return emptyList()
+            return fixturesDir.listFiles().orEmpty().filter {
+                it.name !in originalPhotos && it.name.startsWith("photo-") &&
+                    it.length() == expected.size.toLong() && it.readBytes().contentEquals(expected)
             }
-            document.writeText("Research notes for the test.")
-            val photoBytes = photo.readBytes()
+        }
+        fun ownDocumentCopies(): List<File> = attachmentsDir.listFiles().orEmpty().filter {
+            it.name !in originalCopies && it.length() == documentText.length.toLong() &&
+                it.readText() == documentText
+        }
+        try {
+            fun jpegFixture(background: Int, accent: Int): ByteArray {
+                val bitmap = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
+                return try {
+                    bitmap.eraseColor(background)
+                    bitmap.setPixel(0, 0, accent)
+                    java.io.ByteArrayOutputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output))
+                        output.toByteArray()
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val galleryBytes = jpegFixture(Color.BLUE, Color.MAGENTA).also { galleryJpeg = it }
+            val cameraBytes = jpegFixture(Color.GREEN, Color.YELLOW).also { cameraJpeg = it }
+            assertTrue("Capture and gallery must be independent fixtures", !cameraBytes.contentEquals(galleryBytes))
+            photo.writeBytes(galleryBytes)
+            document.writeText(documentText)
             val registry = object : ActivityResultRegistry() {
                 override fun <I, O> onLaunch(
                     requestCode: Int,
@@ -76,11 +115,23 @@ class SmartTodayComposerInstrumentedTest {
                     input: I,
                     options: ActivityOptionsCompat?,
                 ) {
+                    val isPermission = contract is ActivityResultContracts.RequestPermission
                     val result = when (contract) {
+                        is ActivityResultContracts.RequestPermission -> {
+                            assertEquals(Manifest.permission.CAMERA, input)
+                            actions += if (cameraGranted) "camera-permission:granted" else "camera-permission:denied"
+                            Intent(ActivityResultContracts.RequestMultiplePermissions.ACTION_REQUEST_PERMISSIONS)
+                                .putExtra(ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSIONS,
+                                    arrayOf(Manifest.permission.CAMERA))
+                                .putExtra(ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSION_GRANT_RESULTS,
+                                    intArrayOf(if (cameraGranted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED))
+                        }
                         is ActivityResultContracts.TakePicture -> {
                             actions += "camera"
+                            assertTrue("Capture must follow the posted CAMERA grant", postedCameraGrant)
                             val target = requireNotNull(input as? Uri)
-                            context.contentResolver.openOutputStream(target).use { requireNotNull(it).write(photoBytes) }
+                            cameraTargets += target
+                            context.contentResolver.openOutputStream(target).use { requireNotNull(it).write(cameraBytes) }
                             Intent()
                         }
                         is ActivityResultContracts.PickVisualMedia -> {
@@ -93,14 +144,31 @@ class SmartTodayComposerInstrumentedTest {
                         }
                         else -> error("Unexpected activity result contract: $contract")
                     }
-                    Handler(Looper.getMainLooper()).post { dispatchResult(requestCode, Activity.RESULT_OK, result) }
+                    Handler(Looper.getMainLooper()).post {
+                        if (isPermission) postedCameraGrant = cameraGranted
+                        dispatchResult(requestCode, Activity.RESULT_OK, result)
+                    }
                 }
             }
             val owner = object : ActivityResultRegistryOwner {
                 override val activityResultRegistry: ActivityResultRegistry = registry
             }
             compose.setContent {
-                CompositionLocalProvider(LocalWords provides Words("en"), LocalActivityResultRegistryOwner provides owner) {
+                val originalContext = LocalContext.current
+                // Always enter the real request path. Do not grant/revoke a device permission
+                // or rely on app data left by another test.
+                val beforeCameraGrant = remember(originalContext) {
+                    object : ContextWrapper(originalContext) {
+                        override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
+                            if (permission == Manifest.permission.CAMERA) PackageManager.PERMISSION_DENIED
+                            else super.checkPermission(permission, pid, uid)
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalContext provides beforeCameraGrant,
+                    LocalWords provides Words("en"),
+                    LocalActivityResultRegistryOwner provides owner,
+                ) {
                     LessonTheme(Preferences(reducedMotion = true)) {
                         LessonChatScreen(
                             onManageProvider = {},
@@ -117,19 +185,44 @@ class SmartTodayComposerInstrumentedTest {
                 compose.onNodeWithText(action).assertIsDisplayed().performClick()
             }
             attach("Take a photo")
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Photo").fetchSemanticsNodes().size == 1 }
+            if (cameraGranted) {
+                compose.waitUntil(5_000) { compose.onAllNodesWithText("Photo").fetchSemanticsNodes().size == 1 }
+                val captured = compose.runOnIdle { cameraTargets.single() }
+                val savedPhoto = context.contentResolver.openInputStream(captured).use { requireNotNull(it).readBytes() }
+                assertArrayEquals(cameraBytes, savedPhoto)
+            } else {
+                val denial = "Camera access was denied. You can choose an existing photo."
+                compose.waitUntil(5_000) { compose.onAllNodesWithText(denial).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(denial).assertIsDisplayed()
+                compose.onNodeWithText("Photo").assertDoesNotExist()
+                compose.runOnIdle {
+                    assertEquals(listOf("camera-permission:denied"), actions.toList())
+                    assertTrue(cameraTargets.isEmpty())
+                }
+                assertTrue(fixturesDir.listFiles().orEmpty().none {
+                    it.name !in originalPhotos && it.name.startsWith("photo-")
+                })
+            }
+
             attach("Choose a photo")
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Photo").fetchSemanticsNodes().size == 2 }
+            val expectedPhotos = if (cameraGranted) 2 else 1
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Photo").fetchSemanticsNodes().size == expectedPhotos }
+            assertEquals(1, ownPhotoCopies(galleryBytes).size)
+            assertEquals(if (cameraGranted) 1 else 0, ownPhotoCopies(cameraBytes).size)
             attach("Attach a file")
             // A narrow display may keep the last chip offscreen. Its private copy still must exist.
-            compose.waitUntil(5_000) { attachmentsDir.listFiles().orEmpty().any { it.name !in originalCopies && it.length() == document.length() } }
-            val copied = attachmentsDir.listFiles().orEmpty().single { it.name !in originalCopies }
-            assertEquals(document.readText(), copied.readText())
-            compose.runOnIdle { assertEquals(listOf("camera", "gallery", "file"), actions.toList()) }
+            compose.waitUntil(5_000) { ownDocumentCopies().isNotEmpty() }
+            assertEquals(document.readText(), ownDocumentCopies().single().readText())
+            val cameraActions = if (cameraGranted) listOf("camera-permission:granted", "camera")
+                else listOf("camera-permission:denied")
+            compose.runOnIdle { assertEquals(cameraActions + listOf("gallery", "file"), actions.toList()) }
             compose.onNodeWithText("Read my worksheet").assertIsDisplayed()
         } finally {
-            fixturesDir.listFiles().orEmpty().filterNot { it.name in original }.forEach(File::delete)
-            attachmentsDir.listFiles().orEmpty().filterNot { it.name in originalCopies }.forEach(File::delete)
+            (ownPhotoCopies(cameraJpeg) + ownPhotoCopies(galleryJpeg)).forEach(File::delete)
+            ownDocumentCopies().forEach(File::delete)
+            cameraTargets.forEach { target -> context.contentResolver.delete(target, null, null) }
+            photo.delete()
+            document.delete()
         }
     }
 

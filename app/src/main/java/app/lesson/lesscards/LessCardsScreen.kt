@@ -5,17 +5,15 @@ import app.lesson.ui.LessonTextField
 import app.lesson.lessupdate.CardReviewTarget
 import androidx.activity.compose.BackHandler
 import app.lesson.ui.LocalLessonPageActive
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,8 +29,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -49,6 +49,7 @@ import app.lesson.ui.LessonHeader
 import app.lesson.ui.LessonIconButton
 import app.lesson.ui.LessonOutlinedButton
 import app.lesson.ui.LessonTextButton
+import app.lesson.ui.LocalLessonReducedMotion
 import app.lesson.ui.LocalWords
 import app.lesson.ui.LocalLessonMarkColor
 import app.lesson.ui.Preferences
@@ -60,6 +61,7 @@ import app.lesson.ui.rememberLessonTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -97,8 +99,17 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
     val pending = remember(queue, cardsById, reviewDay) {
         queue?.asSequence()?.mapNotNull { cardsById[it]?.takeIf { card -> card.dueEpochDay <= reviewDay } }?.toList().orEmpty()
     }
-    val current = pending.firstOrNull()
-    var revealed by rememberSaveable(current?.id) { mutableStateOf(false) }
+    // Keep the same question visible while Room updates, including when the
+    // next card is already observable but this write has no receipt yet.
+    var reviewInFlightCard by remember { mutableStateOf<LessCardsCardEntity?>(null) }
+    val current = reviewInFlightCard ?: pending.firstOrNull()
+    // Key the disclosed answer to its actual persisted card revision. Rotation can
+    // restore the screen before Room emits; it must not reveal the next question.
+    var revealedCardId by rememberSaveable { mutableLongStateOf(0L) }
+    var revealedReviewCount by rememberSaveable { mutableLongStateOf(-1L) }
+    val revealed = current?.let { it.id == revealedCardId && it.reviewCount == revealedReviewCount } == true
+    var reviewWritePending by rememberSaveable { mutableStateOf(false) }
+    var reviewRemainingAtWrite by remember { mutableIntStateOf(0) }
     var linkOpened by rememberSaveable { mutableStateOf(false) }
     var reviewUnavailable by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(data, reviewTarget) {
@@ -113,6 +124,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                 reviewDay = today
                 queue = longArrayOf(selected.id)
                 initialCount = 1
+                attempts = 0
             }
         }
     }
@@ -127,7 +139,11 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
         if (saving) return
         failed = false
         when {
-            queue != null -> queue = null
+            queue != null -> {
+                reviewWritePending = false
+                revealedCardId = 0L
+                queue = null
+            }
             deckId != 0L -> deckId = 0L
             else -> onBack()
         }
@@ -146,7 +162,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
         }
     }
 
-    fun write(action: suspend () -> Unit) {
+    fun write(onFailure: () -> Unit = {}, action: suspend () -> Unit) {
         if (saving) return
         saving = true
         failed = false
@@ -157,6 +173,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                 throw cancelled
             } catch (_: Exception) {
                 failed = true
+                onFailure()
             } finally {
                 saving = false
             }
@@ -165,13 +182,12 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
 
     BackHandler(enabled = LocalLessonPageActive.current && (handleRootBack || queue != null || deckId != 0L || editing != null || saving), onBack = ::goBack)
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        LessonHeader(
+        LessCardsHeader(
             title = if (queue != null) words.t("Review", "Повторение", "Recapitulare") else deck?.name ?: "LessCards",
-        ) {
-            LessonIconButton(onClick = ::goBack, enabled = !saving) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"), tint = MaterialTheme.colorScheme.onSurface)
-            }
-        }
+            review = queue != null,
+            saving = saving,
+            onBack = ::goBack,
+        )
 
         if (reviewUnavailable) {
             Text(words.t("This card is unavailable or is no longer due.", "Карточка недоступна или уже повторена.",
@@ -179,6 +195,11 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
         }
         if (failed && editing == null) {
             Text(words.error, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
+        }
+        if (queue != null && reviewWritePending && saving) {
+            Text(words.t("Saving review…", "Сохраняем ответ…", "Salvăm răspunsul…"),
+                Modifier.padding(horizontal = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when {
             data == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
@@ -189,32 +210,66 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
             deckId != 0L && deck == null -> Column(Modifier.padding(20.dp)) {
                 Text(words.t("This deck is no longer available.", "Эта колода больше недоступна.", "Acest set nu mai este disponibil."))
             }
+            queue != null && reviewWritePending && !saving -> {
+                // A restored screen cannot know whether its cancelled coroutine
+                // observed a successful write. Never replay it, infer a review
+                // from due state, or celebrate. The deck reads committed Room rows.
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    item {
+                        ReviewCardStack(Modifier.widthIn(max = 576.dp)) {
+                            Text(words.t("Review status unknown", "Статус ответа неизвестен", "Salvarea răspunsului nu e confirmată"),
+                                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                            Text(words.t("Return to the deck to see which cards are due.",
+                                "Вернитесь в колоду, чтобы увидеть, какие карточки ещё нужно повторить.",
+                                "Revino la set ca să vezi ce fișe mai trebuie repetate."))
+                            LessonButton(onClick = ::goBack, modifier = Modifier.fillMaxWidth()) {
+                                Text(words.t("Return to deck", "Вернуться в колоду", "Înapoi la set"))
+                            }
+                        }
+                    }
+                }
+            }
             queue != null -> LessCardsReview(
                 card = current,
                 reviewDay = reviewDay,
                 revealed = revealed,
-                remaining = pending.size,
+                remaining = if (reviewWritePending) reviewRemainingAtWrite else pending.size,
                 total = initialCount,
                 attempts = attempts,
                 // Room can remove the last due card before recordReview returns.
                 confirmed = queue?.isEmpty() == true && attempts > 0 && !saving && !failed,
                 saving = saving,
-                reducedMotion = prefs.reducedMotion,
-                onReveal = { revealed = true },
+                reducedMotion = prefs.reducedMotion || LocalLessonReducedMotion.current,
+                onReveal = {
+                    current?.takeUnless { saving || reviewWritePending }?.let {
+                        revealedCardId = it.id
+                        revealedReviewCount = it.reviewCount
+                    }
+                },
                 onFinish = ::goBack,
                 onRate = { rating ->
-                    current?.let { card ->
+                    current?.takeIf { !saving && !reviewWritePending &&
+                        it.id == revealedCardId && it.reviewCount == revealedReviewCount }?.let { card ->
                         val state = LessCardsSchedule.review(card, reviewDay, rating)
                         val nextDay = state.nextDay(reviewDay, rating)
                         val rest = pending.drop(1).map { it.id }
-                        write {
+                        reviewRemainingAtWrite = pending.size
+                        reviewInFlightCard = card
+                        reviewWritePending = true
+                        write(onFailure = {
+                            reviewWritePending = false
+                            reviewInFlightCard = null
+                        }) {
                             check(dao.recordReview(
                                 card.id, reviewDay, nextDay, state.interval, state.stability,
                                 state.difficulty, state.lapseCount, card.reviewCount
                             ) == 1)
                             queue = (if (rating == LessCardsRating.AGAIN) rest + card.id else rest).toLongArray()
                             attempts++
-                            revealed = false
+                            revealedCardId = 0L
+                            reviewWritePending = false
+                            reviewInFlightCard = null
                             view.lessonOutcomeHaptic(enabled = reviewHaptics, succeeded = true)
                         }
                     }
@@ -250,7 +305,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                                     reviewDay = today
                                     initialCount = dueCards.size
                                     attempts = 0
-                                    revealed = false
+                                    revealedCardId = 0L
                                     queue = dueCards.map { it.id }.toLongArray()
                                 },
                                 enabled = dueCards.isNotEmpty(),
@@ -470,59 +525,121 @@ private fun LessCardsReview(
     onRate: (LessCardsRating) -> Unit
 ) {
     val words = LocalWords.current
-    key(card?.id) {
+    val colors = MaterialTheme.colorScheme
+    // Center a single reading column on wide/foldable layouts without
+    // introducing a second scrolling region or shrinking any touch target.
+    val column = Modifier.widthIn(max = 576.dp).fillMaxWidth()
+    key(card?.id, card?.reviewCount) {
+        val list = rememberLazyListState()
+        val answerInsets = with(LocalDensity.current) { 14.dp.roundToPx() + 8.dp.roundToPx() }
+        var revealRequested by remember { mutableStateOf(false) }
+        var answerHeaderHeight by remember { mutableIntStateOf(0) }
+        var answerFirstLineHeight by remember { mutableIntStateOf(0) }
+        val inkExtent = rememberLessCardsRevealInk(revealRequested && revealed, reducedMotion)
+        LaunchedEffect(revealed, revealRequested) {
+            if (!revealed || !revealRequested) return@LaunchedEffect
+            // The button becomes the answer at the same keyed position. Move
+            // only if the first lines would be clipped; never scroll to ratings
+            // or fight a swipe. This single snap also respects reduced motion.
+            val layout = snapshotFlow {
+                val layout = list.layoutInfo
+                layout.takeIf {
+                    it.totalItemsCount == 4 && (it.visibleItemsInfo.none { item -> item.key == "answer" } ||
+                        (answerHeaderHeight > 0 && answerFirstLineHeight > 0))
+                }
+            }.first { it != null } ?: return@LaunchedEffect
+            val slot = layout.visibleItemsInfo.firstOrNull { it.key == "answer" }
+            val readable = slot != null && slot.offset >= layout.viewportStartOffset &&
+                layout.viewportEndOffset - slot.offset >= minOf(slot.size, answerInsets + answerHeaderHeight + answerFirstLineHeight)
+            if (!readable && !list.isScrollInProgress) list.scrollToItem(index = 2)
+        }
         LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.fillMaxSize().testTag("lesscards_review"),
+            state = list,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(key = "review-progress") {
                 val completed = (total - remaining).coerceIn(0, total)
-                LinearProgressIndicator(
-                    progress = { if (total == 0) 0f else completed.toFloat() / total },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    words.t("$remaining remaining", "Осталось карточек: $remaining", "$remaining fișe rămase"),
-                    Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(column, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            words.t("$remaining remaining", "Осталось карточек: $remaining", "$remaining fișe rămase"),
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurfaceVariant
+                        )
+                        Text(
+                            "$completed / $total", style = MaterialTheme.typography.labelLarge, color = colors.onSurface,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { if (total == 0) 0f else completed.toFloat() / total },
+                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                        trackColor = colors.surfaceContainerHighest,
+                    )
+                }
             }
             if (card == null) {
-                item {
-                    ReviewCardStack {
-                        Text(words.t("Review complete", "Повторение завершено", "Recapitulare încheiată"), style = MaterialTheme.typography.headlineSmall)
-                        Text(words.t("$total cards · $attempts answers", "Карточек: $total · Ответов: $attempts", "$total fișe · $attempts răspunsuri"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LessonButton(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
-                            LessCardsCompletionMark(confirmed, reducedMotion)
-                            Text(words.t("Done", "Готово", "Gata"))
+                item(key = "review-outcome") {
+                    ReviewCardStack(column) {
+                        if (saving) {
+                            Text(words.t("Saving review…", "Сохраняем ответ…", "Salvăm răspunsul…"),
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.titleLarge)
+                        } else {
+                            Text(
+                                if (confirmed) words.t("Review complete", "Повторение завершено", "Recapitulare încheiată")
+                                else words.t("No cards left to review", "Нет карточек для повторения", "Nu mai sunt fișe de recapitulat"),
+                                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge
+                            )
+                            if (confirmed) {
+                                Text(words.t("$total cards · $attempts answers", "Карточек: $total · Ответов: $attempts", "$total fișe · $attempts răspunsuri"),
+                                    color = colors.onSurfaceVariant)
+                            }
+                            LessonButton(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
+                                LessCardsCompletionMark(confirmed, reducedMotion)
+                                Text(words.t("Done", "Готово", "Gata"))
+                            }
                         }
                     }
                 }
             } else {
-                item {
-                    ReviewCardStack {
-                        Text(words.t("Question", "Вопрос", "Întrebare"), style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(card.front, style = MaterialTheme.typography.titleLarge)
-                        if (reducedMotion) {
-                            if (revealed) LessCardsAnswer(card.back)
-                        } else {
-                            AnimatedVisibility(
-                                visible = revealed,
-                                enter = fadeIn() + expandVertically() + slideInVertically(initialOffsetY = { it / 3 })
-                            ) { LessCardsAnswer(card.back) }
+                item(key = "question") {
+                    ReviewCardStack(column) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            LessCardsRevealInk(extent = { 1f })
+                            Text(words.t("Question", "Вопрос", "Întrebare"), Modifier.semantics { heading() },
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                         }
+                        Text(card.front, style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (!revealed) {
-                    item {
-                        LessonButton(onClick = onReveal, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(words.t("Show answer", "Показать ответ", "Arată răspunsul"))
+                item(key = "answer") {
+                    if (revealed) {
+                        // Commit the answer's text and height immediately. The
+                        // accent's only animated state is read at draw time.
+                        LessCardsAnswer(card.back, inkExtent, column,
+                            onHeaderHeight = { answerHeaderHeight = it },
+                            onFirstLineHeight = { answerFirstLineHeight = it },
+                        )
+                    } else {
+                        LessonButton(
+                            onClick = { revealRequested = true; onReveal() },
+                            modifier = column.heightIn(min = 48.dp),
+                            enabled = !saving,
+                        ) { Text(words.t("Show answer", "Показать ответ", "Arată răspunsul")) }
+                    }
+                }
+                if (revealed) {
+                    item(key = "ratings") {
+                        Column(column, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(words.t("Rate your recall", "Оцените ответ", "Evaluează răspunsul"),
+                                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                            LessCardsRatingButtons(card, reviewDay, saving, onRate)
                         }
                     }
-                } else {
-                    item { LessCardsRatingButtons(card, reviewDay, saving, onRate) }
                 }
             }
         }
@@ -553,6 +670,9 @@ internal fun LessCardsRatingButtons(
     onRate: (LessCardsRating) -> Unit,
 ) {
     val words = LocalWords.current
+    val colors = MaterialTheme.colorScheme
+    // Equal neutral weight: no rating is presented as the recommended one.
+    val ratingColors = ButtonDefaults.buttonColors(containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurface)
     val choices = remember(card, reviewDay, words.language) {
         LessCardsRating.entries.map { rating ->
             val days = if (rating == LessCardsRating.AGAIN) 0 else LessCardsSchedule.review(card, reviewDay, rating).interval
@@ -580,10 +700,12 @@ internal fun LessCardsRatingButtons(
                         LessonButton(
                             onClick = { onRate(rating) }, enabled = !saving, hapticOnPress = false,
                             modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                            colors = ratingColors,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(title, modifier = Modifier.fillMaxWidth(), style = titleStyle, textAlign = TextAlign.Center)
-                                Text(interval, modifier = Modifier.fillMaxWidth(), style = detailStyle, textAlign = TextAlign.Center)
+                                Text(interval, modifier = Modifier.fillMaxWidth(), style = detailStyle, textAlign = TextAlign.Center,
+                                    color = if (saving) LocalContentColor.current else colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -634,13 +756,77 @@ private fun CardStackIcon(modifier: Modifier = Modifier.size(width = 38.dp, heig
 }
 
 @Composable
-private fun LessCardsAnswer(answer: String) {
-    val words = LocalWords.current
-    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider()
-        Text(words.t("Answer", "Ответ", "Răspuns"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(answer, style = MaterialTheme.typography.titleLarge)
+internal fun rememberLessCardsRevealInk(animate: Boolean, reducedMotion: Boolean): () -> Float {
+    // Own the clock outside lazy items; revisiting an answer by scrolling
+    // cannot replay the reveal. A restored answer has animate=false.
+    val extent = remember(animate) { Animatable(if (animate && !reducedMotion) .24f else 1f) }
+    LaunchedEffect(animate, reducedMotion) {
+        if (!animate || reducedMotion) extent.snapTo(1f)
+        else if (extent.value < 1f) extent.animateTo(1f, tween(150, easing = LinearOutSlowInEasing))
     }
+    return remember(extent) { { extent.value } }
+}
+
+@Composable
+internal fun LessCardsRevealInk(extent: () -> Float, modifier: Modifier = Modifier) {
+    val ink = LocalLessonMarkColor.current
+    // Keep the accent's layout bounds constant and read animation state only at draw time.
+    Canvas(modifier.size(width = 17.dp, height = 3.dp)) {
+        drawRoundRect(
+            color = ink, size = Size(size.width * extent(), size.height),
+            cornerRadius = CornerRadius(size.height * .5f),
+        )
+    }
+}
+
+@Composable
+private fun LessCardsAnswer(
+    answer: String,
+    inkExtent: () -> Float,
+    modifier: Modifier,
+    onHeaderHeight: (Int) -> Unit,
+    onFirstLineHeight: (Int) -> Unit,
+) {
+    val words = LocalWords.current
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = lessonTabShape(16.dp), color = colors.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.onSizeChanged { onHeaderHeight(it.height) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                LessCardsRevealInk(inkExtent)
+                Text(words.t("Answer", "Ответ", "Răspuns"), Modifier.semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                },
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            }
+            Text(answer, style = MaterialTheme.typography.bodyLarge, onTextLayout = {
+                if (it.lineCount > 0) onFirstLineHeight(kotlin.math.ceil(it.getLineBottom(0)).toInt())
+            })
+        }
+    }
+}
+
+@Composable
+private fun LessCardsHeader(title: String, review: Boolean, saving: Boolean, onBack: () -> Unit) {
+    val words = LocalWords.current
+    val typography = MaterialTheme.typography
+    val header: @Composable () -> Unit = {
+        LessonHeader(title) {
+            LessonIconButton(onClick = onBack, enabled = !saving) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.t("Back", "Назад", "Înapoi"),
+                    tint = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+    // Fold Sans gives the review title room even on a 320 dp display with
+    // 200% text. Do not cap user font scale or change other screens' headers.
+    if (review) MaterialTheme(typography = typography.copy(headlineSmall = typography.titleMedium), content = header)
+    else header()
 }
 
 private fun Words.dueCount(count: Int) =
