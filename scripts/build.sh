@@ -21,7 +21,15 @@ fi
 printf '%s  %s\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' 'gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --status
 variant=debug
 case "$mode" in
-    debug) ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug ;;
+    debug)
+        if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]; then
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
+            # Package all APKs in a fresh Gradle JVM and serialize ABI split workers.
+            ./gradlew --no-daemon --max-workers=1 --stacktrace :app:assembleDebug
+        else
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        fi
+        ;;
     verify) ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease ;;
     release)
         variant=release
