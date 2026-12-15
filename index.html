@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f0df">
+  <meta name="description" content="Lesson для Android: расписание, режим урока и задания в одном приложении. Посмотрите, как проходит учебное утро.">
+  <title>Lesson — твой день по расписанию</title>
+  <link rel="icon" href="./assets/lesson.svg" type="image/svg+xml">
+  <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Перейти к содержимому</a>
+<header class="mast shell">
+  <a class="brand" href="./" aria-label="Lesson, главная"><img src="./assets/lesson.svg" width="40" height="40" alt=""><span>Lesson</span></a>
+  <nav aria-label="Основная навигация">
+    <a class="nav-story" href="#episode">Демо</a>
+    <a class="nav-download" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+  </nav>
+</header>
+<main id="main" tabindex="-1" class="shell">
+  <div class="hero">
+    <section class="intro" aria-labelledby="hero-title">
+      <p class="eyebrow"><span></span> Учебный день / Android</p>
+      <h1 id="hero-title">До звонка<br>семь минут<span>.</span></h1>
+      <p class="lead">Открой Lesson, чтобы узнать, какой урок дальше и сколько времени до звонка. Расписание, задания и оценки всегда под рукой.</p>
+      <div class="intro-actions">
+        <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать для Android <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+        <a class="demo-link" href="#episode">Посмотреть демо <span aria-hidden="true">↘</span></a>
+      </div>
+      <p class="version-note">v9.14 · предрелиз · 293 МиБ <a href="https://github.com/bunster1488-dev/Lesson/releases/tag/v9.14">Что нового</a></p>
+    </section>
+    <section class="demo" id="episode" aria-label="Интерактивное демо: один учебный день">
+      <div class="stage" data-stage data-scene="before" aria-hidden="true">
+        <div class="scene-meta"><span id="scene-number">01 / 03</span><span id="scene-context">Перед уроком</span></div>
+        <span class="stage-time" id="scene-time">08:53</span>
+        <div class="floor"></div>
+        <div class="phone-wrap">
+          <div class="phone" data-phone>
+            <img id="screen-before" class="visible" src="./assets/before.webp" width="720" height="1552" alt="" fetchpriority="high" decoding="async">
+            <img id="screen-active" src="./assets/active.webp" width="720" height="1552" alt="" decoding="async">
+            <img id="screen-after" src="./assets/after.webp" width="720" height="1552" alt="" decoding="async">
+          </div>
+        </div>
+        <div class="stage-edge" id="scene-detail">09:00 / Биология</div>
+      </div>
+      <div class="demo-panel">
+        <div class="picker" aria-label="Момент учебного дня" role="group" hidden>
+          <button type="button" data-scene-button="before" aria-pressed="true"><span>01</span><strong>Перед уроком</strong></button>
+          <button type="button" data-scene-button="active" aria-pressed="false"><span>02</span><strong>Режим урока</strong></button>
+          <button type="button" data-scene-button="after" aria-pressed="false"><span>03</span><strong>К расписанию</strong></button>
+        </div>
+        <div class="caption" aria-live="polite" aria-atomic="true">
+          <h2 id="scene-title">Следующая — биология.</h2>
+          <p id="scene-caption">В 09:00, кабинет 204. На экране «Сегодня» видно и следующий урок, и расписание целиком.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="day" id="details" aria-labelledby="day-title">
+    <div class="day-head" data-reveal>
+      <p class="eyebrow"><span></span> От звонка до звонка</p>
+      <h2 id="day-title">Твой день<br>по расписанию.</h2>
+      <p>Три экрана, которые отвечают на самые частые вопросы в школе.</p>
+    </div>
+    <ol class="story">
+      <li data-reveal>
+        <span class="story-num">01 / 08:53</span>
+        <h3>Что дальше?</h3>
+        <p>Следующий урок, кабинет и время начала видны сразу на экране «Сегодня».</p>
+        <a href="#episode" data-jump="before">Показать расписание <span aria-hidden="true">↗</span></a>
+      </li>
+      <li data-reveal>
+        <span class="story-num">02 / СЕЙЧАС</span>
+        <h3>Сколько осталось?</h3>
+        <p>Режим урока показывает предмет и обратный отсчёт. Сразу видно, какой урок будет следующим.</p>
+        <a href="#episode" data-jump="active">Показать режим урока <span aria-hidden="true">↗</span></a>
+      </li>
+      <li data-reveal>
+        <span class="story-num">03 / 09:12</span>
+        <h3>Как вернуться к плану?</h3>
+        <p>Из режима урока можно выйти обратно в расписание. Здесь видно, что алгебра начнётся в 09:55.</p>
+        <a href="#episode" data-jump="after">Вернуться к плану <span aria-hidden="true">↗</span></a>
+      </li>
+    </ol>
+  </section>
+  <section class="more" aria-labelledby="more-title">
+    <div class="more-head" data-reveal>
+      <p class="eyebrow"><span></span> Не только расписание</p>
+      <h2 id="more-title">Что ещё умеет Lesson?</h2>
+      <p>Выбери, с чем приложение может помочь прямо сейчас.</p>
+    </div>
+    <div class="feature-list">
+      <details>
+        <summary><span>01</span><strong>Задания</strong></summary>
+        <p>Записывай домашние задания по предметам и отмечай выполненные, чтобы видеть, что ещё осталось.</p>
+      </details>
+      <details>
+        <summary><span>02</span><strong>Оценки</strong></summary>
+        <p>Добавляй оценки и проверяй, как меняется средний балл по каждому предмету.</p>
+      </details>
+      <details>
+        <summary><span>03</span><strong>Учебники PDF</strong></summary>
+        <p>Добавляй PDF в библиотеку Lesson, открывай учебник и переходи на нужную страницу.</p>
+      </details>
+    </div>
+  </section>
+  <section class="callout" aria-labelledby="download-title" data-reveal>
+    <div>
+      <p class="eyebrow"><span></span> Lesson / Android</p>
+      <h2 id="download-title">Возьми Lesson<br>на следующий урок.</h2>
+    </div>
+    <div class="callout-actions">
+      <a class="button button-light" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать для Android <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+      <p class="version-note">v9.14 · предрелиз · 293 МиБ</p>
+      <a class="star" href="https://github.com/bunster1488-dev/Lesson"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.55 6.13.9-4.41 4.32 1.04 6.11L12 17l-5.46 2.88 1.04-6.11-4.41-4.32 6.13-.9L12 3Z"/></svg> Поставить звезду на GitHub</a>
+    </div>
+  </section>
+</main>
+<footer class="shell foot"><span>Lesson / Для учебного дня</span><a href="https://github.com/bunster1488-dev/Lesson">Проект на GitHub ↗</a></footer>
+</body>
+</html>
