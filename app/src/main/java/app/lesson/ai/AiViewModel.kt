@@ -717,6 +717,14 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                         ?: "local|${mutable.value.digest}|${model.length()}|${model.lastModified()}|$gpu"
                     AiContextEngine.cacheKey(spec, identity, contextualPrompt, snippets)
                 } else null
+                fun checkReaderAvailability() {
+                    val selected = readerPage ?: return
+                    if (operationCancellation.get()) throw CancellationException()
+                    kotlinx.coroutines.runBlocking { selected.requireAvailable(app, database) }
+                    if (operationCancellation.get()) throw CancellationException()
+                }
+                // The index can outlive its backing PDF. Check before a cached answer or first dispatch.
+                checkReaderAvailability()
                 mutable.update { it.copy(phase = AiSessionPhase.GENERATING) }
                 var usedSources = snippets
                 val cached = cacheKey?.let { responseCache[it] }
@@ -727,6 +735,8 @@ internal class AiViewModel(application: Application) : AndroidViewModel(applicat
                     input: String, instructions: String, repair: Boolean = false,
                     inputSources: List<StudySnippet> = snippets, textOnly: Boolean = false,
                 ): String {
+                    // Image rejection and structured repair may trigger a later dispatch.
+                    if (repair || textOnly) checkReaderAvailability()
                     readerPage?.requireEvidence(inputSources, if (textOnly) emptySet() else selectedBookImages.keys)
                     val engine: AiProvider = if (useRemote) RemoteAiProvider(
                         remoteConfig!!, operationCancellation,

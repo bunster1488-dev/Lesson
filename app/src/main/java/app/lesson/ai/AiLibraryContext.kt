@@ -95,6 +95,26 @@ internal class ReaderPdfPage private constructor(
         require(book != null && book.uri == uri && book.isHomeworkPdf()) { "CONTEXT_SOURCE_UNAVAILABLE" }
     }
 
+    /** Proves only that this seekable PDF page opens now, not that the bytes are unchanged. */
+    suspend fun requireAvailable(app: Context, database: LessonDatabase) {
+        requireCurrent(database)
+        val pdfIndex = requireNotNull(source.page).pdfIndex
+        val available = withContext(Dispatchers.IO) {
+            currentCoroutineContext().ensureActive()
+            try {
+                LocalDocumentText.openPdfRenderer(app, Uri.parse(uri)).use { pdf ->
+                    if (pdfIndex !in 0 until pdf.pageCount) return@use false
+                    pdf.openPage(pdfIndex).use { true }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+        require(available) { "CONTEXT_SOURCE_UNAVAILABLE" }
+    }
+
     fun requireEvidence(sources: List<StudySnippet>, images: Set<Pair<Long, Int>> = emptySet()) {
         val page = requireNotNull(source.page)
         val bookId = source.objectId.toLong()
