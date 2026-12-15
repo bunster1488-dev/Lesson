@@ -3,95 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f5f0df">
-  <meta name="description" content="Lesson для Android: расписание, режим урока и задания в одном приложении. Посмотрите, как проходит учебное утро.">
+  <meta name="theme-color" content="#0a0908">
+  <meta name="description" content="Lesson для Android: расписание, режим урока и задания в одном приложении. Посмотрите на три момента учебного дня.">
   <title>Lesson — твой день по расписанию</title>
   <link rel="icon" href="./assets/lesson.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./styles.css">
-  <script src="./script.js" defer></script>
+  <link rel="stylesheet" href="./styles.35620a05.css">
+  <script src="./script.3ddc7542.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Перейти к содержимому</a>
 <header class="mast shell">
-  <a class="brand" href="./" aria-label="Lesson, главная"><img src="./assets/lesson.svg" width="40" height="40" alt=""><span>Lesson</span></a>
+  <a class="brand" href="./" aria-label="Lesson, главная"><span class="mark" aria-hidden="true"><svg viewBox="0 0 108 108" width="32" height="32"><path d="M29 25h13v46h37v12H29zM52 25h27v12H52zM52 45h21v10H52z"/></svg></span><span>Lesson</span></a>
   <nav aria-label="Основная навигация">
     <a class="nav-story" href="#episode">Демо</a>
-    <a class="nav-download" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+    <a href="#features">Функции</a>
+    <a class="nav-download" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
   </nav>
 </header>
 <main id="main" tabindex="-1" class="shell">
-  <div class="hero">
-    <section class="intro" aria-labelledby="hero-title">
-      <p class="eyebrow"><span></span> Учебный день / Android</p>
+  <section class="demo" data-story aria-labelledby="hero-title">
+    <div class="intro">
+      <p class="eyebrow"><span></span> Android <i></i> Учебный день</p>
       <h1 id="hero-title">До звонка<br>семь минут<span>.</span></h1>
-      <p class="lead">Открой Lesson, чтобы узнать, какой урок дальше и сколько времени до звонка. Расписание, задания и оценки всегда под рукой.</p>
+      <p class="lead">Биология в девять. Алгебра следом. В Lesson видно, куда идти сейчас, сколько до звонка и что будет дальше.</p>
       <div class="intro-actions">
-        <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать для Android <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
-        <a class="demo-link" href="#episode">Посмотреть демо <span aria-hidden="true">↘</span></a>
+        <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать для Android <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+        <a class="demo-link" href="#episode">Начать демо <span aria-hidden="true">↘</span></a>
       </div>
       <p class="version-note">v9.14 · предрелиз · 293 МиБ <a href="https://github.com/bunster1488-dev/Lesson/releases/tag/v9.14">Что нового</a></p>
-    </section>
-    <section class="demo" id="episode" aria-label="Интерактивное демо: один учебный день">
+    </div>
+
+    <div class="device-rail" id="interactive" aria-label="Демонстрация экрана Lesson">
       <div class="stage" data-stage data-scene="before" aria-hidden="true">
+        <div class="stage-grid"></div>
         <div class="scene-meta"><span id="scene-number">01 / 03</span><span id="scene-context">Перед уроком</span></div>
         <span class="stage-time" id="scene-time">08:53</span>
-        <div class="floor"></div>
-        <div class="phone-wrap">
-          <div class="phone" data-phone>
-            <img id="screen-before" class="visible" src="./assets/before.webp" width="720" height="1552" alt="" fetchpriority="high" decoding="async">
-            <img id="screen-active" src="./assets/active.webp" width="720" height="1552" alt="" decoding="async">
-            <img id="screen-after" src="./assets/after.webp" width="720" height="1552" alt="" decoding="async">
+        <div class="stage-floor"></div>
+        <div class="scroll-tilt">
+          <div class="phone-wrap">
+            <div class="phone" data-phone>
+              <img id="screen-before" class="visible" src="./assets/before.webp" width="720" height="1552" alt="" fetchpriority="high" decoding="async">
+              <img id="screen-active" src="./assets/active.webp" width="720" height="1552" alt="" decoding="async">
+              <img id="screen-after" src="./assets/after.webp" width="720" height="1552" alt="" decoding="async">
+            </div>
           </div>
         </div>
         <div class="stage-edge" id="scene-detail">09:00 / Биология</div>
       </div>
       <div class="demo-panel">
         <div class="picker" aria-label="Момент учебного дня" role="group" hidden>
-          <button type="button" data-scene-button="before" aria-pressed="true"><span>01</span><strong>Перед уроком</strong></button>
-          <button type="button" data-scene-button="active" aria-pressed="false"><span>02</span><strong>Режим урока</strong></button>
-          <button type="button" data-scene-button="after" aria-pressed="false"><span>03</span><strong>К расписанию</strong></button>
+          <button type="button" data-scene-button="before" aria-pressed="true"><span>01</span><strong>До урока</strong></button>
+          <button type="button" data-scene-button="active" aria-pressed="false"><span>02</span><strong>На уроке</strong></button>
+          <button type="button" data-scene-button="after" aria-pressed="false"><span>03</span><strong>К плану</strong></button>
         </div>
-        <div class="caption" aria-live="polite" aria-atomic="true">
+        <div class="caption" aria-live="off" aria-atomic="true">
           <h2 id="scene-title">Следующая — биология.</h2>
-          <p id="scene-caption">В 09:00, кабинет 204. На экране «Сегодня» видно и следующий урок, и расписание целиком.</p>
+          <p id="scene-caption">В 09:00, кабинет 204. На экране «Сегодня» сразу видно расписание.</p>
         </div>
+        <output class="sr-only" id="selection-announcer" aria-live="polite" aria-atomic="true"></output>
       </div>
-    </section>
-  </div>
-
-  <section class="day" id="details" aria-labelledby="day-title">
-    <div class="day-head" data-reveal>
-      <p class="eyebrow"><span></span> От звонка до звонка</p>
-      <h2 id="day-title">Твой день<br>по расписанию.</h2>
-      <p>Три экрана, которые отвечают на самые частые вопросы в школе.</p>
     </div>
-    <ol class="story">
-      <li data-reveal>
-        <span class="story-num">01 / 08:53</span>
-        <h3>Что дальше?</h3>
-        <p>Следующий урок, кабинет и время начала видны сразу на экране «Сегодня».</p>
-        <a href="#episode" data-jump="before">Показать расписание <span aria-hidden="true">↗</span></a>
-      </li>
-      <li data-reveal>
-        <span class="story-num">02 / СЕЙЧАС</span>
-        <h3>Сколько осталось?</h3>
-        <p>Режим урока показывает предмет и обратный отсчёт. Сразу видно, какой урок будет следующим.</p>
-        <a href="#episode" data-jump="active">Показать режим урока <span aria-hidden="true">↗</span></a>
-      </li>
-      <li data-reveal>
-        <span class="story-num">03 / 09:12</span>
-        <h3>Как вернуться к плану?</h3>
-        <p>Из режима урока можно выйти обратно в расписание. Здесь видно, что алгебра начнётся в 09:55.</p>
-        <a href="#episode" data-jump="after">Вернуться к плану <span aria-hidden="true">↗</span></a>
-      </li>
-    </ol>
+
+    <div class="beats" id="episode" aria-label="Три момента учебного дня">
+      <article class="beat" data-beat="before" aria-labelledby="before-title">
+        <div class="beat-copy">
+          <p class="chapter"><span>01</span><i></i>08:53 / До урока</p>
+          <h2 id="before-title">Сначала биология.</h2>
+          <p>Кабинет 204, начало в 09:00. На экране «Сегодня» виден ближайший урок и весь план на день.</p>
+          <a href="#interactive" data-jump="before">Показать расписание <span aria-hidden="true">↗</span></a>
+        </div>
+      </article>
+      <article class="beat" data-beat="active" aria-labelledby="active-title">
+        <div class="beat-copy">
+          <p class="chapter"><span>02</span><i></i>09:12 / Урок идёт</p>
+          <h2 id="active-title">До звонка 32 минуты.</h2>
+          <p>В режиме урока на экране остаются предмет, таймер до звонка и название следующего урока. Внизу можно выйти обратно в расписание.</p>
+          <a href="#interactive" data-jump="active">Показать режим урока <span aria-hidden="true">↗</span></a>
+        </div>
+      </article>
+      <article class="beat" data-beat="after" aria-labelledby="after-title">
+        <div class="beat-copy">
+          <p class="chapter"><span>03</span><i></i>К расписанию</p>
+          <h2 id="after-title">Дальше алгебра.</h2>
+          <p>После выхода из режима видно, что алгебра в 09:55. Если биология ещё идёт, в режим урока можно вернуться.</p>
+          <a href="#interactive" data-jump="after">Показать план <span aria-hidden="true">↗</span></a>
+        </div>
+      </article>
+    </div>
   </section>
-  <section class="more" aria-labelledby="more-title">
-    <div class="more-head" data-reveal>
-      <p class="eyebrow"><span></span> Не только расписание</p>
-      <h2 id="more-title">Что ещё умеет Lesson?</h2>
-      <p>Выбери, с чем приложение может помочь прямо сейчас.</p>
+
+  <section class="more" id="features" aria-labelledby="more-title">
+    <div class="more-head">
+      <p class="eyebrow"><span></span> Учебные инструменты</p>
+      <h2 id="more-title">Не только расписание.</h2>
+      <p>Задания, оценки и учебники в одном месте.</p>
     </div>
     <div class="feature-list">
       <details>
@@ -108,15 +114,15 @@
       </details>
     </div>
   </section>
-  <section class="callout" aria-labelledby="download-title" data-reveal>
+  <section class="callout" aria-labelledby="download-title">
     <div>
       <p class="eyebrow"><span></span> Lesson / Android</p>
-      <h2 id="download-title">Возьми Lesson<br>на следующий урок.</h2>
+      <h2 id="download-title">К следующему уроку.</h2>
     </div>
     <div class="callout-actions">
-      <a class="button button-light" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать для Android <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+      <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать для Android <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
       <p class="version-note">v9.14 · предрелиз · 293 МиБ</p>
-      <a class="star" href="https://github.com/bunster1488-dev/Lesson"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.55 6.13.9-4.41 4.32 1.04 6.11L12 17l-5.46 2.88 1.04-6.11-4.41-4.32 6.13-.9L12 3Z"/></svg> Поставить звезду на GitHub</a>
+      <a class="star" href="https://github.com/bunster1488-dev/Lesson"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.55 6.13.9-4.41 4.32 1.04 6.11L12 17l-5.46 2.88 1.04-6.11-4.41-4.32 6.13-.9L12 3Z"/></svg>Поставить звезду на GitHub</a>
     </div>
   </section>
 </main>
