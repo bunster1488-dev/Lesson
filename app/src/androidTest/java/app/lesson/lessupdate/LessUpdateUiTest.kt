@@ -2,10 +2,16 @@ package app.lesson.lessupdate
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,12 +48,12 @@ class LessUpdateUiTest {
             compose.onNodeWithText("Title").performTextReplacement(title)
             compose.onNodeWithText("Save").performClick()
             compose.waitUntil(10_000) { store.reminders.value.any { it.title == title } }
-            compose.onNodeWithText(title).assertIsDisplayed()
-            compose.onNodeWithText("Delete").performClick()
+            // The summary repeats the title. Address the editable row and its own delete action.
+            val row = hasAnySibling(hasContentDescription("Disable $title"))
+            compose.onNode(hasText(title) and row).performScrollTo().assertIsDisplayed()
+            compose.onNode(hasText("Delete") and row).performScrollTo().assertIsDisplayed().performClick()
             compose.onNodeWithText("Delete reminder?").assertIsDisplayed()
-            compose.onAllNodesWithText("Delete").let { matching ->
-                matching[matching.fetchSemanticsNodes().lastIndex].performClick()
-            }
+            compose.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
             compose.waitUntil(10_000) { store.reminders.value.none { it.title == title } }
         } finally {
             runBlocking {

@@ -48,7 +48,7 @@ class CalculatorNavigationTest {
 
     @Test fun systemBackReturnsFromAlarmsToTheMainMenu() {
         openDrawerItem("AlarmLess")
-        compose.onNodeWithText("AlarmLess").assertIsDisplayed()
+        compose.onNodeWithText("Alarms").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithContentDescription("Lesson menu").assertIsDisplayed()
     }

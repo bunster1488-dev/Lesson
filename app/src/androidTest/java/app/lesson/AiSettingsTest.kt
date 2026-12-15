@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -60,17 +61,31 @@ class AiSettingsTest {
         }
     }
 
-    private fun openProviderSettings() {
-        compose.onNodeWithContentDescription("Lesson menu").performClick()
+    private fun openAiEngine() {
+        // A new device can be on the first-run tour; never rely on another test dismissing it.
+        val tour = compose.onAllNodesWithText("Skip tour")
+        val menu = compose.onAllNodesWithContentDescription("Lesson menu")
+        compose.waitUntil(10_000) {
+            tour.fetchSemanticsNodes().isNotEmpty() || menu.fetchSemanticsNodes().isNotEmpty()
+        }
+        if (tour.fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Skip tour").assertIsDisplayed().performClick()
+        }
+        compose.waitUntil(10_000) {
+            tour.fetchSemanticsNodes().isEmpty() && menu.fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithContentDescription("Lesson menu").assertIsDisplayed().performClick()
         compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("AI Engine"))
-        compose.onNodeWithText("AI Engine").performClick()
+        compose.onNodeWithText("AI Engine").assertIsDisplayed().performClick()
+    }
+
+    private fun openProviderSettings() {
+        openAiEngine()
         compose.onNodeWithText("Set up or manage another provider").performScrollTo().performClick()
     }
 
     @Test fun providerPresetsAndFieldsStayAvailableInsideCompactDisclosure() {
-        compose.onNodeWithContentDescription("Lesson menu").performClick()
-        compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("AI Engine"))
-        compose.onNodeWithText("AI Engine").performClick()
+        openAiEngine()
 
         compose.onNodeWithText("Choose how Lesson AI runs").assertIsDisplayed()
         compose.onNodeWithText("Connect free AI automatically").assertIsDisplayed()

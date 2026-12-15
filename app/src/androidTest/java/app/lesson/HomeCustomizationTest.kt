@@ -31,7 +31,9 @@ class HomeCustomizationTest {
 
     @Test fun homeScreenHasDirectEntryToVisualWidgetCanvas() {
         compose.onNodeWithContentDescription("Customize home screen").performClick()
-        compose.onNodeWithText("Move and size widgets").assertIsDisplayed()
+        compose.onNodeWithText("Home screen").assertIsDisplayed()
+        compose.onNodeWithText("Hold to move a widget. Tap its size to switch between S, M and L.")
+            .assertIsDisplayed()
         compose.onNodeWithTag("home-widget-canvas").performScrollToNode(hasTestTag("home-widget-card-schedule"))
         compose.onNodeWithTag("home-widget-card-schedule").assertIsDisplayed()
     }
@@ -40,7 +42,7 @@ class HomeCustomizationTest {
         compose.onNodeWithContentDescription("Lesson menu").performClick()
         compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("Substitutions"))
         compose.onNodeWithText("Substitutions").performClick()
-        compose.onNodeWithText("Schedule changes").assertIsDisplayed()
+        compose.onNodeWithText("Substitutions").assertIsDisplayed()
         compose.onNodeWithText("Scan replacement notice").assertIsDisplayed()
     }
 }

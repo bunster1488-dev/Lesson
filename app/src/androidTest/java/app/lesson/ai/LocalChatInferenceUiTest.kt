@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lesson.lessupdate.LessUpdateStore
+import app.lesson.ui.LessonCodeFont
 import app.lesson.ui.LessonTheme
 import app.lesson.ui.LocalWords
 import app.lesson.ui.Preferences
@@ -206,11 +206,14 @@ class LocalChatInferenceUiTest {
             compose.onNodeWithText("Results").performScrollTo().assertIsDisplayed()
             val emphasis = compose.onNodeWithText("Important and careful, with draft notes and x = 2.")
                 .performScrollTo().assertIsDisplayed()
-            val styles = emphasis.fetchSemanticsNode().config[SemanticsProperties.Text].single().spanStyles.map { it.item }
+            val text = emphasis.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+            val styles = text.spanStyles.map { it.item }
             assertTrue(styles.any { it.fontWeight == FontWeight.Bold })
             assertTrue(styles.any { it.fontStyle == FontStyle.Italic })
             assertTrue(styles.any { it.textDecoration == TextDecoration.LineThrough })
-            assertTrue(styles.any { it.fontFamily == FontFamily.Monospace })
+            assertTrue(text.spanStyles.any {
+                it.item.fontFamily == LessonCodeFont && text.text.substring(it.start, it.end) == "x = 2"
+            })
             compose.onNodeWithText("Nested").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Formula", substring = false).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Check the result.").performScrollTo().assertIsDisplayed()

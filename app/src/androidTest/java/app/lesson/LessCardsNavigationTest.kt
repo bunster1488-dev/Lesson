@@ -13,6 +13,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsSelected
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.platform.app.InstrumentationRegistry
+import app.lesson.data.LessonDatabase
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -26,6 +30,9 @@ class LessCardsNavigationTest {
     ).around(compose)
 
     @Test fun mainMenuOpensLessCards() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = LessonDatabase.get(context).lessCardsDao()
+        assertTrue("The empty-state journey requires a fresh fixture", runBlocking { dao.allDecks().isEmpty() })
         compose.onNodeWithContentDescription("Lesson menu").performClick()
         compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("LessCards"))
         compose.onNodeWithText("LessCards").performClick()
@@ -33,7 +40,7 @@ class LessCardsNavigationTest {
             compose.onAllNodesWithText("Create your first deck").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("LessCards").assertIsDisplayed()
-        compose.onNodeWithText("Build a deck that sticks").assertIsDisplayed()
+        compose.onNodeWithText("Cards for review").assertIsDisplayed()
         compose.onNodeWithText("Create your first deck").assertIsDisplayed()
     }
 

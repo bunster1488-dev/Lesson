@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,6 +23,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class LessCardsDashboardTest {
@@ -37,30 +37,38 @@ class LessCardsDashboardTest {
         val database = LessonDatabase.get(context)
         val dao = database.lessCardsDao()
         val today = LocalDate.now().toEpochDay()
-        runBlocking {
-            dao.clearCards()
-            dao.clearDecks()
-            dao.upsertDeck(LessCardsDeckEntity(1, "Biology"))
-            dao.upsertCard(LessCardsCardEntity(1, 1, "What powers a cell?", "Mitochondria", today))
+        val deckName = "Biology " + UUID.randomUUID().toString().take(8)
+        val deck = runBlocking { dao.upsertDeck(LessCardsDeckEntity(name = deckName)) }
+        try {
+            val card = runBlocking {
+                dao.upsertCard(LessCardsCardEntity(
+                    deckId = deck, front = "What powers a cell?", back = "Mitochondria", dueEpochDay = today,
+                ))
+            }
+
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Lesson menu").performClick()
+            compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("LessCards"))
+            compose.onNodeWithText("LessCards").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(deckName).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText(deckName).assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("1 card in this deck").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("1 card in this deck").assertIsDisplayed()
+            compose.onNodeWithText("Review due cards").assertIsDisplayed().performClick()
+            compose.onNodeWithText("What powers a cell?").assertIsDisplayed()
+            compose.onNodeWithText("Show answer").performClick()
+            compose.onNodeWithText("Mitochondria").assertIsDisplayed()
+            compose.onNodeWithText("Good").performClick()
+            compose.onNodeWithText("Review complete").assertIsDisplayed()
+
+            val saved = runBlocking { dao.allCards().single { it.deckId == deck } }
+            assertEquals(card, saved.id)
+            assertEquals(2, saved.intervalDays)
+            assertEquals(today + 2, saved.dueEpochDay)
+            assertEquals(1, saved.reviewCount)
+        } finally {
+            // Only our auto-generated deck owns the fixture. Room cascades its single card.
+            runBlocking { dao.deleteDeck(deck) }
         }
-
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Lesson menu").performClick()
-        compose.onNodeWithTag("lesson_drawer_items").performScrollToNode(hasText("LessCards"))
-        compose.onNodeWithText("LessCards").performClick()
-        compose.onNodeWithText("Biology").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("1 card in this deck").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("1 card in this deck").assertIsDisplayed()
-        compose.onNodeWithText("Review due cards").assertIsDisplayed().performClick()
-        compose.onNodeWithText("What powers a cell?").assertIsDisplayed()
-        compose.onNodeWithText("Show answer").performClick()
-        compose.onNodeWithText("Mitochondria").assertIsDisplayed()
-        compose.onNodeWithText("Good").performClick()
-        compose.onNodeWithText("Review complete").assertIsDisplayed()
-
-        val saved = runBlocking { dao.allCards().single() }
-        assertEquals(2, saved.intervalDays)
-        assertEquals(today + 2, saved.dueEpochDay)
-        assertEquals(1, saved.reviewCount)
     }
 }

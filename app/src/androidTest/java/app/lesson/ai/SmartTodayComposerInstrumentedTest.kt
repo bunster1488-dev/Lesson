@@ -1,5 +1,6 @@
 package app.lesson.ai
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
@@ -76,6 +77,12 @@ class SmartTodayComposerInstrumentedTest {
                     input: I,
                     options: ActivityOptionsCompat?,
                 ) {
+                    if (contract is ActivityResultContracts.RequestPermission) {
+                        // Only this registry is synthetic. No device permission is granted.
+                        assertEquals(Manifest.permission.CAMERA, input)
+                        Handler(Looper.getMainLooper()).post { dispatchResult(requestCode, true) }
+                        return
+                    }
                     val result = when (contract) {
                         is ActivityResultContracts.TakePicture -> {
                             actions += "camera"

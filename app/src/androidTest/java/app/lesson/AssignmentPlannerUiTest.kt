@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -93,7 +94,9 @@ class AssignmentPlannerUiTest {
         compose.onNodeWithText(longTitle).assertIsDisplayed()
         compose.onNodeWithText("Upcoming assignment").assertDoesNotExist()
 
-        compose.onNodeWithTag("assignments-controls").performScrollTo()
+        // At 1.8x font size the previous lazy item can be outside the composition.
+        compose.onNodeWithTag("planner-list").performScrollToKey("assignments-controls")
+        compose.onNodeWithTag("assignments-controls").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("All assignments · 2").performScrollTo().performClick()
         compose.onNodeWithTag("planner-list").performScrollToNode(hasText("Upcoming assignment"))
         compose.onNodeWithText("Upcoming assignment").assertIsDisplayed()

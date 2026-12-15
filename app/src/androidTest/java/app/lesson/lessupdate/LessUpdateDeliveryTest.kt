@@ -114,6 +114,10 @@ class LessUpdateDeliveryTest {
     }
 
     @Test fun rotationNotificationOpensOnlyItsCardAndRecordsOneFsrsResult() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val host = compose.activity
+        lateinit var launchIntent: Intent
+        compose.activityRule.scenario.onActivity { launchIntent = Intent(it.intent) }
         val cards = database.lessCardsDao()
         val today = LocalDate.now().toEpochDay()
         val token = System.currentTimeMillis()
@@ -159,10 +163,18 @@ class LessUpdateDeliveryTest {
             posted.actions[2].actionIntent.send()
             compose.waitUntil(10_000) { updates.rotation.value == null && notificationFor(front) == null }
         } finally {
-            runBlocking {
-                updates.rotation.value?.takeIf { it.deckId == deck }?.let { updates.control(LessUpdateStore.STOP, it.started) }
-                cards.deleteDeck(deck)
-                cards.deleteDeck(unrelatedDeck)
+            try {
+                runBlocking {
+                    updates.rotation.value?.takeIf { it.deckId == deck }?.let { updates.control(LessUpdateStore.STOP, it.started) }
+                    cards.deleteDeck(deck)
+                    cards.deleteDeck(unrelatedDeck)
+                }
+            } finally {
+                // The real notification sets a new intent. Restore only the harness's launch
+                // intent after the assertions so ActivityScenario can observe host teardown.
+                instrumentation.runOnMainSync {
+                    if (!host.isDestroyed) host.setIntent(launchIntent)
+                }
             }
         }
     }
