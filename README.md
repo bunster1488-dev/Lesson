@@ -6,19 +6,24 @@ Lesson — школьный планировщик для Android. Распис�
 
 <img src="docs/brand/lesson-cover.png" alt="Lesson. Школьный день под рукой" width="880">
 
-<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk">
-  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.15 для Android" width="330">
+<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.16/Lesson-9.16-universal.apk">
+  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.16 для Android" width="330">
 </a>
 
-**[Скачать APK для Android](https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk)** · [Предварительный выпуск 9.15](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.15) · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
+**[Скачать APK для Android](https://github.com/bunster1488-dev/Lesson/releases/download/v9.16/Lesson-9.16-universal.apk)** · [Предварительный выпуск 9.16](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.16) · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
 
 Android 8.0+ · Русский, română, English · Основные функции работают офлайн
 
-[Что нового в Lesson 9.15](https://github.com/bunster1488-dev/Lesson/blob/v9.15/docs/release-notes-9.15.md) · [Telegram](https://t.me/LessTelegram)
+[Что нового в Lesson 9.16](https://github.com/bunster1488-dev/Lesson/blob/v9.16/docs/release-notes-9.16.md) · [Сайт и интерактивное демо](https://bunster1488-dev.github.io/Lesson/) · [Telegram](https://t.me/LessTelegram)
 
 </div>
 
-## ✨ Что попробовать в 9.15
+## ✨ Что нового в 9.16
+
+- Логотип анимируется при холодном запуске, если движение не отключено в настройках.
+- Чтобы выйти из режима урока, сделай три отдельных свайпа вверх и выбери «Выйти из режима урока». Нижней кнопки нет; системное действие «Назад» сохранено.
+
+## Что попробовать в Lesson
 
 - **После урока.** Открой заметку и преврати её в черновик задания. Выбери «К следующему уроку»: Lesson учтёт замены и отмены. Исходная заметка останется на месте.
 - **Во время подготовки.** Открой страницу учебника и нажми «Спросить ИИ». Проверь выбранную страницу и раздел перед отправкой. Для ответа нужна настроенная модель.
@@ -44,8 +49,8 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 ## 📲 Как установить и обновить
 
-1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.15. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.15).
-2. Перед обновлением экспортируй резервную копию в настройках. Для перехода с 9.14 открой APK и подтверди установку поверх Lesson. Не удаляй старую версию.
+1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.16. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.16).
+2. Перед обновлением экспортируй резервную копию в настройках. Для перехода с совместимого предрелиза открой APK и подтверди установку поверх Lesson. Не удаляй старую версию.
 3. Для следующих версий открой **Настройки → Обновления**. Здесь видны установленная версия, примечания и ручная проверка. Lesson автоматически выбирает компактный пакет для твоего устройства.
 
 Если Android сообщает о несовпадении подписи, не удаляй приложение. Проверь, откуда загружен APK. [Как устанавливаются обновления](docs/RELEASE.md)
@@ -54,7 +59,7 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 Браслет показывает текущий и следующий урок, кабинет и оставшееся время. Последнее принятое расписание доступно после отключения телефона. При подключении к телефону доступны синхронизация, заметки и учебные действия.
 
-На телефон установи обычный **Lesson 9.15**. Для браслета доступен [Direct RPK 0.2.58](https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-Wear-direct-0.2.58.rpk). На телефоне открой **Меню → LessWear → Браслет**. Bluetooth-обмен этой пары на физическом браслете ещё предстоит подтвердить. [Подключение и проверка связи](docs/Wear/SCHEDULE_SYNC.md)
+На телефон установи обычный **Lesson 9.16**. Для браслета доступен [Direct RPK 0.2.58](https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-Wear-direct-0.2.58.rpk). На телефоне открой **Меню → LessWear → Браслет**. Bluetooth-обмен этой пары на физическом браслете ещё предстоит подтвердить. [Подключение и проверка связи](docs/Wear/SCHEDULE_SYNC.md)
 
 ## 🧪 Что проверить после установки
 
