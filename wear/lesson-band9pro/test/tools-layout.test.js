@@ -77,6 +77,19 @@ test('tools reserve a 148×166 scroll viewport between fixed title and controls'
   assert.ok(prompt + answer + letterRows <= 166, 'the question, answer and grouped keyboard fit together')
 })
 
+test('Back has a measurable first layout both alone and beside the optional action', () => {
+  // Vela can keep a 100% label at zero width after its flex parent expands.
+  for (const name of ['alerts', 'cards']) {
+    const { rules } = load(name)
+    const action = name === 'alerts' ? rules.primary : rules.create
+    const inner = config.designWidth - 2 * parseFloat(rules.page.padding.split(' ')[1])
+    const back = { ...rules.button, ...rules.back }
+    assert.equal(back.width, '100%', name)
+    assert.equal(back['flex-shrink'], '1', name)
+    assert.equal(inner - parseFloat(action.width) - parseFloat(action['margin-left']), 72, name)
+  }
+})
+
 test('every tap and displayed translation is defined in Russian, Romanian and English', () => {
   for (const name of pages) {
     const { page, labels, template } = load(name)
