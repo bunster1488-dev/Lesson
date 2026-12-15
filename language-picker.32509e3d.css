@@ -1,0 +1,17 @@
+.mast .site-language{display:inline-flex;align-items:center;position:relative;flex:none;color:var(--sub)}
+.mast .site-language::after{content:"";border-right:1px solid currentColor;border-bottom:1px solid currentColor;width:.28rem;height:.28rem;position:absolute;right:.41rem;top:46%;transform:rotate(45deg);pointer-events:none}
+.mast .site-language select{font:700 .76rem var(--font);color:var(--accent);background:#1e221c;border:1px solid #526247;border-radius:.45rem;min-height:2.75rem;padding:.22rem .96rem .22rem .43rem;appearance:none;cursor:pointer}
+:lang(en) .intro h1{font-size:clamp(2rem,7.8vw,4.76rem)}
+@container lessonpage (width >= 41.8rem){
+ :lang(en) .intro h1{font-size:clamp(2rem,5.10cqw,4.18rem)}
+}
+@media(max-width:400px){
+ .mast{gap:.2rem .5rem}
+ .mast nav{gap:.4rem}
+ .mast nav>a{font-size:.74rem}
+ .mast .brand{font-size:1rem;gap:.36rem}
+ .mast .nav-download{padding-inline:.37rem}
+ .mast .nav-download svg{display:none}
+ .mast .site-language select{font-size:.7rem;padding-inline:.34rem .82rem}
+ .mast .site-language::after{right:.35rem}
+}

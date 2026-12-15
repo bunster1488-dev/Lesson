@@ -2,6 +2,35 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <script>
+(() => {
+  const storageKey = 'lesson.site.language';
+  const root = document.documentElement;
+  const url = new URL(location.href);
+  const valid = value => value === 'auto' || value === 'en' || value === 'ru';
+  const explicit = url.searchParams.get('lang');
+  let saved = null;
+  try { saved = localStorage.getItem(storageKey); } catch {}
+  const choice = valid(explicit) ? explicit : valid(saved) ? saved : 'auto';
+  const browserLocale = navigator.languages?.[0] || navigator.language || '';
+  root.lang = choice === 'auto' ? (/^ru(?:[-_]|$)/i.test(browserLocale) ? 'ru' : 'en') : choice;
+  root.dataset.languageChoice = choice;
+  function bindPicker() {
+    const picker = document.getElementById('lesson-language');
+    if (!picker) return;
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      const next = picker.value;
+      if (!valid(next) || next === choice) return;
+      try { localStorage.setItem(storageKey, next); } catch {}
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.set('lang', next);
+      location.replace(nextUrl.href);
+    });
+  }
+  document.addEventListener('DOMContentLoaded', bindPicker, {once:true});
+})();
+  </script>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0908">
   <meta name="description" content="Lesson для Android: расписание, режим урока и задания в одном приложении. Попробуйте LessCalc, сканер дневника, LessCards и другие инструменты прямо на сайте.">
@@ -9,24 +38,34 @@
   <link rel="icon" href="./assets/lesson.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.917b6fa0.css">
-  <script src="./reel.d8949340.js" defer></script>
+  <script src="./locale-shell.a3200e5f.js" defer></script>
+  <script src="./reel.a515f298.js" defer></script>
   <link rel="stylesheet" href="./objects.985d0323.css">
   <link rel="stylesheet" href="./calculator.54cd8054.css">
-  <script src="./calculator.a1efb765.js" defer></script>
-  <script src="./objects.336a668a.js" defer></script>
-  <script src="./demo-beats.e23c7ba4.js" defer></script>
+  <script src="./calculator.24030aba.js" defer></script>
+  <script src="./objects.cc9686a6.js" defer></script>
+  <script src="./demo-beats.197dbba1.js" defer></script>
   <link rel="stylesheet" href="./hero-atmosphere.991d845d.css">
   <link rel="stylesheet" href="./gallery-scenery.4f24da19.css">
   <link rel="stylesheet" href="./footer.a3dd04bc.css">
+  <link rel="stylesheet" href="./language-picker.32509e3d.css">
 </head>
 <body>
 <a class="skip" href="#main">Перейти к содержимому</a>
 <header class="mast shell">
-  <a class="brand" href="./" aria-label="Lesson, главная"><span class="mark" aria-hidden="true"><svg viewBox="0 0 108 108" width="32" height="32"><path d="M29 25h13v46h37v12H29zM52 25h27v12H52zM52 45h21v10H52z"/></svg></span><span>Lesson</span></a>
+  <a class="brand" href="#main" aria-label="Lesson, главная"><span class="mark" aria-hidden="true"><svg viewBox="0 0 108 108" width="32" height="32"><path d="M29 25h13v46h37v12H29zM52 25h27v12H52zM52 45h21v10H52z"/></svg></span><span>Lesson</span></a>
   <nav aria-label="Основная навигация">
     <a class="nav-story" href="#interactive">Демо</a>
     <a href="#features">Функции</a>
     <a class="nav-download" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk" data-download>Скачать <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+    <span class="site-language">
+      <label for="lesson-language" class="sr-only">Язык сайта</label>
+      <select id="lesson-language">
+        <option value="auto">Авто</option>
+        <option value="en" lang="en">EN</option>
+        <option value="ru" lang="ru">RU</option>
+      </select>
+    </span>
   </nav>
 </header>
 <main id="main" tabindex="-1" class="shell">
