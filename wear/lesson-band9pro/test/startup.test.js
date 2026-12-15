@@ -780,6 +780,91 @@ test('timetable shows seven days and links to diagnostics without loading XMS or
   assert.equal(destination, 'pages/link')
 })
 
+test('timetable day arrows and a startup timeout cannot expose a template while the dated copy is unknown', () => {
+  let answer, deadline
+  const page = loadPage('timetable', {
+    Date: atNoon('2027-01-11'),
+    configuration: { getLocale: () => ({ language: 'ro-MD' }) },
+    readSavedSchedule(_, done) { answer = done },
+    setTimeout(callback, delay) { if (delay === 1200) deadline = callback; return 1 }
+  })
+  page.onInit()
+  page.onShow()
+  page.nextDay()
+  assert.equal(page.rows.length, 0)
+  assert.equal(page.emptyText, 'Se încarcă…')
+  page.previousDay()
+  deadline()
+  assert.equal(page.ready, true)
+  assert.equal(page.emptyText, 'Citire eșuată')
+  assert.equal(page.editable, false)
+  page.nextDay()
+  assert.equal(page.rows.length, 0)
+  page.onHide()
+  page.onShow()
+  assert.equal(page.rows.length, 0)
+  answer({ revision: 8, value: { days: [{ date: '2027-01-11', closed: true, lessons: [] }] } })
+  assert.equal(page.selectedDate, '2027-01-11')
+  assert.equal(page.emptyText, page.labels.closed)
+  assert.equal(page.rows.length, 0)
+  page.onDestroy()
+})
+
+test('a timetable storage error does not authorize a fallback week, even after another day is selected', () => {
+  for (const outcome of ['failed', 'corrupt', 'local-failed']) {
+    const reads = []
+    const page = loadPage('timetable', {
+      Date: atNoon('2027-01-11'),
+      configuration: { getLocale: () => ({ language: 'en-US' }) },
+      readSavedSchedule,
+      storage: { get({ key, success, fail }) {
+        reads.push(key)
+        if (key === 'lesson-edited-week-v1' || outcome === 'failed') fail()
+        else success(outcome === 'corrupt' ? 'bad cache' : '')
+      } }
+    })
+    page.onInit()
+    assert.equal(page.rows.length, 0)
+    assert.equal(page.emptyText, 'Read failed')
+    assert.equal(reads.includes('lesson-edited-week-v1'), outcome === 'local-failed')
+    page.nextDay()
+    assert.equal(page.rows.length, 0)
+    assert.equal(page.editable, false)
+    page.onDestroy()
+  }
+})
+
+test('a slow local week can recover from timeout but cannot replace a newer phone timetable', () => {
+  for (const phoneWins of [false, true]) {
+    let deadline, local
+    const page = loadPage('timetable', {
+      Date: atNoon('2027-01-11'),
+      readSavedSchedule,
+      storage: { get({ key, success }) {
+        if (key === 'lesson-dated-schedule-v1') success('')
+        else local = success
+      } },
+      setTimeout(callback, delay) { if (delay === 1200) deadline = callback; return 1 }
+    })
+    page.onInit()
+    deadline()
+    assert.equal(page.rows.length, 0)
+    assert.equal(page.emptyText, 'Сбой чтения')
+    if (phoneWins) page.applySnapshot({ revision: 9, value: {
+      days: [{ date: '2027-01-11', closed: true, lessons: [] }]
+    } })
+    local(JSON.stringify({ 1: [{ day: 1, subject: 'Астрономия', start: 540, end: 585 }] }))
+    if (phoneWins) {
+      assert.equal(page.rows.length, 0)
+      assert.equal(page.emptyText, page.labels.closed)
+    } else {
+      assert.equal(page.rows.length, 1)
+      assert.equal(page.rows[0].subject, 'Астрономия')
+    }
+    page.onDestroy()
+  }
+})
+
 test('timetable first renders the locally saved editable day and palette before starting XMS', () => {
   const now = new Date(2026, 11, 7, 10)
   const date = '2026-12-07'
@@ -832,8 +917,9 @@ for (const synced of [false, true]) for (const manual of [false, true]) for (con
     const timers = new Map()
     const page = loadPage('timetable', {
       Date: class extends Date { constructor(value = now) { super(value) } },
+      storage: { get({ success }) { success('') } },
       readSavedSchedule(_, done) {
-        done(synced ? { revision: 28, value: { days, appearance: { language: 'ro' } } } : null)
+        done(synced ? { revision: 28, value: { days, appearance: { language: 'ro' } } } : null, !synced)
       },
       setTimeout(fn) { timers.set(fn, fn); return fn },
       clearTimeout(id) { timers.delete(id) }

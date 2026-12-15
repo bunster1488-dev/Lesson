@@ -38,7 +38,7 @@
             </div>
           </div>
         </list-item>
-        <list-item type="empty" class="empty-item" if="{{ ready && rows.length === 0 }}">
+        <list-item type="empty" class="empty-item" if="{{ emptyText && rows.length === 0 }}">
           <div class="empty-panel" style="background-color: {{ theme.surface }}">
             <text class="empty" style="color: {{ closed || expired || missing ? theme.accent : theme.muted }}">{{ emptyText }}</text>
           </div>
@@ -72,6 +72,7 @@
 </template>
 
 <script>
+import configuration from '@system.configuration'
 import router from '@system.router'
 import storage from '@system.storage'
 import { canEditExtras, editLock, extraEditRef } from '../../common/schedule-edit'
@@ -80,7 +81,8 @@ import { EDITED_WEEK_KEY, readEditedWeek, editedDay, dateKey, coversScheduleDate
 import { resolveWearTheme, wearDayName, wearMinute } from '../../common/wear-theme'
 
 const LABELS = {
-  ru: { refresh: 'Обновите расписание', copy: 'Последняя копия', archive: ' · копия', outside: 'Дата вне копии',
+  ru: { loading: 'Загрузка…', unavailable: 'Сбой чтения',
+    refresh: 'Обновите расписание', copy: 'Последняя копия', archive: ' · копия', outside: 'Дата вне копии',
     queued: 'В очереди до подключения телефона.', saved: 'Сохранено. Ждём новое расписание.',
     stale: 'Расписание изменилось. Сверьте правку с телефоном.', conflict: 'Правка отклонена: время занято.',
     disabled: 'Правки на телефоне выключены.', reviewed: 'Проверено', error: 'Не удалось сохранить.',
@@ -92,7 +94,8 @@ const LABELS = {
     editLocks: { closed: 'На эту дату уроки отменены.', bells: 'Особые звонки. Школьные уроки правьте на телефоне.',
       changes: 'Есть замены. Школьные уроки правьте на телефоне.', permission: 'Включите правки расписания в LessWear на телефоне.' },
     kinds: { replacement: 'Замена', room: 'Смена кабинета', cancelled: 'Отмена', home: 'Домой' } },
-  ro: { refresh: 'Actualizează orarul', copy: 'Ultima copie', archive: ' · copie', outside: 'Data nu e în copie',
+  ro: { loading: 'Se încarcă…', unavailable: 'Citire eșuată',
+    refresh: 'Actualizează orarul', copy: 'Ultima copie', archive: ' · copie', outside: 'Data nu e în copie',
     queued: 'În așteptarea telefonului.', saved: 'Salvat. Așteptăm orarul nou.',
     stale: 'Orarul s-a schimbat. Verifică pe telefon.', conflict: 'Respins: ora e ocupată.',
     disabled: 'Editarea e dezactivată pe telefon.', reviewed: 'Am verificat', error: 'Nu s-a salvat.',
@@ -105,7 +108,8 @@ const LABELS = {
       changes: 'Există modificări. Editează cursurile școlare pe telefon.',
       permission: 'Permite editarea orarului în LessWear pe telefon.' },
     kinds: { replacement: 'Înlocuire', room: 'Sală schimbată', cancelled: 'Anulare', home: 'Plecare acasă' } },
-  en: { refresh: 'Refresh timetable', copy: 'Last saved copy', archive: ' · copy', outside: 'Date not in copy',
+  en: { loading: 'Loading…', unavailable: 'Read failed',
+    refresh: 'Refresh timetable', copy: 'Last saved copy', archive: ' · copy', outside: 'Date not in copy',
     queued: 'Queued until your phone connects.', saved: 'Saved. Waiting for the new timetable.',
     stale: 'Timetable changed. Check your phone.', conflict: 'Not saved: time slot taken.',
     disabled: 'Editing is off on your phone.', reviewed: 'Reviewed', error: 'Could not save.',
@@ -128,42 +132,45 @@ export default {
     expired: false, missing: false, rangeNotice: '', emptyText: '', midnight: null,
     editNote: '', holdFeedback: '', selectedDate: '', browsed: false, visibleKey: '',
     plan: null, preview: null, planState: '', planDate: '', planNotice: '', reviewable: false,
-    week: {}, snapshot: null, ready: false, destroyed: false, startupTimer: null,
+    week: null, snapshot: null, ready: false, destroyed: false, startupTimer: null,
     scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0, feedbackTimer: null
   },
   onInit() {
     this.day = new Date().getDay() || 7
-    this.dayLabel = wearDayName(this.day % 7, this.theme.language)
     const { peekSavedSchedule, readSavedSchedule } = this.$app.$def.wearLinks()
     const warm = peekSavedSchedule(this.$app)
     if (warm) {
       this.applySnapshot(warm)
       return
     }
-    this.startupTimer = setTimeout(() => this.showLocalWeek(), 1200)
-    readSavedSchedule(storage, snapshot => {
+    try { this.theme = resolveWearTheme(null, configuration.getLocale().language) } catch (_) {}
+    this.labels = LABELS[this.theme.language]
+    this.dayLabel = wearDayName(this.day % 7, this.theme.language)
+    this.emptyText = this.labels.loading
+    this.startupTimer = setTimeout(() => this.finishLocalRead(null), 1200)
+    readSavedSchedule(storage, (snapshot, missing) => {
       if (this.destroyed || this.snapshot) return
       if (snapshot) this.applySnapshot(snapshot)
-      else this.readLocalWeek()
+      else if (missing) this.readLocalWeek()
+      else this.finishLocalRead(null)
     })
   },
   readLocalWeek() {
     try {
       storage.get({
         key: EDITED_WEEK_KEY,
-        success: value => {
-          if (this.destroyed || this.snapshot) return
-          this.week = readEditedWeek(value)
-          this.showLocalWeek()
-        },
-        fail: () => this.showLocalWeek()
+        success: value => this.finishLocalRead(readEditedWeek(value)),
+        fail: () => this.finishLocalRead(null)
       })
-    } catch (_) { this.showLocalWeek() }
+    } catch (_) { this.finishLocalRead(null) }
   },
-  showLocalWeek() {
-    if (this.destroyed || this.snapshot) return
+  finishLocalRead(week) {
+    if (this.destroyed || this.snapshot || this.week) return
     this.clearStartupTimer()
-    this.setDay(this.day)
+    if (week) {
+      this.week = week
+      this.setDay(this.day)
+    } else this.emptyText = this.labels.unavailable
     this.ready = true
   },
   clearStartupTimer() {
@@ -273,6 +280,11 @@ export default {
   },
   setDay(day) {
     this.day = day
+    // Header arrows and a midnight tick may arrive before either read has succeeded.
+    if (!this.snapshot && !this.week) {
+      this.dayLabel = wearDayName(day % 7, this.theme.language)
+      return
+    }
     const original = this.snapshot && this.snapshot.value.days[day - 1]
     const syncedDay = original && this.preview && this.preview.date === original.date ? this.preview : original
     this.planNotice = this.planState ? this.planDate.slice(8, 10) + '.' + this.planDate.slice(5, 7) +
