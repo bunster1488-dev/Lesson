@@ -1,0 +1,123 @@
+/* Lesson picker · style the real listbox without replacing its semantics. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select:not([multiple],[size]),
+  .mast .site-language select:not([multiple],[size]),
+  select:not([multiple],[size])::picker(select) {
+    appearance: base-select;
+  }
+  .mast .site-language::after { display: none; }
+  select:not([multiple],[size]),
+  .fg-cockpit-plane select:not([multiple],[size]) {
+    display: flex;
+    align-items: center;
+    gap: .36em;
+  }
+  .mast .site-language #lesson-language {
+    display: inline-flex;
+    gap: .36rem;
+    min-inline-size: 2.85rem;
+    padding-inline: .48rem;
+  }
+  .mast .site-language #lesson-language:open {
+    background: #263522;
+    border-color: #8da274;
+  }
+  select:not([multiple],[size])::picker-icon {
+    content: "";
+    display: block;
+    flex: none;
+    inline-size: .43em;
+    block-size: .43em;
+    margin-inline-start: auto;
+    translate: 0 -.12em;
+    rotate: 45deg;
+    color: currentColor;
+    opacity: .82;
+    border-inline-end: 1px solid currentColor;
+    border-block-end: 1px solid currentColor;
+  }
+  select:not([multiple],[size]):open::picker-icon {
+    rotate: 225deg;
+    translate: 0 .10em;
+  }
+  select:not([multiple],[size])::picker(select) {
+    color-scheme: dark;
+    box-sizing: border-box;
+    min-inline-size: min(9rem, calc(100vw - 1.5rem));
+    max-inline-size: min(27rem, calc(100vw - 1.5rem));
+    max-block-size: min(20rem, 60dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: #62715a #171e16;
+    border: 1px solid #586550;
+    border-radius: .85rem;
+    padding: .25rem;
+    margin: .35rem 0;
+    color: #edf2e8;
+    background: #171e16;
+    box-shadow: 0 10px 32px #060a07b8, inset 0 1px #f3ffe615;
+    font: 600 .935rem/1.25 var(--font,"Lesson Fold Sans",system-ui,sans-serif);
+    text-align: start;
+  }
+  select:not([multiple],[size]):open::picker(select) {
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+  select:not([multiple],[size]) option {
+    box-sizing: border-box;
+    min-block-size: 44px;
+    padding: .57rem .68rem;
+    gap: .65rem;
+    border-radius: .57rem;
+    background: transparent;
+    color: #edf2e8;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: default;
+  }
+  select:not([multiple],[size]) option:checked {
+    color: #dfefcd;
+    background: #293b29;
+    font-weight: 760;
+  }
+  select:not([multiple],[size]) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: #bced8f;
+  }
+  select:not([multiple],[size]) option:is(:focus-visible,:focus) {
+    outline: 2px solid #c6ec9d;
+    outline-offset: -2px;
+    background-color: #30422e;
+  }
+  select:not([multiple],[size]) option:disabled {
+    color: #8e9b89;
+    background: transparent;
+  }
+  @media (hover:hover) and (pointer:fine) {
+    select:not([multiple],[size]) option:not(:disabled):hover { background: #31432e; }
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    select:not([multiple],[size])::picker-icon { transition: rotate .15s ease, translate .15s ease; }
+    select:not([multiple],[size]):open::picker(select) {
+      animation: lesson-picker-in 130ms cubic-bezier(.2,.66,.3,1) both;
+    }
+  }
+  @media (forced-colors:active) {
+    select:not([multiple],[size])::picker(select) {
+      background: Canvas;
+      color: CanvasText;
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    select:not([multiple],[size]) option { background: Canvas; color: CanvasText; }
+    select:not([multiple],[size]) option:is(:focus,:focus-visible,:checked) {
+      background: Highlight;
+      color: HighlightText;
+    }
+    select:not([multiple],[size]) option:disabled { color: GrayText; }
+  }
+}
+@keyframes lesson-picker-in {
+  from { opacity: .74; translate: 0 -.18rem; }
+  to { opacity: 1; translate: 0 0; }
+}

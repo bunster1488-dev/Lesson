@@ -1,0 +1,450 @@
+/* Form faces projected onto the matching WebGL objects. All lengths are authored in the 260 × 224 face. */
+.fg-try-panel:has(>.life-cockpit){
+  margin:0;padding:0;border:0;max-width:none;text-align:start;
+  inline-size:100%;block-size:100%;font-size:15px;line-height:1.14;
+}
+.life-cockpit{
+  --fc-bg:#142019;
+  --fc-ink:#f0f5e9;
+  --fc-muted:#bdcbb8;
+  --fc-edge:#586b56;
+  --fc-control:#223128;
+  --fc-accent:#bced8f;
+  --fc-on-accent:#1c301f;
+  --fc-alert:#ffb397;
+  --fc-focus:#bced8f;
+  position:relative;min-inline-size:0;
+  inline-size:100%;block-size:100%;
+  box-sizing:border-box;
+  border-radius:12px;
+  background:var(--fc-bg);
+  color:var(--fc-ink);
+  font:500 15px/1.14 var(--font,system-ui,sans-serif);
+  color-scheme:dark;
+  isolation:isolate;
+}
+.life-cockpit[data-life=plan],.life-cockpit[data-life=tasks],.life-cockpit[data-life=notes]{
+  --fc-bg:#e9eed8;
+  --fc-ink:#172b1a;
+  --fc-muted:#3c583c;
+  --fc-edge:#91aa8a;
+  --fc-control:#f9fbef;
+  --fc-accent:#32583a;
+  --fc-on-accent:#f7fff1;
+  --fc-alert:#773023;
+  --fc-focus:#2b683b;
+  color-scheme:light;
+}
+.life-cockpit[data-life=wear]{border-radius:19px;--fc-bg:#0f1712}
+.life-cockpit[data-life=backup]{--fc-bg:#23392c}
+.life-cockpit [hidden]{display:none!important}
+.life-cockpit *{box-sizing:border-box;min-inline-size:0}
+.life-cockpit .lc-life-screens{position:absolute;inset:0}
+.life-cockpit .lc-life-page{
+  position:absolute;inset:5px;
+  display:flex;flex-direction:column;justify-content:space-between;
+  gap:4px;
+}
+.life-cockpit .lc-life-form{
+  display:flex;flex-direction:column;justify-content:space-between;gap:4px;
+  flex:1;min-height:0;margin:0;
+}
+.life-cockpit .lc-life-pair,.life-cockpit .lc-life-strip,.life-cockpit .lc-life-foot,.life-cockpit .lc-life-day{
+  display:flex;min-height:52px;gap:4px;align-items:stretch;
+}
+.life-cockpit .lc-life-foot{justify-content:stretch}
+.life-cockpit .lc-life-foot>*{flex:1}
+.life-cockpit .lc-life-foot button:is([data-action=back],[data-action=remove-class],[data-action=undo-change],
+    [data-action=remove-grade],[data-action=cancel],[data-action=retry],[data-action=sample],
+    [data-action=download-json],[data-action=undo-json],[data-action=new-step],[data-action=new-grade],
+    [data-action=previous-change],[data-action=next-change],[data-action=reset]){flex:0 0 52px}
+.life-cockpit .lc-life-foot button[data-action=assignment-draft]{flex:0 0 52px}
+.life-cockpit .lc-life-pair>*{flex:1}
+.life-cockpit .lc-life-strip>*:first-child{flex:1}
+.life-cockpit .lc-life-strip>.lc-life-value{
+  flex:0 0 48px;display:grid;place-content:center;border:1px solid var(--fc-edge);
+  border-radius:8px;padding:2px;font-variant-numeric:tabular-nums;
+}
+.life-cockpit .lc-life-day{align-items:center;justify-content:space-between}
+.life-cockpit .lc-life-day>.lc-life-value{font-size:20px;font-weight:750;letter-spacing:.035em}
+.life-cockpit .lc-life-day button{flex:0 0 52px}
+.life-cockpit .lc-life-heading,.life-cockpit .lc-life-note,.life-cockpit .lc-life-mini,.life-cockpit .lc-life-empty,
+.life-cockpit .lc-life-hero p,.life-cockpit .lc-life-hero small{margin:0;text-align:center}
+.life-cockpit .lc-life-heading,.life-cockpit .lc-life-value{
+  color:var(--fc-ink);font-weight:720;overflow:hidden;text-overflow:ellipsis;
+}
+.life-cockpit .lc-life-value{display:block}
+.life-cockpit .lc-life-note,.life-cockpit .lc-life-mini,.life-cockpit .lc-life-empty,.life-cockpit small{
+  color:var(--fc-muted);font-size:13.5px;font-weight:550;
+}
+.life-cockpit .lc-life-heading,.life-cockpit .lc-life-mini,
+.life-cockpit [data-value=demo-reminder],.life-cockpit [data-value=band-room]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.life-cockpit [data-value=demo-reminder]{text-align:center}
+.life-cockpit [data-value=attendance]{color:var(--fc-accent)}
+.life-cockpit .lc-life-hero{
+  display:grid;gap:4px;place-content:center;text-align:center;min-block-size:52px;flex:1;
+  min-height:0;overflow-wrap:anywhere;
+}
+.life-cockpit .lc-life-hero>strong{font-size:21px}
+.life-cockpit .lc-life-hero>.lc-life-value{
+  font-size:19px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+}
+.life-cockpit .lc-life-list{
+  display:flex;flex:1;flex-direction:column;gap:4px;min-height:0;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--fc-edge) transparent;
+}
+.life-cockpit .lc-life-list>*{flex:none}
+.life-cockpit .lc-life-field{
+  display:flex;flex-direction:column;gap:2px;min-block-size:66px;min-height:0;
+  color:var(--fc-muted);font-size:13.5px;line-height:1.05;
+}
+.life-cockpit .lc-life-field>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.life-cockpit .lc-life-compact-field>span{
+  position:absolute;width:1px;height:1px;margin:-1px;clip-path:inset(50%);overflow:hidden;
+}
+.life-cockpit :is(.lc-life-btn,.lc-life-field :is(input,select,textarea)){
+  margin:0;box-sizing:border-box;
+  min-inline-size:52px;min-block-size:52px;
+  padding:0 7px;
+  background:var(--fc-control);color:var(--fc-ink);
+  border:1px solid var(--fc-edge);border-radius:8px;
+  line-height:1.07;
+  font-weight:650;
+  font-size:15.5px;
+  font-family:inherit;
+  overflow:hidden;text-overflow:ellipsis;
+  outline-offset:-3px;
+}
+.life-cockpit .lc-life-field :is(input,select,textarea){width:100%;padding:4px 6px;font-weight:550}
+.life-cockpit .lc-life-field textarea{
+  min-height:64px;max-height:110px;overflow:auto;resize:none;font-size:16px;
+  white-space:pre-wrap;line-height:1.27;
+}
+.life-cockpit .lc-life-editor textarea{height:116px;font:500 13.5px/1.34 ui-monospace,monospace}
+.life-cockpit .lc-life-btn{cursor:pointer;touch-action:manipulation;text-align:center}
+.life-cockpit .lc-life-list>.lc-life-btn{text-align:start}
+.life-cockpit .lc-life-btn[data-primary],
+.life-cockpit .lc-life-btn[aria-pressed=true]{
+  background:var(--fc-accent);color:var(--fc-on-accent);border-color:var(--fc-accent);
+}
+.life-cockpit .lc-life-btn:disabled{opacity:.47;cursor:default}
+.life-cockpit .lc-life-btn:not(:disabled):active{filter:brightness(.83)}
+.life-cockpit :is(.lc-life-btn,input,select,textarea):focus-visible{outline:2px solid var(--fc-focus)}
+.life-cockpit .lc-life-btn[data-action=back],
+.life-cockpit .lc-life-day button,.life-cockpit .lc-life-btn[data-action=reset]{
+  font-size:22px;
+}
+.life-cockpit .lc-life-lesson{
+  display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:4px;
+  align-items:center;text-align:left;white-space:nowrap;
+}
+.life-cockpit .lc-life-lesson>b{font-size:14px;font-variant-numeric:tabular-nums}
+.life-cockpit .lc-life-lesson>span{overflow:hidden;text-overflow:ellipsis}
+.life-cockpit .lc-life-lesson>small{max-width:56px;overflow:hidden;text-overflow:ellipsis}
+.life-cockpit .lc-life-lesson[data-cancelled]>small{color:var(--fc-alert)}
+.life-cockpit .lc-life-check{
+  display:flex;align-items:center;min-height:52px;gap:8px;padding:0 7px;
+  border:1px solid var(--fc-edge);border-radius:8px;background:var(--fc-control);cursor:pointer;
+}
+.life-cockpit .lc-life-check input{width:19px;height:19px;margin:0;accent-color:var(--fc-accent)}
+.life-cockpit .lc-life-check span{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.life-cockpit .lc-life-clock{align-items:stretch}
+.life-cockpit .lc-life-wheel{
+  display:flex;flex:1 1 80px;min-block-size:78px;max-block-size:130px;min-inline-size:102px;
+  inline-size:min(151px,100%);margin-inline:auto;align-items:center;justify-content:center;flex-direction:column;
+  background:var(--fc-control);border-radius:44%;border:2px solid var(--fc-edge);
+}
+.life-cockpit .lc-life-wheel[data-action=timer-toggle]{
+  background:radial-gradient(closest-side,var(--fc-control) 83%,transparent 85%),
+    conic-gradient(var(--fc-accent) calc(var(--lesson-progress,1)*360deg),var(--fc-edge) 0);
+}
+.life-cockpit .lc-life-wheel[data-due=true]{border-color:#eeab83}
+.life-cockpit .lc-life-wheel>[data-value]{font-size:30px;line-height:1.04;font-variant-numeric:tabular-nums}
+.life-cockpit [data-value=average]{
+  font-size:23px;line-height:1.07;text-align:center;font-variant-numeric:tabular-nums;
+}
+.life-cockpit [data-value=forecast]{text-align:center;font-size:13.5px}
+.life-cockpit .lc-life-bars{
+  display:flex;flex:1;gap:4px;min-height:52px;align-items:stretch;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+.life-cockpit .lc-life-bars>.lc-life-btn{
+  flex:1 0 52px;max-inline-size:92px;align-content:end;padding-bottom:7px;
+  background:linear-gradient(to top,#346343 var(--grade-level),var(--fc-control) var(--grade-level));
+}
+.life-cockpit .lc-life-widget>.lc-life-list[data-size=compact]{width:72%;margin-inline:auto}
+.life-cockpit [data-value=widget-subject],.life-cockpit [data-value=setup-preview]{
+  min-block-size:38px;display:grid;place-content:center;text-align:center;
+  background:var(--setup-surface,var(--fc-control));color:var(--setup-accent,var(--fc-ink));
+  margin:0;border-radius:8px;font-size:19px;
+}
+.life-cockpit [data-value=setup-preview][data-light=true]{color:#234326}
+.life-cockpit .lc-life-wear-face{
+  display:grid;flex:1;place-content:center;border-radius:16px;gap:7px;text-align:center;background:#0d120e;
+}
+.life-cockpit .lc-life-wear-face [data-value=band-time]{
+  color:var(--fc-accent);font-size:35px;font-variant-numeric:tabular-nums;
+}
+.life-cockpit [data-value=wear-queue]{font-size:13px;text-align:center}
+.life-cockpit .lc-life-toast{
+  position:absolute;inset:4px 6px auto;z-index:2;margin:0;padding:6px;text-align:center;
+  pointer-events:none;border-radius:7px;
+  background:var(--fc-accent);color:var(--fc-on-accent);line-height:1.16;
+  font-family:inherit;font-size:14px;font-weight:650;
+  transition:opacity .13s ease;
+  opacity:0;overflow-wrap:anywhere;
+}
+.life-cockpit .lc-life-toast[data-shown]{opacity:1}
+.life-cockpit .lc-life-toast[data-tone=error]{background:#ffe5d2;color:#552716}
+@media(prefers-reduced-motion:reduce){.life-cockpit .lc-life-toast{transition:none}}
+@media(forced-colors:active){
+  .life-cockpit :is(.lc-life-btn,input,select,textarea):focus-visible{outline-color:Highlight}
+  .life-cockpit .lc-life-btn[aria-pressed=true]{border:3px solid Highlight}
+}
+
+/* Keep the engine's projected width/height and avoid grid auto-sizing
+   a percentage-height root into an indefinite track. */
+.fg[data-cockpit-open] .fg-cockpit-plane:has(>.life-cockpit){
+  display:block;padding:0;border:0;background:none;
+}
+.life-cockpit .lc-life-planner{inset:2px 5px;gap:3px}
+.life-cockpit .lc-life-widget > .lc-life-list,.life-cockpit .lc-life-widget-options > .lc-life-list{
+  flex-direction:row;align-items:stretch;justify-content:center;
+  min-height:52px;overflow-x:auto;
+}
+.life-cockpit .lc-life-widget > .lc-life-list[data-size=compact]{width:89%}
+.life-cockpit :is(.lc-life-widget,.lc-life-widget-options) > .lc-life-list > .lc-life-btn{
+  flex:1;min-inline-size:52px;text-align:center;
+}
+.life-cockpit .lc-life-widget .lc-life-strip>[data-action=layout]{flex:0 0 52px}
+.life-cockpit .lc-life-widget-options>[data-value=widget-moving]{text-align:center}
+.life-cockpit .lc-life-editor .lc-life-field{flex:1}
+.life-cockpit .lc-life-editor textarea{flex:1;block-size:auto;min-height:52px}
+.life-cockpit .lc-life-cartridge>div:first-child .lc-life-field{flex:0 1 74px}
+.life-cockpit .lc-life-cartridge [data-value=release-note]{font-size:15px;line-height:1.06}
+.life-cockpit .lc-life-cartridge .lc-life-mini{font-size:12px;line-height:1}
+.life-cockpit .lc-life-cartridge>.lc-life-pair{flex:1}
+.life-cockpit .lc-life-widget .lc-life-strip>[data-value=widget-subject]{
+  flex:1 1 0;display:block;padding:15px 6px 0;text-align:start;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.life-cockpit[data-life=focus],.life-cockpit[data-life=alerts]{
+  border-radius:16%;background:#141f18dd;
+}
+.life-cockpit button.lc-life-btn.lc-life-wheel{
+  align-self:center;margin:0 auto;border-radius:50%;
+  inline-size:min(121px,72%);min-inline-size:86px;min-block-size:76px;
+  max-block-size:121px;
+}
+.life-cockpit button.lc-life-btn.lc-life-wheel[data-action=timer-toggle]{
+  background:radial-gradient(closest-side,var(--fc-control) 84%,transparent 85%),
+    conic-gradient(var(--fc-accent) calc(var(--lesson-progress,1)*360deg),var(--fc-edge) 0);
+}
+
+/* Dynamic in-world timer hides the stale printed readout, not its rim. */
+@media(forced-colors:none){
+ .life-cockpit[data-life=focus]{background:#141f18}
+}
+
+/* Calendar: two finite paper leaves attached to the actual projected binder. */
+.fg[data-scene-id=plan] .fg-cockpit-plane:has(>.life-cockpit[data-leaf-turn]){
+  overflow:visible;
+}
+.life-cockpit[data-life=plan] .lc-calendar-stack{
+  position:absolute;inset:0;z-index:3;pointer-events:none;
+  perspective:620px;perspective-origin:50% 0;
+}
+.life-cockpit .lc-calendar-leaf,.life-cockpit .lc-calendar-under,
+.life-cockpit .lc-calendar-front,.life-cockpit .lc-calendar-reverse{
+  position:absolute;inset:0;border-radius:9px;
+}
+.life-cockpit .lc-calendar-leaf{
+  transform-origin:50% 0;transform-style:preserve-3d;
+  box-shadow:0 6px 12px #22342530;
+}
+.life-cockpit .lc-calendar-front,.life-cockpit .lc-calendar-reverse{
+  backface-visibility:hidden;
+}
+.life-cockpit .lc-calendar-front,.life-cockpit .lc-calendar-under{
+  background:#e9eed8;
+  box-shadow:inset 0 0 0 1px #bac6a4;
+  overflow:hidden;
+}
+.life-cockpit .lc-calendar-reverse{
+  transform:rotateX(180deg);
+  background:repeating-linear-gradient(0deg,#e6edcf 0 26px,#cbd9b4 26px 27px);
+  box-shadow:inset 0 5px 10px #31583238, inset 0 -1px 1px #a0b18b;
+}
+.life-cockpit .lc-calendar-reverse::after{
+  content:"";position:absolute;inset:auto 8% 5px;height:5px;
+  background:radial-gradient(ellipse,#728669 38%,transparent 56%) 0 50%/23px 5px repeat-x;
+  opacity:.55;
+}
+.life-cockpit .lc-calendar-print{pointer-events:none}
+.life-cockpit .lc-calendar-print .lc-life-list{overflow:hidden}
+.life-cockpit[data-life=plan] .lc-life-lesson{grid-template-columns:54px minmax(0,1fr) auto;gap:6px}
+@media(prefers-reduced-motion:reduce){
+  .life-cockpit .lc-calendar-stack{display:none}
+}
+
+/* Timer: a spatial classroom, with an actual timer on its wall. */
+.life-cockpit[data-life=focus] .lc-room-layout{
+  inset:5px;gap:4px;
+}
+.life-cockpit[data-life=focus] .lc-room-layout>.lc-life-heading{
+  text-align:center;font-size:15.5px;line-height:1.08;padding:1px 4px;
+}
+.life-cockpit[data-life=focus] .lc-room-layout .lc-life-value[data-value=lesson-phase]{
+  text-align:center;font-weight:610;font-size:14px;line-height:1.1;
+  white-space:nowrap;color:#c0d0ba;
+}
+.life-cockpit[data-life=focus][data-room-phase=bell] [data-value=lesson-phase]{color:#ffe3ac}
+.life-cockpit[data-life=focus] button.lc-classroom-button{
+  position:relative;isolation:isolate;
+  width:100%;flex:1;
+  min-block-size:74px;min-inline-size:0;
+  border:1px solid #697e61;border-radius:10px;
+  background:#17271f;padding:0;overflow:hidden;
+}
+.life-cockpit[data-life=focus] button.lc-classroom-button:disabled{
+  opacity:1;cursor:default;
+}
+.life-cockpit[data-life=focus] button.lc-classroom-button:active:not(:disabled){
+  filter:brightness(.96);
+}
+.life-cockpit .lc-classroom,.life-cockpit .lc-classroom-camera{
+  position:absolute;inset:0;
+  display:block;pointer-events:none;
+}
+.life-cockpit .lc-classroom{
+  perspective:370px;perspective-origin:52% 46%;
+  background:linear-gradient(160deg,#16241d,#25372a 47%,#193025);
+  overflow:hidden;
+}
+.life-cockpit .lc-classroom-camera{
+  transform-style:preserve-3d;
+  transform:translate3d(0,5px,-6px) rotateX(6deg);
+  transform-origin:50% 56%;
+  opacity:.44;
+  transition:transform .38s cubic-bezier(.22,.76,.24,1),opacity .23s ease;
+}
+.life-cockpit:is([data-room-phase=class],[data-room-phase=paused],[data-room-phase=bell]) .lc-classroom-camera{
+  transform:translate3d(-2px,-1px,7px) rotateX(0deg);opacity:1;
+}
+.life-cockpit[data-room-phase=paused] .lc-classroom-camera{opacity:.67}
+.life-cockpit[data-room-phase=bell] .lc-classroom-camera{
+  transform:translate3d(4px,-2px,9px) rotateY(-4deg);opacity:1;
+}
+.life-cockpit .lc-classroom-wall,.life-cockpit .lc-classroom-floor{
+  position:absolute;display:block;left:-3%;right:-3%;
+}
+.life-cockpit .lc-classroom-wall{
+  inset:0 -4% auto;height:68%;
+  background:linear-gradient(150deg,#5e725a,#3d5443 54%,#213b2e 100%);
+  border-bottom:3px solid #b1a480;
+  transform:translateZ(-22px);
+}
+.life-cockpit .lc-classroom-floor{
+  top:66%;height:150%;
+  transform-origin:50% 0;transform:translateZ(-22px) rotateX(65deg);
+  background:
+    repeating-linear-gradient(90deg,#7d8060 0 1px,transparent 1px 27px),
+    repeating-linear-gradient(0deg,#383e2a 0 1px,#737055 1px 11px,#64634d 11px 24px);
+  box-shadow:inset 0 4px 12px #122118a8;
+}
+.life-cockpit .lc-classroom-board{
+  position:absolute;left:19%;top:16%;width:50%;min-height:49%;
+  display:grid;grid-template-rows:auto auto;place-content:center;
+  gap:2px;padding:4px 5px;
+  border:2px solid #b2b196;border-radius:3px;
+  background:
+    linear-gradient(149deg,#2c5842,#203e30 80%);
+  box-shadow:0 3px 3px #182d23c7,inset 0 0 1px #e0e5cac9;
+  color:#f0f5de;line-height:1.02;text-align:start;
+  overflow:hidden;
+}
+.life-cockpit .lc-classroom-board>b{
+  font-size:clamp(12px,5cqw,16px);font-weight:750;
+  text-overflow:ellipsis;white-space:nowrap;overflow:hidden;max-inline-size:100%;
+}
+.life-cockpit .lc-classroom-board>small{color:#c0d8b7;font-size:11px}
+.life-cockpit .lc-classroom-window{
+  position:absolute;left:5%;top:22%;width:12%;height:47%;border:2px solid #a7ab89;border-radius:2px;
+  background:
+    linear-gradient(90deg,transparent 46%,#6f8562 46% 55%,transparent 55%),
+    linear-gradient(0deg,transparent 46%,#6f8562 46% 55%,transparent 55%),
+    linear-gradient(155deg,#e3dda4,#a4c895 72%);
+  box-shadow:0 2px 2px #2134288c,0 0 7px #f9e6ad7d;
+}
+.life-cockpit .lc-classroom-door{
+  position:absolute;right:7%;bottom:0;width:16%;height:77%;
+  border:2px solid #b8a87f;border-bottom:0;border-radius:2px 2px 0 0;
+  background:linear-gradient(161deg,#fcde9f,#adba80 68%,#6e8f60);
+  overflow:hidden;
+}
+.life-cockpit .lc-classroom-door::before{
+  content:"";position:absolute;inset:0;
+  transform-origin:100% 50%;
+  background:
+    radial-gradient(circle at 15% 59%,#ddc58e 0 1.7px,transparent 2px),
+    linear-gradient(110deg,#55664b,#354637);
+  transition:transform .31s cubic-bezier(.21,.7,.3,1);
+}
+.life-cockpit[data-room-phase=bell] .lc-classroom-door::before{transform:scaleX(.22)}
+.life-cockpit .lc-classroom-seats{
+  position:absolute;inset:0;transform-style:preserve-3d;
+}
+.life-cockpit .lc-classroom-desk{
+  position:absolute;display:block;
+  inset-inline-start:calc(9% + var(--desk-column)*29% + var(--desk-row)*1%);
+  inset-block-start:calc(69% + var(--desk-row)*15%);
+  width:20%;height:12%;transform-style:preserve-3d;
+  transform:translateZ(calc(var(--desk-row)*11px));
+}
+.life-cockpit .lc-classroom-desktop,.life-cockpit .lc-classroom-deskfoot{
+  position:absolute;display:block;inset:0;
+}
+.life-cockpit .lc-classroom-desktop{
+  transform-origin:50% 0;transform:rotateX(37deg);
+  background:linear-gradient(145deg,#c7b58c,#a38862);
+  border:1px solid #655e46;border-radius:3px;
+  box-shadow:0 2px 1px #292e22;
+}
+.life-cockpit .lc-classroom-deskfoot{
+  inset:45% 10% -39%;z-index:-1;
+  border-inline:2px solid #384a3a;border-block-end:2px solid #384a3a;
+  filter:drop-shadow(1px 2px 1px #2435298c);
+}
+.life-cockpit .lc-classroom-dial{
+  position:absolute;left:50%;top:50%;
+  transform:translate(-50%,-50%) scale(1);
+  display:grid;align-content:center;justify-items:center;
+  width:104px;height:81px;border-radius:49%;
+  border:1px solid #a6cb91;color:#e9f7dd;
+  background:radial-gradient(closest-side,#1f352b 81%,transparent 83%),
+    conic-gradient(#badf9a calc(360deg*var(--lesson-progress,1)),#48624e 0);
+  box-shadow:0 3px 10px #0c1d13cf;
+  transition:transform .37s cubic-bezier(.23,.74,.18,1),top .36s cubic-bezier(.23,.74,.18,1);
+}
+.life-cockpit:is([data-room-phase=class],[data-room-phase=paused],[data-room-phase=bell]) .lc-classroom-dial{
+  top:58%;transform:translate(calc(-50% + min(25cqw,70px)),-50%) scale(.80);
+}
+.life-cockpit[data-room-phase=bell] .lc-classroom-dial{
+  border-color:#f1d38e;
+  background:radial-gradient(closest-side,#293c30 81%,transparent 83%),#a49262;
+}
+.life-cockpit .lc-classroom-dial>[data-value=timer]{
+  font-size:27px;line-height:1;font-weight:750;
+  font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.045em;
+}
+.life-cockpit .lc-classroom-dial>small{font-size:12px;color:#dfebd4}
+@media(prefers-reduced-motion:reduce){
+  .life-cockpit .lc-classroom-camera,.life-cockpit .lc-classroom-door::before,
+  .life-cockpit .lc-classroom-dial{transition:none}
+}
+@media(forced-colors:active){
+  .life-cockpit .lc-classroom{display:none}
+  .life-cockpit .lc-classroom-dial{background:Canvas;color:CanvasText}
+}

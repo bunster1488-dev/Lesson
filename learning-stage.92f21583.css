@@ -1,0 +1,145 @@
+/* Active study surfaces are the masks in the same projected bubble, die, and
+   folder. No full-screen effects, extra scene canvas or lower panel.
+   The two chat insets are fully opaque: gallery lettering lives on the real
+   mesh beneath, so translucent active pixels would show stale answers. */
+.fg-cockpit-plane:has(>.learn-device),.fg-cockpit-plane:has(>.learn-question){
+  padding:0!important;border:0;background:transparent;box-shadow:none;display:block;align-content:normal
+}
+.learn-device,.learn-device *,.learn-question,.learn-question *{box-sizing:border-box}
+.learn-device,.learn-question{
+  min-inline-size:0;min-block-size:0;inline-size:100%;block-size:100%;
+  position:relative;isolation:isolate;overflow:clip;container:learn / size;
+  color:#e7f2df;font:520 15px/1.25 var(--font,"Lesson Fold Sans",system-ui);
+  touch-action:auto
+}
+.learn-device{
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:clamp(3px,1.6cqw,7px);padding:clamp(4px,2.35cqw,10px);
+  border-radius:9px;border:1px solid #67867176;background:#16271fe5
+}
+.learn-question{
+  display:grid;align-content:center;grid-template-rows:auto minmax(0,1fr);gap:5px;
+  padding:7px 8px;border:1px solid #91a39667;border-radius:9px;
+  background:linear-gradient(145deg,#304638,#1c3025);color:#ecf5e6
+}
+.learn-question[data-inline-question=true]{
+  inline-size:100%;block-size:auto;min-height:90px;overflow:visible;margin-block-end:4px
+}
+.learn-run{
+  display:flex;align-items:center;justify-content:space-between;gap:7px;min-inline-size:0;
+  min-block-size:15px;padding-block:0 3px;border-bottom:1px solid #91a98672;
+  font-size:clamp(10px,3.7cqw,14px);letter-spacing:.046em;font-weight:730;line-height:1.08;
+  white-space:nowrap
+}
+.learn-run>*{overflow:hidden;min-inline-size:0;text-overflow:ellipsis}
+.learn-run small{font-size:.95em;font-weight:700;opacity:.83}
+.learn-pane{
+  box-sizing:border-box;display:grid;align-content:center;gap:4px;min-inline-size:0;min-block-size:0;overflow:clip
+}
+.learn-pane :is(form,p,output,section){min-width:0;margin:0}
+.learn-keys{
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  align-items:stretch;gap:4px;min-width:0;margin:0;
+}
+.learn-small{font-size:clamp(10.5px,4.15cqw,14px);line-height:1.14;display:block;opacity:.90}
+.learn-device .learn-reply,.learn-asked{
+  margin:0;font-size:clamp(13px,5.7cqw,19px);line-height:1.15;font-weight:630;overflow-wrap:break-word
+}
+.learn-math{display:block;font-size:clamp(15px,6.2cqw,22px);line-height:1.13;font-weight:760;letter-spacing:-.018em}
+.learn-device :is(input,select,button),.learn-question :is(input,button){
+  inline-size:100%;min-inline-size:0;min-block-size:44px;margin:0;padding:4px 8px;
+  border:1px solid #789980b9;border-radius:6px;background:#233a2d;color:#ebf5e5;
+  font:650 clamp(13px,5.4cqw,17px)/1.12 var(--font,"Lesson Fold Sans",system-ui);
+}
+.learn-device .learn-pane :is(input,select),.learn-question input{font-size:max(16px,1em)}
+.learn-device button,.learn-question button{cursor:pointer;touch-action:manipulation}
+.learn-device button:not(:disabled):active,.learn-question button:not(:disabled):active{transform:translateY(1px)}
+.learn-device :is(input,select,button):focus-visible,.learn-question :focus-visible{
+  outline:2px solid #cde9a2;outline-offset:-3px
+}
+.learn-device button.learn-action,.learn-question button.learn-action{
+  border-color:#a1c482;background:#bdde9f;color:#213626
+}
+.learn-chat-compose{
+  display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px;align-content:center;align-items:stretch;min-width:0
+}
+.learn-device[data-learn-skin=assistant]{
+  color:#132d1c;background:linear-gradient(152deg,#d5edb8 0%,#c2e398 68%,#bedc95 100%);border-color:#bbd69c;border-radius:11px
+}
+.learn-device[data-learn-skin=assistant] .learn-keys button:not(.learn-action){
+  background:#ebf5da;color:#244433;border-color:#668361a4
+}
+.learn-device[data-learn-skin=assistant] .learn-keys button.learn-action{
+  background:#2b5939;color:#eaf5e3;border-color:#274e34
+}
+.learn-device[data-learn-skin=assistant] .learn-keys:has(>[data-learn-action=history]){
+  grid-template-columns:minmax(0,1fr) 47px
+}
+.learn-device[data-learn-skin=assistant] .learn-typing{
+  display:flex;align-items:center;justify-content:center;gap:4px;color:#234831;
+  font-size:13px;font-weight:675
+}
+.learn-typing i{display:block;width:4px;height:4px;background:#578754;border-radius:50%;opacity:.35}
+.learn-typing i:nth-of-type(2){animation-delay:65ms}
+.learn-typing i:nth-of-type(3){animation-delay:130ms}
+.learn-device[data-turn=thinking] .learn-keys:empty{display:none}
+.learn-device[data-turn=thinking]{grid-template-rows:auto minmax(0,1fr)}
+.learn-device[data-turn=reply] .learn-math{color:#214c32}
+.learn-asked{align-self:center}
+.learn-device[data-learn-skin=chip]{color:#e8f4e2;background:linear-gradient(136deg,#183c2beb,#1a332eeb);border-radius:10px}
+.learn-network{min-width:0;width:100%;margin:auto;display:grid;gap:1px;max-inline-size:290px}
+.learn-network svg{width:100%;max-height:clamp(65px,36cqw,116px);display:block}
+.learn-net-labels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;min-width:0;gap:5px;font-size:clamp(9px,3.8cqw,14px);line-height:1.1;color:#d2e5ce}
+.learn-net-pulse{stroke-dasharray:100;stroke-dashoffset:100;opacity:.85;}
+.learn-network[data-route-step='1'] [data-learn-node='1'],
+.learn-network[data-route-step='2'] [data-learn-node]{fill:#a7d588}
+.learn-network[data-route-step='2'] .learn-net-pulse{stroke-dashoffset:0}
+.learn-device[data-processing] .learn-net-pulse{animation:learn-transfer .58s cubic-bezier(.2,.62,.25,1) both}
+.learn-device[data-learn-flow=trace] .learn-keys{min-block-size:19px;align-content:center}
+.learn-device[data-learn-skin=wallet]{
+  background:linear-gradient(160deg,#173529e8,#172a23f0);border-radius:5px;color:#e6f4df
+}
+.learn-sheets{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;justify-items:stretch;gap:4px;padding-block:2px;
+}
+.learn-device .learn-sheets .learn-sheet{
+  padding:3px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  min-block-size:48px;line-height:1.02;font-size:clamp(11px,4.5cqw,15px);
+  color:#1c3323;border:1px solid #a6b68f;border-radius:2px 4px 4px 2px;
+  background:linear-gradient(135deg,#f0eedb,#d9e7c5);
+  box-shadow:inset 2px 0 0 #b0c09a84,0 2px 0 #83956a75;overflow:hidden
+}
+.learn-device .learn-sheet svg{width:clamp(22px,11cqw,36px);height:clamp(20px,9cqw,29px);display:block;flex:none;order:-1;color:#3e6447}
+.learn-device .learn-sheet[data-reviewed] svg{color:#437746}
+.learn-device .learn-sheet:is(:focus-visible,:hover){background:#f6f4e4;outline-color:#376547}
+.learn-handout{
+  display:grid;align-content:center;min-height:42px;min-width:0;padding:5px 8px;color:#1a3624;
+  border:1px solid #acbf91;border-radius:2px 5px 5px 2px;line-height:1.16;
+  background:linear-gradient(90deg,#91a67e3d,transparent 10%),#e4ebd4;box-shadow:inset 2px 0 0 #8da38555
+}
+.learn-device .learn-handout p{margin:1px 0 0}
+.learn-question-short{font-size:clamp(12px,4.85cqw,16px);line-height:1.14;font-weight:660}
+@container learn (max-height:151px){
+  .learn-pane{gap:2px}
+  .learn-pane .learn-small{font-size:11px}
+  .learn-device[data-learn-skin=assistant] .learn-pane .learn-reply{font-size:13.5px}
+  .learn-device[data-learn-skin=assistant] .learn-pane .learn-small{display:none}
+  .learn-device[data-learn-skin=wallet][data-learn-pack=practice] .learn-pane input{min-block-size:42px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .learn-device[data-turn=reply] .learn-reply{animation:learn-reply-rise .22s cubic-bezier(.2,.78,.24,1) both}
+  .learn-device[data-turn=thinking] .learn-typing i{animation:learn-dot .24s ease-in-out both}
+  .learn-device[data-learn-pack=sheets] .learn-sheet{animation:learn-paper-rise .25s cubic-bezier(.15,.72,.22,1) both}
+  .learn-device[data-learn-pack=sheets] .learn-sheet:nth-child(2){animation-delay:40ms}
+  .learn-device[data-learn-pack=sheets] .learn-sheet:nth-child(3){animation-delay:78ms}
+  .learn-device .learn-handout{animation:learn-paper-rise .19s cubic-bezier(.18,.75,.23,1) both}
+  @keyframes learn-reply-rise{from{opacity:.4;translate:0 4px}to{opacity:1;translate:0 0}}
+  @keyframes learn-dot{0%,100%{opacity:.45}53%{opacity:1;translate:0 -3px}}
+  @keyframes learn-paper-rise{from{opacity:.52;transform:perspective(400px) rotateX(-18deg) translateY(12px)}to{opacity:1;transform:perspective(400px) rotateX(0) translateY(0)}}
+}
+@keyframes learn-transfer{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.learn-device[data-processing] .learn-net-pulse{animation:none}}
+@media(forced-colors:active){
+  .learn-device,.learn-question,.learn-device :is(button,input,select){color:CanvasText;background:Canvas;border:1px solid CanvasText}
+  .learn-device button:focus-visible,.learn-question :focus-visible{outline-color:Highlight}
+}
+

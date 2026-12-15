@@ -1,0 +1,313 @@
+/* Camera LCD and printed diary page, projected into their authored 3D surfaces.
+   Keep these rules tightly scoped; they do not build a replacement device. */
+.lcd-pilot{
+  box-sizing:border-box;position:relative;isolation:isolate;
+  width:100%;height:100%;padding:9px 11px 10px;overflow:hidden;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:5px;
+  color:#edf5e4;background:#192519;
+  border:1px solid #a2b4923d;border-radius:14px;
+  font:630 14px/1.24 var(--font,system-ui);
+  box-shadow:inset 0 0 0 2px #0005,inset 0 0 24px #080b08a0;
+  color-scheme:dark;touch-action:auto;
+}
+.lcd-pilot :is(input,button){font-family:inherit}
+.lcd-pilot [hidden]{display:none!important}
+.lcd-pilot .lc-head{
+  display:flex;align-items:center;justify-content:space-between;
+  min-width:0;gap:7px;min-height:20px;font-size:13px;line-height:1.14
+}
+.lcd-pilot .lc-head :is(h2,h3,h4,p){margin:0;min-width:0}
+.lcd-pilot .lc-head :is(h2,h3,h4){font-size:14px;font-weight:800;letter-spacing:-.035em}
+.lcd-pilot .lc-badge{
+  display:inline-flex;align-items:center;gap:4px;flex:none;
+  color:#b8c6af;font-size:10px;line-height:1.18;font-weight:720;white-space:nowrap
+}
+.lcd-pilot .lc-badge::before{
+  content:"";width:5px;height:5px;border-radius:50%;
+  background:#a5d47f;box-shadow:0 0 0 2px #a5d47f21
+}
+.lcd-pilot .lc-live{
+  position:relative;isolation:isolate;min-height:0;min-width:0;
+  display:grid;place-items:center;border-radius:6px;overflow:hidden;
+  background:radial-gradient(ellipse at 60% 25%,#41523d,#151e16 83%);
+}
+.lcd-pilot .lc-paper{
+  display:block;box-sizing:border-box;min-width:0;min-height:0;
+  width:100%;height:100%;max-width:100%;max-height:100%;
+  object-fit:contain;border-radius:3px;opacity:1;
+}
+.lcd-pilot .lc-live::before{
+  content:"";position:absolute;z-index:2;inset:9px;pointer-events:none;color:#d1f3b8ad;
+  background:
+    linear-gradient(currentColor 0 0) left top / 12px 1px no-repeat,
+    linear-gradient(currentColor 0 0) left top / 1px 11px no-repeat,
+    linear-gradient(currentColor 0 0) right top / 12px 1px no-repeat,
+    linear-gradient(currentColor 0 0) right top / 1px 11px no-repeat,
+    linear-gradient(currentColor 0 0) left bottom / 12px 1px no-repeat,
+    linear-gradient(currentColor 0 0) left bottom / 1px 11px no-repeat,
+    linear-gradient(currentColor 0 0) right bottom / 12px 1px no-repeat,
+    linear-gradient(currentColor 0 0) right bottom / 1px 11px no-repeat;
+}
+.lcd-pilot .lc-live::after{content:"";position:absolute;z-index:3;pointer-events:none;inset:0;opacity:0}
+.lcd-pilot[data-camera-phase=flash] .lc-live::after{
+  background:#edf6e5;animation:lc-lcd-click 250ms ease-out 1 both
+}
+.lcd-pilot[data-camera-phase=scan] .lc-live::after{
+  inset:auto 4px;top:0;height:2px;
+  background:#cbefa5;box-shadow:0 5px 12px 5px #b8ea8b55;
+  animation:lc-optical-sweep 720ms cubic-bezier(.15,.09,.26,.99) 1 both
+}
+@keyframes lc-lcd-click{from{opacity:.53}40%{opacity:.16}to{opacity:0}}
+@keyframes lc-optical-sweep{
+  from{top:6%;opacity:0}14%{opacity:.85}82%{opacity:.78}to{top:94%;opacity:0}
+}
+.lcd-pilot .lc-status{
+  min-width:0;min-height:13px;color:#afc4a2;margin:0;
+  overflow-wrap:anywhere;font-size:11px;font-weight:660;letter-spacing:.007em
+}
+.lcd-pilot .lc-actions{
+  display:flex;align-items:center;justify-content:flex-end;
+  flex-wrap:wrap;gap:4px 6px;min-height:0;
+}
+.lcd-pilot :is(.lc-actions button,.lc-quick,.lc-reset,.lc-continue){
+  box-sizing:border-box;appearance:none;min-height:29px;
+  max-width:100%;padding:4px 10px;margin:0;cursor:pointer;
+  border:1px solid #95b47d62;border-radius:6px;background:#273c22;color:#e2f5d8;
+  font-family:inherit;font-size:12px;font-weight:780;text-align:center
+}
+.lcd-pilot :is(.lc-actions button,[data-ocr-action]):not(:disabled):hover{background:#33502a;color:#f6ffe8}
+.lcd-pilot :is(button,input):focus-visible,.lc-shutter:focus-visible{
+  outline:2px solid #c9efaa;outline-offset:2px;
+}
+.lcd-pilot :is(.lc-edit,.lc-result){
+  overflow:auto;overscroll-behavior:contain;
+  min-height:0;margin:0;padding:4px 1px;min-width:0;
+}
+.lcd-pilot .lc-edit-row{
+  display:flex;min-height:31px;gap:7px;align-items:center;margin:0 0 3px;
+}
+.lcd-pilot .lc-edit-row input:not([type=checkbox]){
+  min-width:0;flex:1;box-sizing:border-box;padding:5px 7px;
+  background:#111a11;border:1px solid #8aab7a6b;color:#eaf5e4;border-radius:4px;
+  font:650 15px/1.14 var(--font,system-ui);
+}
+.lcd-pilot input[type=checkbox]{accent-color:#aee18a;flex:none;margin:0}
+.lcd-pilot .lc-result :is(p,ol,ul){margin:0 0 4px;padding-inline-start:0}
+.lcd-pilot .lc-result .lc-big-result{
+  display:block;font-size:26px;font-weight:800;line-height:1.05;letter-spacing:-.025em;
+  color:#c5efa5;
+}
+.lcd-pilot :is(.lc-result,.lc-edit)[data-reveal]{
+  animation:lc-result-appear 185ms cubic-bezier(.15,.17,.24,1) 1 both;
+}
+@keyframes lc-result-appear{from{opacity:.45;translate:0 3px}to{opacity:1;translate:0 0}}
+
+.lcd-pilot[data-cockpit-camera=diary]{
+  color:#213720;color-scheme:light;
+  background:linear-gradient(126deg,#b6c2a0,#c7d0ac 56%,#bfcaa6);
+  border:0;border-radius:2px;box-shadow:none;
+}
+.lcd-pilot[data-cockpit-camera=diary] .lc-head{color:#224121;border-bottom:1px solid #7d956977;padding-bottom:4px}
+.lcd-pilot[data-cockpit-camera=diary] .lc-badge{color:#41613b}
+.lcd-pilot[data-cockpit-camera=diary] .lc-badge::before{background:#527b3d}
+.lcd-pilot[data-cockpit-camera=diary] .lc-status{color:#2d4928}
+.lcd-pilot[data-cockpit-camera=diary] .lc-live{background:#dfe7ca;border-radius:1px}
+.lcd-pilot[data-cockpit-camera=diary] .lc-live::before{color:#527149a6}
+.lcd-pilot[data-cockpit-camera=diary] .lc-edit-row input:not([type=checkbox]){
+  color:#1f311f;background:#eef0dc;border-color:#6d825f9e
+}
+.lcd-pilot[data-cockpit-camera=diary] .lc-result .lc-big-result{color:#2c5225}
+.lcd-pilot[data-cockpit-camera=diary] :is(button,input):focus-visible{outline-color:#2b6024}
+
+.lc-shutter{
+  box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;cursor:pointer;
+  display:grid;place-items:center;position:relative;isolation:isolate;appearance:none;
+  border:1px solid #b5c3a66e;border-radius:50%;padding:0;margin:0;
+  background:radial-gradient(ellipse at 40% 20%,#63795a,#293827 66%,#172019 90%);
+  color:#e4f5d7;box-shadow:inset 0 0 0 3px #202b20,inset 0 0 0 4px #a0b58f30;
+  font:780 13px/1 var(--font,system-ui);touch-action:manipulation;
+}
+.lc-shutter:is(:active,[aria-busy=true]){
+  background:radial-gradient(ellipse at 35% 35%,#789661,#394831 68%,#182118 93%);
+  box-shadow:inset 0 0 0 4px #172218,inset 0 0 0 5px #b1c79b52;
+}
+.lc-shutter:disabled{opacity:.66;cursor:default}
+.lc-shutter .lc-shutter-glyph{font-size:20px;line-height:1;pointer-events:none}
+.lc-shutter svg{width:20px;height:20px;pointer-events:none}
+.lc-shutter[data-cockpit-camera=photo] .lc-shutter-label{
+  position:absolute;overflow:hidden;width:1px;height:1px;white-space:nowrap;clip-path:inset(50%);
+}
+.lc-shutter[data-cockpit-camera=diary]{
+  font-size:14px;line-height:1.05;border-radius:29px;
+  padding-inline:18px;border:0;background:none;box-shadow:none;
+}
+.lc-shutter[data-cockpit-camera=diary]::before{
+  content:"";position:absolute;inset:7px 0;z-index:-1;
+  border:1px solid #758f67aa;border-radius:inherit;
+  background:linear-gradient(180deg,#313e31,#152318 72%);
+  box-shadow:inset 0 1px 0 #d6ebbf38,0 2px 4px #10191055;
+}
+.lc-shutter[data-cockpit-camera=diary] :is(.lc-shutter-glyph,svg){display:none}
+@media(prefers-reduced-motion:reduce){
+  .lcd-pilot .lc-live::after,.lcd-pilot :is(.lc-result,.lc-edit)[data-reveal]{animation:none!important}
+}
+@media(forced-colors:active){
+  .lcd-pilot,.lc-shutter{box-shadow:none;border:2px solid CanvasText}
+  .lcd-pilot .lc-live::before{color:CanvasText}
+}
+
+/* Only the cap is painted. The transparent outer touch area remains larger
+   than the physical hardware, including on the smallest phone. */
+.lc-shutter[data-cockpit-camera=photo]{
+  border:none;background:transparent;box-shadow:none;
+}
+.lc-shutter[data-cockpit-camera=photo]::before{
+  content:"";position:absolute;z-index:-1;inset:14.5%;border-radius:50%;
+  border:1px solid #b5c3a68c;
+  background:radial-gradient(ellipse at 35% 20%,#64765c,#293827 66%,#172019 96%);
+  box-shadow:inset 0 0 0 2px #202b20;
+}
+.lc-shutter[data-cockpit-camera=photo]:active::before{filter:brightness(1.22)}
+
+/* A label in the LCD mirrors the hardware button's function, not its tab
+   stop. Native label activation invokes the very same shutter button. */
+.lc-shutter-link{
+  display:inline-flex;gap:6px;align-items:center;cursor:pointer;
+  color:#deedd2;font-size:14px;font-weight:790;line-height:1.23;white-space:nowrap;
+}
+.lc-shutter-link::before{
+  content:"";display:block;width:6px;height:6px;margin:0 2px 0 3px;
+  border-block-end:2px solid #b5da9b;border-inline-start:2px solid #b5da9b;
+  rotate:45deg;
+}
+.lc-shutter-link:hover{color:#eeffdf;text-decoration:underline;text-underline-offset:2px}
+
+.lcd-pilot > .lc-actions:has(.lc-shutter-link){
+  justify-content:space-between;flex-wrap:nowrap;gap:8px;min-height:29px;
+}
+/* If projection/WebGL is unavailable the same reachable action stays within
+   the static representation; do not create a separate lower controls panel. */
+.lcd-pilot[data-inline-shutter=true]{
+  height:auto;min-height:150px;grid-template-rows:auto minmax(74px,1fr) auto auto auto;
+}
+.lcd-pilot[data-inline-shutter=true] .lc-shutter{
+  border:1px solid #8ca88271;border-radius:8px;min-height:39px;width:auto;height:auto;
+  padding:7px 11px;display:flex;gap:7px;justify-content:center;
+  background:#30442b;box-shadow:none;
+}
+.lcd-pilot[data-inline-shutter=true] .lc-shutter::before{display:none}
+.lcd-pilot[data-inline-shutter=true] .lc-shutter-label{
+  position:static;width:auto;height:auto;overflow:visible;clip-path:none;
+}
+.lcd-pilot[data-inline-shutter=true] .lc-shutter-link{display:none}
+
+/* The generic projection host is only a positioning carrier for these two
+   physical surfaces: no extra frame, padding or second panel around them. */
+.fg-cockpit-plane[data-cockpit-slot=main]:has(> .lcd-pilot){
+  display:block;padding:0;border:0;background:none;border-radius:0;box-shadow:none;
+}
+@container cockpit (max-width:238px){
+  .lcd-pilot{padding:7px 8px 8px}
+  .lcd-pilot .lc-head :is(h2,h3,h4){font-size:12px}
+  .lcd-pilot .lc-badge{font-size:9px}
+  .lcd-pilot > .lc-actions:has(.lc-shutter-link) button{
+    flex:none;width:31px;height:29px;padding:0;font-size:0;
+  }
+  .lcd-pilot > .lc-actions:has(.lc-shutter-link) button::after{
+    content:"↻";font-size:17px;line-height:1;
+  }
+}
+
+.fg-cockpit-plane[data-cockpit-slot=shutter]:has(> .lc-shutter){
+  display:block;overflow:visible;
+  padding:0;border:0;background:none;box-shadow:none;border-radius:0;
+}
+@container cockpit (max-width:285px){
+  .lcd-pilot > .lc-actions:has(.lc-shutter-link) button{
+    flex:none;width:31px;height:29px;min-height:29px;padding:0;font-size:0;
+  }
+  .lcd-pilot > .lc-actions:has(.lc-shutter-link) button::after{
+    content:"↻";font-size:17px;line-height:1;
+  }
+}
+
+/* The carriage is a real moving plane over the ruled sample, not the old
+   time-driven decoration. A 44px+ transparent grip owns only its own pan. */
+.fg[data-cockpit-open][data-scene-id=scan] [data-art] :is(.fg-scan,.fg-diary-illustration),
+.lcd-pilot[data-cockpit-camera=diary] .lc-live::after{display:none}
+.lc-sweep-handle{
+ position:relative;display:grid;place-items:center;isolation:isolate;
+ width:100%;height:100%;min-height:44px;border-radius:9px;cursor:ns-resize;
+ user-select:none;-webkit-user-select:none;touch-action:none;color:#eafdcb;
+}
+.lc-sweep-handle[hidden]{display:none!important}
+.lc-sweep-handle:focus-visible{outline:2px solid #d9ffb1;outline-offset:2px}
+.lc-sweep-handle::before{
+ content:"";position:absolute;inset:20% 0;z-index:-1;border-radius:10px;
+ background:linear-gradient(180deg,#71816d 0%,#454f44 17%,#243127 62%,#17251a);
+ border:1px solid #93ac7a;box-shadow:inset 0 1px #cad9aa66,0 2px 4px #0b180991;
+}
+.lc-sweep-handle::after{
+ content:"";position:absolute;z-index:-1;inset-inline:8px;top:53%;height:2px;
+ background:#e0ffbd;border-radius:2px;box-shadow:0 0 7px 1px #9de661bd;
+}
+.lc-sweep-handle:active::before{background:linear-gradient(180deg,#7a8f68,#344737 65%,#1c311e)}
+.lc-sweep-grip{
+ display:grid;place-items:center;width:29px;height:24px;border:1px solid #c5eeb387;
+ border-radius:6px;background:#283e29;box-shadow:0 0 0 2px #263b2855;
+ color:#edffd7;font:800 18px/1 var(--font,system-ui);pointer-events:none;
+}
+.fg-cockpit-plane[data-cockpit-slot=shutter]:has(> .lc-sweep-handle){
+ display:block;z-index:2;overflow:visible;pointer-events:none;
+ padding:0;border:0;background:none;box-shadow:none;
+}
+.lc-sweep-handle{pointer-events:auto}
+.lc-sweep-handle[data-inset]{
+ position:absolute;z-index:4;inset-inline:4px;width:auto;height:44px;
+ top:clamp(0px,calc(var(--scan-y,0%) - 22px),calc(100% - 44px));
+}
+.lcd-pilot[data-cockpit-camera=diary]{
+ gap:4px;padding:8px 9px 9px;grid-template-rows:auto minmax(0,1fr) auto auto
+}
+.lcd-pilot[data-cockpit-camera=diary] .lc-head{padding-bottom:2px;min-height:18px}
+.lcd-pilot[data-cockpit-camera=diary] .lc-status{min-height:12px;font-size:11px;line-height:1.1}
+.lcd-pilot[data-cockpit-camera=diary] .lc-actions{
+ justify-content:flex-end;flex-wrap:nowrap;gap:5px;
+}
+.lcd-pilot[data-cockpit-camera=diary] :is(.lc-shutter,.lc-sweep-reverse){
+ display:inline-grid;place-items:center;width:auto;height:auto;min-height:29px;
+ white-space:nowrap;padding:3px 7px;border:1px solid #536d43;
+ border-radius:5px;background:#355231;color:#f3ffed;box-shadow:none;
+ font-size:11px;line-height:1.1;
+}
+.lcd-pilot[data-cockpit-camera=diary] .lc-sweep-reverse{
+ background:#dce7ce;color:#274626;border-color:#68825e;
+}
+.lcd-pilot[data-cockpit-camera=diary] .lc-sweep-reverse:hover{color:#f3ffed}
+.lcd-pilot[data-cockpit-camera=diary] .lc-shutter::before{display:none}
+.lcd-pilot[data-cockpit-camera=diary] .lc-edit-row{min-height:28px;gap:4px}
+.lcd-pilot[data-cockpit-camera=diary] .lc-diary-review-row input:not([type=checkbox]){
+ font-size:13px;min-height:28px;padding:4px 5px;
+}
+.lcd-pilot[data-cockpit-camera=diary] .lc-diary-pick{
+ display:flex;align-items:center;gap:5px;flex:0 0 39%;min-width:0;min-height:28px;
+ color:#3d5d32;font-size:11px;font-weight:790;cursor:pointer;
+}
+.lcd-pilot .lc-diary-pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lcd-pilot[data-cockpit-camera=diary] .lc-edit[data-reveal]{animation:none}
+.lcd-pilot[data-cockpit-camera=diary] .lc-edit[data-reveal] .lc-diary-review-row{
+ animation:lc-diary-reveal 360ms cubic-bezier(.19,.85,.25,1) both;
+ animation-delay:calc(var(--scan-row,0) * 65ms);
+}
+@keyframes lc-diary-reveal{
+ from{opacity:0;transform:translateY(7px);clip-path:inset(0 0 100% 0)}
+ to{opacity:1;transform:translateY(0);clip-path:inset(0 0 0 0)}
+}
+@media(prefers-reduced-motion:reduce){
+ .lcd-pilot[data-cockpit-camera=diary] .lc-edit[data-reveal] .lc-diary-review-row{animation:none}
+}
+@media(forced-colors:active){
+ .lc-sweep-handle:focus-visible{outline-color:Highlight}
+ .lc-sweep-handle::before,.lc-sweep-grip{border:2px solid ButtonText;background:ButtonFace;color:ButtonText;forced-color-adjust:auto}
+ .lc-sweep-handle::after{background:Highlight;box-shadow:none}
+}

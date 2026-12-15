@@ -1,0 +1,19 @@
+/* A timed strip in the Smart Today dial. Each segment corresponds to a real task. */
+.stud-cockpit [data-smart-view=budget]{justify-content:center;gap:8px}
+.std-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.std-setting{min-width:0;display:grid;gap:3px}
+.std-setting>span{font-size:.69rem;line-height:1.12;color:#c7d9c2;font-weight:680}
+.stud-cockpit .std-setting select{inline-size:100%;min-height:38px;padding-inline:6px;font-size:.8rem}
+.std-time{display:grid;gap:4px;min-width:0}
+.std-rail{background:#0f1813;border:1px solid #5c755a;border-radius:5px;height:19px;position:relative;overflow:hidden}
+.std-portion{position:absolute;inset:2px 2px;transform-origin:left center;transform:scaleX(0);border:1px solid #d2e2ac4d;border-radius:3px;transition:transform .32s cubic-bezier(.22,.72,.23,1);background:var(--std-ink)}
+[data-color=mint]{--std-ink:#b3d69b}[data-color=lime]{--std-ink:#8eae5f}[data-color=grass]{--std-ink:#769883}[data-color=brass]{--std-ink:#c5ac78}
+.std-limit{position:absolute;inset-block:0;width:2px;left:0;background:#eff9de;box-shadow:0 0 5px #d0e8af88;z-index:1;transition:left .32s cubic-bezier(.22,.72,.23,1)}
+.std-ticks{display:flex;justify-content:space-between;font-size:.625rem;color:#bbcbb6}
+.std-summary{font-size:.78rem;color:#e0edda;font-weight:650;line-height:1.15;white-space:nowrap}
+.std-legend{display:grid;gap:3px;margin:0;padding:0;list-style:none}
+.std-legend li{display:grid;grid-template-columns:6px minmax(0,1fr) max-content;align-items:center;gap:5px;font-size:.7rem;line-height:1.12;color:#dae7d3}
+.std-legend li::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--std-ink)}
+.std-legend strong{font-size:.68rem;color:#baceb5}
+@media (prefers-reduced-motion:reduce){.std-portion,.std-limit{transition:none}}
+@media (forced-colors:active){.std-portion,.std-limit,.std-legend li::before{background:Highlight}}

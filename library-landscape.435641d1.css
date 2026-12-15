@@ -1,0 +1,9 @@
+/* In a short viewport a full-width four-control footer cannot fit on a
+   tiny projected page. Let the same physical book scroll naturally,
+   keeping the exit visible, instead of shrinking its touch targets. */
+@media(max-height:455px) and (orientation:landscape){
+ .fg[data-cockpit-open][data-scene-id=library] .fg-artwork{min-height:465px}
+ .fg[data-cockpit-open][data-scene-id=library] .fg-head{
+  position:sticky;top:0;z-index:7;background:#10130eee
+ }
+}
