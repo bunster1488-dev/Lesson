@@ -1,0 +1,42 @@
+/* Study panels: no 3D duplication or animation here. Keep native controls and a compact lesson sheet. */
+.fg-try-panel [hidden]{display:none!important}
+.fg-try-panel:has(>.fg-try-study-caption) :where(form,fieldset,article){min-inline-size:0}
+.fg-try-panel:has(>.fg-try-study-caption) :where(form,fieldset){display:grid;gap:.65rem;margin:0}
+.fg-try-panel:has(>.fg-try-study-caption) fieldset{
+  border:1px solid #75836b8c;border-radius:.65rem;padding:.6rem .72rem
+}
+.fg-try-panel:has(>.fg-try-study-caption) legend{padding-inline:.28rem;color:#d3e2c8;font-weight:650}
+.fg-try-panel:has(>.fg-try-study-caption) h4{margin:.05rem 0 .2rem;font-size:1rem;font-weight:700;line-height:1.32}
+.fg-try-panel:has(>.fg-try-study-caption) :where(p,li,figcaption){line-height:1.38}
+.fg-try-panel:has(>.fg-try-study-caption) :where(.fg-try-result,.fg-try-study-paper,section)>*+*{margin-block-start:.42rem}
+.fg-try-panel:has(>.fg-try-study-caption) :where(ul,ol){margin:0;padding-inline-start:1.42rem}
+.fg-try-panel:has(>.fg-try-study-caption) li+li{margin-block-start:.42rem}
+.fg-try-panel:has(>.fg-try-study-caption) :is(input,select,button):focus-visible{
+  outline:2px solid var(--accent,#c5eea1);outline-offset:2px
+}
+.fg-try-panel:has(>.fg-try-study-caption) :is(input[type=text],select){inline-size:100%;font-size:max(16px,1em)}
+.fg-try-study-caption{font-size:.86rem;color:#d5ddcd}
+.fg-try-study-paper{
+  border:1px solid #626a58;border-radius:.7rem;padding:.72rem .8rem;
+  background:linear-gradient(155deg,#232b20,#181e17);color:#eff4e9
+}
+.fg-try-study-paper>p:first-child,.fg-try-study-paper>small{color:#bdceb5;font-size:.78rem}
+.fg-try-study-paper>strong:first-child{color:#d9edc9}
+.fg-try-study-check{
+  display:flex;align-items:center;gap:.53rem;min-block-size:44px;width:fit-content;
+  cursor:pointer;
+}
+.fg-try-panel .fg-try-study-check input{
+  appearance:auto;flex:0 0 1.18rem;width:1.18rem;height:1.18rem;min-height:0;
+  padding:0;margin:0;accent-color:var(--accent,#c5eea1);
+}
+.fg-try-study-plot svg{display:block;max-inline-size:100%;min-inline-size:0}
+.fg-try-study-plot figcaption{color:#d5ddcd;font-size:.81rem;padding:.25rem .15rem 0}
+.fg-try-panel:has(>.fg-try-study-caption) :is(.fg-try-result:empty,.fg-try-result[role=status]:empty){
+  padding:0;border:0;background:none
+}
+@media(forced-colors:active){
+  .fg-try-study-paper{border:1px solid CanvasText}
+  .fg-try-study-caption,.fg-try-study-plot figcaption{color:CanvasText}
+}
+
