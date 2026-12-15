@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0908">
-  <meta name="description" content="Lesson для Android: расписание, режим урока и задания в одном приложении. Посмотрите на три момента учебного дня.">
+  <meta name="description" content="Lesson для Android: расписание, режим урока и задания в одном приложении. Попробуйте LessCalc, сканер дневника, LessCards и другие инструменты прямо на сайте.">
   <title>Lesson — твой день по расписанию</title>
   <link rel="icon" href="./assets/lesson.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.019cbca7.css">
-  <script src="./script.a6a58e9d.js" defer></script>
+  <script src="./reel.06de2bc0.js" defer></script>
+  <link rel="stylesheet" href="./gallery.c0495090.css">
+  <script src="./gallery.f8c2eb06.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Перейти к содержимому</a>
@@ -39,6 +41,7 @@
       <div class="stage" data-stage data-scene="before" aria-hidden="true">
         <div class="scene-meta"><span id="scene-number">01 / 03</span><span id="scene-context">Перед уроком</span></div>
         <div class="motion-window">
+          <span class="reel-word" aria-hidden="true">Lesson</span>
           <div class="scroll-tilt">
             <div class="phone-wrap">
               <div class="phone" data-phone>
@@ -105,12 +108,83 @@
   </section>
 
   <section class="more feature-catalog" id="features" aria-labelledby="more-title">
-    <div class="catalog-heading">
+    <div class="fg" data-gallery hidden>
+      <div class="fg-head"><p class="eyebrow"><span></span> Функции</p><button type="button" data-fg-play aria-pressed="false">Смотреть подборку</button></div>
+      <div class="fg-directory">
+        <div class="fg-filters">
+          <div class="fg-topics" role="group" aria-label="Разделы функций">
+            <button type="button" data-topic="study" aria-pressed="true">Учёба</button>
+            <button type="button" data-topic="day" aria-pressed="false">День</button>
+            <button type="button" data-topic="device" aria-pressed="false">Устройство</button>
+            <button type="button" data-topic="all" aria-pressed="false">Все <span data-topic-total></span></button>
+          </div>
+          <div class="fg-strip-nav" role="group" aria-label="Листать ленту функций">
+            <button type="button" data-pan="-1" aria-label="Листать функции влево">←</button>
+            <button type="button" data-pan="1" aria-label="Листать функции вправо">→</button>
+          </div>
+        </div>
+        <div class="fg-choices" role="group" aria-label="Выбери функцию"></div>
+      </div>
+      <div class="fg-panel" id="fg-panel">
+        <div class="fg-intro">
+          <div class="fg-toolbar">
+            <p class="fg-id"><span data-fg-current>01</span><span data-fg-total></span> <span data-fg-kind></span></p>
+            <div class="fg-nav">
+              <button type="button" data-move="-1" aria-label="Предыдущая функция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-7-7 7 7 7"/></svg></button>
+              <button type="button" data-move="1" aria-label="Следующая функция"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-7 7 7-7 7"/></svg></button>
+            </div>
+          </div>
+          <h2 data-fg-name>LessCalc</h2>
+          <p data-fg-title></p>
+        </div>
+        <div class="fg-stage" role="group" aria-label="Интерактивные иллюстрации функций">
+          <div class="fg-orbit" aria-hidden="true"></div>
+          <div class="fg-artwork"></div>
+          <p class="fg-stage-action" data-fg-enter>Нажми, чтобы открыть</p>
+          <div class="fg-turns" role="group" aria-label="Вращение фигуры" hidden>
+            <button type="button" data-lgm-turn="left" aria-label="Повернуть влево">←</button>
+            <button type="button" data-lgm-turn="up" aria-label="Наклонить вверх">↑</button>
+            <button type="button" data-lgm-turn="reset" aria-label="Вернуть исходный вид">↺</button>
+            <button type="button" data-lgm-turn="down" aria-label="Наклонить вниз">↓</button>
+            <button type="button" data-lgm-turn="right" aria-label="Повернуть вправо">→</button>
+            <span class="sr-only" aria-live="polite" data-lgm-status></span>
+          </div>
+        </div>
+        <div class="fg-controls">
+          <div class="fg-modes"><p class="fg-hint">Выбери шаг</p><button type="button" data-fg-back hidden>К обзору</button></div>
+          <div class="fg-steps" role="group" aria-label="Шаги примера">
+            <button type="button" data-step="0"><span>1</span><b></b></button>
+            <button type="button" data-step="1"><span>2</span><b></b></button>
+            <button type="button" data-step="2"><span>3</span><b></b></button>
+          </div>
+          <p class="fg-status" data-fg-caption></p>
+        </div>
+        <div class="fg-info">
+          <p data-fg-description></p>
+          <p data-fg-route></p>
+        </div>
+      </div>
+      <div class="fg-links">
+        <details class="fg-notes">
+          <summary>Как это работает</summary>
+          <p data-fg-explain></p>
+          <p data-fg-path></p>
+          <dl data-fg-rows></dl>
+        </details>
+        <a href="#catalog" data-fg-catalog>Каталог ↓</a>
+      </div>
+      <p class="fg-disclaimer">Интерактивные примеры, не скриншоты. Настоящие экраны — в <a href="#interactive">демо</a>.</p>
+      <output class="sr-only" aria-live="polite" aria-atomic="true" data-fg-live></output>
+    </div>
+
+    <div class="catalog-heading" data-gallery-fallback>
       <p class="eyebrow"><span></span> Lesson 9.14 / Android</p>
       <h2 id="more-title">От снимка до повторения.</h2>
       <p>Три учебных инструмента: разобрать задачу, перенести записи из дневника и повторить то, что не запомнилось.</p>
     </div>
 
+    <details class="fg-archive" open>
+      <summary>Экраны LessCalc и LessCards из прошлых версий</summary>
     <div class="tool-cards">
       <article class="tool-card">
         <figure class="tool-visual tool-visual-math">
@@ -157,8 +231,9 @@
     </div>
     <p class="catalog-caption">Другие реальные экраны приложения — в <a href="#interactive">демо</a>.</p>
 
-    <div class="catalog-directory">
-      <div class="directory-heading"><p class="eyebrow"><span></span> Каталог возможностей</p><h3>Что ещё умеет Lesson</h3><p>Открой нужный раздел. Расписание, задания и заметки не требуют подключения ИИ.</p></div>
+    </details>
+    <details class="fg-catalog" id="catalog" open><summary>Все возможности Lesson</summary><div class="catalog-directory">
+      <div class="directory-heading"><p class="eyebrow"><span></span> Каталог возможностей</p><h3>Все функции Lesson</h3><p>Открой нужный раздел. Расписание, задания и заметки не требуют подключения ИИ.</p></div>
       <div class="feature-list">
         <details>
           <summary><span>01</span><strong>Сегодня, расписание и календарь</strong></summary>
@@ -210,6 +285,7 @@
         </details>
       </div>
     </div>
+    </details>
   </section>
   <section class="callout" aria-labelledby="download-title">
     <div>
