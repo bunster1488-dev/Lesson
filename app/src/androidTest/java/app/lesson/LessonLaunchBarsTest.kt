@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lesson.ui.LessonSystemBars
 import org.junit.Assert.assertEquals
@@ -60,6 +61,26 @@ class LessonLaunchBarsTest {
         assertDarkIcons(false)
         compose.runOnIdle { night.value = false }
         assertDarkIcons(true)
+    }
+
+    @Test fun firstRunModalWaitsForTheLogoAndForegroundAndDoesNotReplay() {
+        val covered = mutableStateOf(true)
+        val launches = java.util.concurrent.atomic.AtomicInteger()
+        compose.setContent { AfterLessonLaunch(covered.value) { launches.incrementAndGet() } }
+        compose.waitForIdle()
+        assertEquals(0, launches.get())
+
+        // Mimic a user leaving while the logo is playing. onPause drops the cover.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.runOnIdle { covered.value = false }
+        assertEquals(0, launches.get())
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(5_000) { launches.get() == 1 }
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertEquals(1, launches.get())
     }
 
     private fun assertDarkIcons(expected: Boolean) = compose.runOnIdle {

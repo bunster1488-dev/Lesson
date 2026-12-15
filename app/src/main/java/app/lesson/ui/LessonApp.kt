@@ -60,6 +60,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
+import app.lesson.AfterLessonLaunch
 import app.lesson.LessonLaunchFrame
 import app.lesson.R
 import app.lesson.ai.AiContextCodec
@@ -144,7 +145,9 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     val preferences = preferencesState ?: return
     val words = Words(if(preferences.language=="system") Locale.getDefault().language else preferences.language)
     CompositionLocalProvider(LocalWords provides words) {
-        LessonTheme(preferences) { AppContent(vm, preferences, smartTodayRequest, lessUpdateLink, updatesRequest) }
+        LessonTheme(preferences) {
+            AppContent(vm, preferences, smartTodayRequest, lessUpdateLink, updatesRequest, launchTime != null)
+        }
     }
 }
 
@@ -209,7 +212,11 @@ private fun DestinationLoading() {
     }
 }
 
-@Composable private fun AppContent(vm:LessonViewModel,prefs:Preferences,smartTodayRequest: Int,lessUpdateLink: LessUpdateLink?, updatesRequest: Int) {
+@Composable
+private fun AppContent(
+    vm: LessonViewModel, prefs: Preferences, smartTodayRequest: Int,
+    lessUpdateLink: LessUpdateLink?, updatesRequest: Int, launchVisible: Boolean,
+) {
     val w=LocalWords.current; val context=LocalContext.current; val scope=rememberCoroutineScope()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -229,7 +236,8 @@ private fun DestinationLoading() {
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationPromptActive = false
     }
-    LaunchedEffect(Unit) {
+    // The first-run permission Activity must not pause this Activity during the logo.
+    AfterLessonLaunch(launchVisible) {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.POST_NOTIFICATIONS
