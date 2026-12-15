@@ -43,6 +43,10 @@ function frames(revision, secondSubject, room) {
   ]
   const body = JSON.stringify({ date: days[0].date, timezone: 'Europe/Chisinau', days,
     accent: '#345678', appearance: { language: 'ro', theme: 'light', reducedMotion: true } })
+  return timetableParts(revision, body)
+}
+
+function timetableParts(revision, body) {
   const chunks = body.match(/[\s\S]{1,96}/g)
   return chunks.map((payload, index) => JSON.stringify({
     schemaVersion: 1, messageType: 'SCHEDULE_PART', messageId: '11111111-2222-4333-8444-5555555555' + revision,
@@ -231,8 +235,8 @@ test('all ten routes retain their entry actions, translated labels and pinned na
 
 // Each invocation builds a fresh page and native adapters. Only the supplied
 // storage map is actually shared across launches; packets are deterministic.
-function offlineHost(t, disk, online = false) {
-  let now = new Date(2026, 11, 8, 9, 5).getTime()
+function offlineHost(t, disk, online = false, options = {}) {
+  let now = options.now ?? new Date(2026, 11, 8, 9, 5).getTime()
   const timers = new Map()
   const frames = []
   const routes = []
@@ -251,7 +255,11 @@ function offlineHost(t, disk, online = false) {
     '@system.router': { push(route) { routes.push(route) }, back() { routes.push('back') } },
     '@system.storage': {
       get({ key, success }) { success(disk.get(key) || '') },
-      set({ key, value, success }) { disk.set(key, value); success() }
+      set({ key, value, success }) {
+        const commit = () => { disk.set(key, value); success() }
+        if (key === scheduleKey && options.writeSchedule) options.writeSchedule(commit)
+        else commit()
+      }
     },
     '@system.interconnect': { instance() { return native } }
   }
@@ -627,6 +635,83 @@ test('an expired week cannot masquerade as another Tuesday or a free day in any 
     assert.equal(list.emptyText, list.labels.closed)
     list.onHide()
   }
+})
+
+// The two Mondays have the same clock time, but only the first is in the old copy.
+test('winter break: a closed day becomes an expired copy, then a confirmed lesson after reconnect', t => {
+  const old = JSON.stringify({
+    date: '2026-12-24', timezone: 'Europe/Chisinau',
+    days: Array.from({ length: 7 }, (_, i) => ({ date: '2026-12-' + (24 + i), closed: i > 0, lessons: [] }))
+  })
+  const fresh = JSON.stringify({
+    date: '2027-01-05', timezone: 'Europe/Chisinau',
+    days: Array.from({ length: 7 }, (_, i) => ({
+      date: '2027-01-' + String(5 + i).padStart(2, '0'), closed: i < 6,
+      lessons: i < 6 ? [] : [{ number: 1, subject: 'Matematică', room: '7', start: 540, end: 585 }]
+    }))
+  })
+  const disk = new Map([[scheduleKey, JSON.stringify({ revision: 91, body: old, checksum: checksum(old) })],
+    ['lesson-link-enabled-v1', 'yes']])
+  const writes = []
+  const holiday = new Date(2026, 11, 28, 9, 5).getTime()
+  const returnDay = new Date(2027, 0, 11, 9, 5).getTime()
+  const band = offlineHost(t, disk, false, { now: holiday, writeSchedule: commit => writes.push(commit) })
+  const clock = band.page('clock')
+  band.run(140)
+  assert.equal(clock.phaseLabel, clock.labels.closed)
+  assert.equal(clock.lastCopy, false)
+  band.advance(returnDay - holiday)
+  band.run(1004)
+  assert.equal(clock.phaseLabel, clock.labels.refresh)
+  assert.equal(clock.lastCopy, true)
+  assert.equal(clock.subjectLabel, '')
+  assert.equal(clock.nextLabel, '')
+  assert.equal(clock.remainingLabel, '')
+  clock.openTimetable()
+  clock.onHide()
+  assert.equal(band.routes.at(-1).uri, 'pages/timetable')
+  const list = band.page('timetable')
+  assert.equal(list.selectedDate, '2027-01-11')
+  assert.equal(list.emptyText, list.labels.refresh)
+  assert.match(list.rangeNotice, /24\.12–30\.12/)
+  assert.equal(list.editable, false)
+  assert.equal(list.rows.length, 0)
+
+  band.run(300)
+  band.setOnline(true) // A passive timetable receiver listens for parts, not open events.
+  const parts = timetableParts(92, fresh).map(raw => JSON.parse(raw))
+  const deliver = () => parts.forEach(part => band.receive(part))
+  const acks = () => band.frames.filter(frame => frame.messageType === 'SCHEDULE_ACK')
+  deliver()
+  deliver() // Storage is still busy. No early ACK or parallel write.
+  assert.equal(writes.length, 1)
+  assert.equal(acks().length, 0)
+  assert.equal(decodeSaved(disk.get(scheduleKey)).revision, 91)
+  assert.equal(list.expired, true)
+  assert.equal(list.rows.length, 0)
+  writes[0]()
+  assert.equal(acks().length, 1)
+  const ack = acks()[0]
+  assert.equal(ack.messageId, parts[0].messageId)
+  assert.equal(ack.revision, 92)
+  assert.equal(ack.checksum, checksum(fresh))
+  assert.equal(decodeSaved(disk.get(scheduleKey)).body, fresh)
+  assert.equal(list.expired, false)
+  assert.equal(list.rangeNotice, '')
+  assert.equal(list.rows.length, 1)
+  assert.equal(list.rows[0].subject, 'Matematică')
+  deliver() // The phone missed the ACK, not the write.
+  assert.deepEqual(acks(), [ack, ack])
+  assert.equal(writes.length, 1)
+  list.onHide()
+
+  const reopened = offlineHost(t, disk, false, { now: returnDay })
+  const resumed = reopened.page('clock')
+  reopened.run(140)
+  assert.equal(resumed.snapshot.revision, 92)
+  assert.equal(resumed.lastCopy, false)
+  assert.equal(resumed.subjectLabel, 'Matematică')
+  assert.equal(resumed.remainingLabel, '40:00')
 })
 
 test('midnight invalidates a visible week and a pending confirmation before any save', t => {
