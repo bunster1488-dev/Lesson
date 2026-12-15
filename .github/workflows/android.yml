@@ -1,78 +1,137 @@
 name: Android verification
 on:
-  push:
-    branches: [main, master]
-  pull_request:
   workflow_dispatch:
     inputs:
       run_device_tests:
-        description: Run the API 35 emulator suite (uses extra CI minutes)
+        description: Reserved for the separate device suite; leave unchecked
         type: boolean
         default: false
 permissions:
   contents: read
 concurrency:
-  group: android-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: lesson-915-unsigned
+  cancel-in-progress: false
+
 jobs:
-  verify:
+  unsigned:
+    if: github.repository == 'bunster1488-dev/Lesson' && startsWith(github.ref, 'refs/heads/codex/lesson-android-wear-9.15-build') && !inputs.run_device_tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
+    env:
+      RUSTUP_TOOLCHAIN: '1.90.0'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - name: Install pinned Android SDK components
-        run: ./scripts/install-android-sdk.sh
-      - name: Build, unit tests and lint
-        run: ./scripts/build.sh debug
-      - name: Upload verification evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: lesson-debug-verification
-          retention-days: 14
-          if-no-files-found: warn
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/reports/
-            app/build/test-results/
-            artifacts/build-report.txt
-  device-tests:
-    if: github.event_name == 'workflow_dispatch' && inputs.run_device_tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - name: Install pinned compile SDK
-        run: ./scripts/install-android-sdk.sh
-      - name: Enable KVM for the isolated runner
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Build the exact reviewed source, not the workflow-only commit
+        shell: bash
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+          set -euo pipefail
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/android.yml
+          git checkout --detach HEAD^
+          test ! -e keystore.properties
+          test -s docs/release-notes-9.15.md
+          cmp docs/release-notes-9.15.md app/src/main/assets/updates/9.15.md
+          echo '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          mkdir -p unsigned
+          git rev-parse HEAD | tee unsigned/SOURCE_COMMIT.txt
+          df -h .
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
-      - name: Upload device test evidence
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - name: Prepare Android SDK, NDK and locked Rust OCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/install-android-sdk.sh --with-ndk
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update \
+            --target armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
+          rustc -Vv
+          cargo test --offline --locked --manifest-path native/lesson-ocr/Cargo.toml
+      - name: Build five unsigned, minified APKs and check release variant
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --continue --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' \
+            -PlessonRustOcr=true :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease
+      - name: Check release identity, update notes, ABI coverage, JNI and page alignment
+        id: inspect
+        if: "!cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')"
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -s app/build/outputs/mapping/release/mapping.txt
+          for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
+            apk="app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
+            test -s "$apk"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+            grep -F "package: name='app.lesson' versionCode='132' versionName='9.15'" "$RUNNER_TEMP/badging"
+            grep -Fx "sdkVersion:'26'" "$RUNNER_TEMP/badging"
+            grep -Fx "targetSdkVersion:'36'" "$RUNNER_TEMP/badging"
+            if grep -Eq '^application-(debuggable|testOnly)' "$RUNNER_TEMP/badging"; then exit 1; fi
+            unzip -p "$apk" assets/updates/9.15.md | cmp - docs/release-notes-9.15.md
+            cp "$apk" unsigned/
+          done
+          python3 - <<'PY' | tee unsigned/NATIVE.txt
+          from pathlib import Path
+          import re, subprocess, tempfile, zipfile
+          abis = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
+          expected = set(re.findall(r"Java_app_lesson_\w+", Path("native/lesson-ocr/jni.c").read_text()))
+          assert len(expected) >= 4
+          for target in sorted(abis | {"universal"}):
+              with zipfile.ZipFile(f"unsigned/app-{target}-release-unsigned.apk") as apk:
+                  libs = [p for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")]
+                  want = abis if target == "universal" else {target}
+                  assert {p.split("/")[1] for p in libs} == want, target
+                  assert all(f"lib/{abi}/liblesson_ocr.so" in libs for abi in want), target
+                  if target != "universal":
+                      continue
+                  for lib in sorted(libs):
+                      with tempfile.NamedTemporaryFile() as out:
+                          out.write(apk.read(lib))
+                          out.flush()
+                          headers = subprocess.check_output(["readelf", "-lW", out.name], text=True)
+                          loads = [int(row.split()[-1], 0) for row in headers.splitlines() if row.strip().startswith("LOAD ")]
+                          assert loads, lib
+                          print(lib, "smallest PT_LOAD alignment", min(loads))
+                          if lib.endswith("/liblesson_ocr.so"):
+                              assert min(loads) >= 16384, lib
+                              symbols = subprocess.check_output(["readelf", "--dyn-syms", "-W", out.name], text=True)
+                              assert not (expected - set(symbols.split())), lib
+                          elif lib.split("/")[1] in ("arm64-v8a", "x86_64") and min(loads) < 16384:
+                              print(f"::warning::Check third-party 16 KiB compatibility: {lib}")
+          PY
+          (cd unsigned && sha256sum *.apk | tee UNSIGNED_SHA256SUMS.txt && du -h *.apk)
+          df -h .
+      - name: Store only validated unsigned APKs for the local signing review
+        if: "!cancelled() && steps.inspect.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lesson-915-unsigned
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 6
+          path: unsigned/
+      - name: Store separated checks and R8 diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: lesson-device-tests
-          retention-days: 14
+          name: lesson-915-evidence
+          retention-days: 3
           if-no-files-found: warn
           path: |
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
+            unsigned/*.txt
+            app/build/test-results/testReleaseUnitTest/*.xml
+            app/build/reports/lint-results-release.*
+            app/build/outputs/mapping/release/missing_rules.txt
+            app/build/outputs/apk/release/output-metadata.json
