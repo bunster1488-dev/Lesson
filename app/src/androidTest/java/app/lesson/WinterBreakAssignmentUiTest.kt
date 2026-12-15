@@ -3,6 +3,7 @@ package app.lesson
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.room.Room
@@ -125,9 +126,24 @@ class WinterBreakAssignmentUiTest {
     private fun nextLabel(day: LocalDate) = "К следующему уроку · " + dateLabel(day)
 
     // The calculation deliberately runs on Dispatchers.Default; Compose idleness alone isn't enough.
-    private fun waitFor(label: String): SemanticsNodeInteraction {
+
+    private fun awaitText(label: String): SemanticsNodeInteraction {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().size == 1 }
-        return compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        return compose.onNodeWithText(label)
+    }
+
+    private fun waitFor(label: String): SemanticsNodeInteraction =
+        awaitText(label).performScrollTo().assertIsDisplayed()
+
+    private fun chooseNextInFullEditor() {
+        val label = "К следующему уроку"
+        val chip = awaitText(label)
+        // Bring the row into the sheet's vertical viewport first. performScrollTo() only
+        // scrolls the nearest scrollable ancestor, which for the chip is the horizontal row.
+        val shortcuts = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
+            hasAnyDescendant(hasText(label) and hasClickAction())
+        compose.onNode(shortcuts).performScrollTo().assertIsDisplayed()
+        chip.performScrollTo().activate()
     }
 
     private fun assertUnchanged() {
@@ -167,7 +183,7 @@ class WinterBreakAssignmentUiTest {
 
     @Test fun fullEditorDiscardsDraftThenSavesJanuaryElevenOnlyOnce() {
         openFull()
-        waitFor("К следующему уроку").activate()
+        chooseNextInFullEditor()
         compose.onNode(hasSetTextAction() and hasText(firstClass.toString())).assertExists()
         assertUnchanged()
         compose.onNodeWithText(words.cancel).performScrollTo().activate()
@@ -175,7 +191,7 @@ class WinterBreakAssignmentUiTest {
         assertUnchanged()
         openFull()
         compose.onNode(hasSetTextAction() and hasText(now.toLocalDate().toString())).assertExists()
-        waitFor("К следующему уроку").activate()
+        chooseNextInFullEditor()
         compose.onNodeWithText(words.save).performScrollTo().activate()
         assertSavedAndReopen(firstClass)
     }
