@@ -1,0 +1,102 @@
+/* Lesson — the closing plate and archive. All etching is decorative and static. */
+.fg-archive,.fg-catalog{
+  --lesson-file-line:#30352b;
+  --lesson-file-shade:#121410;
+  padding-inline:clamp(.72rem,2.25vw,1.85rem);
+  border-block:1px solid var(--lesson-file-line);
+  background:
+    linear-gradient(90deg,#859b6633 0 0) left .72rem center/1px 1.2rem no-repeat,
+    linear-gradient(106deg,#1a1d16 0%,var(--lesson-file-shade) 34%,#0e100d 76%);
+}
+.fg-archive+.fg-catalog{border-top:0}
+.fg-archive>summary,.fg-catalog>summary{
+  position:relative;
+  color:#e3e5d9;
+  min-height:3.15rem;
+  padding-inline:.38rem 1.7rem;
+  overflow-wrap:anywhere;
+}
+.fg-archive>summary::after,.fg-catalog>summary::after{
+  content:"";
+  position:absolute;
+  right:.12rem;
+  top:50%;
+  width:1.05rem;
+  height:.52rem;
+  transform:translateY(-50%);
+  pointer-events:none;
+  background:
+    linear-gradient(#87947799,#87947799) left center/1.05rem 1px no-repeat,
+    repeating-linear-gradient(90deg,#87947799 0 1px,transparent 1px .31rem) left center;
+}
+.fg-archive[open],.fg-catalog[open]{background:linear-gradient(126deg,#1a1d17 0%,#10120e 55%,#0e100d)}
+.fg-archive[open]{padding-bottom:clamp(.65rem,2vw,1.4rem)}
+.fg-archive .catalog-caption{color:#b7baaa}
+.fg-catalog .catalog-directory{margin-bottom:clamp(1.05rem,3vw,2.5rem)}
+.fg-catalog .directory-heading{
+  padding-block:.28rem 1rem;
+  isolation:isolate;
+  position:relative;
+}
+.fg-catalog .directory-heading::before{
+  content:"";
+  position:absolute;
+  inset:0 0 auto 42%;
+  height:clamp(5.3rem,15vw,11.5rem);
+  z-index:-1;
+  pointer-events:none;
+  background-image:
+    linear-gradient(to bottom,#87947735 1px,transparent 1px),
+    linear-gradient(to right,#87947735 1px,transparent 1px);
+  background-size:16px 16px;
+  -webkit-mask-image:radial-gradient(ellipse at 70% 28%,#000 1%,transparent 72%);
+  mask-image:radial-gradient(ellipse at 70% 28%,#000 1%,transparent 72%);
+}
+.fg-catalog .feature-list details[open]{background:#bae59306}
+.fg-catalog .feature-list details[open]>summary span{color:#d3f1b2}
+.fg-catalog .feature-list details[open]>p{color:#dddcd1}
+
+.callout{
+  --lesson-plate-start:#262a21;
+  --lesson-plate-edge:#32382b;
+  position:relative;
+  isolation:isolate;
+  border-color:var(--lesson-plate-edge);
+  border-radius:clamp(.6rem,1.2vw,.96rem);
+  padding:clamp(1.07rem,4.6vw,3.4rem);
+  background:
+    radial-gradient(ellipse at 70% 7%,#84926820 0%,transparent 52%),
+    linear-gradient(113deg,var(--lesson-plate-start),#1b1f18 47%,#131710 82%);
+}
+.callout::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  z-index:-1;
+  pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='592' height='238' viewBox='0 0 592 238' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='etch' x1='316' y1='0' x2='316' y2='238' gradientUnits='userSpaceOnUse'%3E%3Cstop stop-color='%23b7caa0' stop-opacity='.12'/%3E%3Cstop offset='.52' stop-color='%23c0d6a5' stop-opacity='.65'/%3E%3Cstop offset='1' stop-color='%238a9879' stop-opacity='.22'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg stroke='url(%23etch)' stroke-width='1'%3E%3Cpath d='M119 192L347 55l127 72-228 137zm13 12L360 67l127 72-228 137zm13 12L373 79l127 72-228 137z'/%3E%3Cpath d='M120 192V178L347 41l127 72v14M132 204v-14L360 53l127 72v14M145 216v-14L373 65l127 72v14M238 213v20m22-31v20m22-31v20m22-31v20m22-31v20m22-31v20m22-31v20m22-31v20m22-31v20' opacity='.57'/%3E%3Cpath d='M326 82l15-9 47 26 41-24 13 8-56 33zm25-14 30-18 12 7-30 18zm21 12 23-14 11 6-23 14z' stroke-width='1.25'/%3E%3Cpath d='M79 51h96M79 59h65M79 67h32M431 43h81m-31-4v9m-26-9v9M88 167h82m-70-4v9m14-9v9' stroke-dasharray='1 4' stroke-linecap='round'/%3E%3Cpath d='M63 43h7m-3-3v7m452 107h7m-3-3v7m-13-107h16v16M57 185v16h16' opacity='.69'/%3E%3C/g%3E%3C/svg%3E");
+  background-position:69% bottom;
+  background-size:clamp(20rem,57vw,43rem) auto;
+  background-repeat:no-repeat;
+  opacity:.44;
+}
+.callout>div{position:relative;z-index:0}
+.callout .eyebrow,.callout .version-note{color:#c1c5b4}
+.callout .star{color:#d1d4c5}
+.callout .star:hover,.callout .star:focus-visible{color:#d9f5bf}
+.foot{
+  border-top:1px solid #262b21;
+  background:linear-gradient(90deg,#7589644f 1px,transparent 1px) left top/12px 5px repeat-x;
+  margin-top:clamp(.85rem,2.4vw,1.5rem);
+  color:#c0c3b2;
+}
+@media(max-width:37.5rem){
+  .callout::before{background-size:24rem auto;background-position:calc(100% + 7rem) 26%;opacity:.26}
+  .fg-catalog .directory-heading::before{height:7rem;opacity:.75}
+}
+@media(forced-colors:active){
+  .fg-archive,.fg-catalog,.callout,.foot{background:none;border-color:CanvasText}
+  .fg-archive>summary,.fg-catalog>summary,.fg-archive .catalog-caption,.callout .eyebrow,.callout .version-note,.foot{color:CanvasText}
+  .fg-archive>summary::after,.fg-catalog>summary::after,.fg-catalog .directory-heading::before,.callout::before{display:none}
+}

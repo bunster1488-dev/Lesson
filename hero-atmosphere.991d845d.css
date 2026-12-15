@@ -1,0 +1,40 @@
+/* Lesson's graphite drafting board. Paint only; no change to the reel geometry. */
+.demo[data-story]{position:relative;isolation:isolate}
+.demo[data-story]::before{
+  content:"";position:absolute;z-index:-1;inset:0 0 auto;height:min(49rem,100%);
+  pointer-events:none;
+  background:
+    radial-gradient(ellipse 35% 35% at 64% 41%,#4153393c,transparent 100%),
+    radial-gradient(ellipse 31% 34% at 33% 36%,#4e51463a,transparent 100%);
+}
+.demo[data-story] .intro::after{
+  content:"";display:block;width:min(17rem,77%);height:.28rem;
+  position:absolute;bottom:.42rem;left:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,#a5b59b38 0 1px,transparent 1px 13px);
+  mask-image:linear-gradient(90deg,#000,transparent 95%);
+}
+.demo[data-story] .intro{position:relative}
+.demo[data-story] .stage .motion-window{
+  background:
+    radial-gradient(ellipse 38% 18% at 51% 87%,#070907b8,transparent 89%),
+    radial-gradient(ellipse 54% 64% at 52% 48%,#455140 0%,#282f26 43%,#141713 86%,#111310 100%);
+}
+.demo[data-story] .motion-window::before{
+  inset:0 1%;filter:none;
+  background:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20640%20410'%3E%3Cdefs%3E%3Cpattern%20id='points'%20width='22'%20height='22'%20patternUnits='userSpaceOnUse'%3E%3Ccircle%20cx='11'%20cy='11'%20r='1'%20fill='%23a3ad98'%20opacity='.29'/%3E%3C/pattern%3E%3CradialGradient%20id='fade'%3E%3Cstop%20offset='.16'%20stop-color='white'%20stop-opacity='.23'/%3E%3Cstop%20offset='.67'%20stop-color='white'/%3E%3Cstop%20offset='1'%20stop-color='white'%20stop-opacity='0'/%3E%3C/radialGradient%3E%3Cmask%20id='fade-mask'%3E%3Crect%20width='640'%20height='410'%20fill='url(%23fade)'/%3E%3C/mask%3E%3ClinearGradient%20id='line'%20x1='0'%20x2='1'%20y1='1'%20y2='0'%20gradientUnits='objectBoundingBox'%3E%3Cstop%20stop-color='%23767d6d'%20stop-opacity='.18'/%3E%3Cstop%20offset='.43'%20stop-color='%23a9b29a'%20stop-opacity='.5'/%3E%3Cstop%20offset='.72'%20stop-color='%23bced8f'%20stop-opacity='.29'/%3E%3Cstop%20offset='1'%20stop-color='%23767d6d'%20stop-opacity='.08'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20x='16'%20y='11'%20width='608'%20height='388'%20fill='url(%23points)'%20mask='url(%23fade-mask)'/%3E%3Cg%20fill='none'%20stroke='url(%23line)'%3E%3Cpath%20d='M51%20237H589%20M320%2033v344'%20stroke-dasharray='2%208'%20opacity='.69'/%3E%3Cg%20transform='rotate(-12%20320%20208)'%3E%3Cellipse%20cx='320'%20cy='209'%20rx='263'%20ry='117'%20stroke-width='1.35'/%3E%3Cellipse%20cx='320'%20cy='209'%20rx='215'%20ry='91'%20stroke-width='1'%20stroke-dasharray='11%206%202%206'/%3E%3Cellipse%20cx='320'%20cy='210'%20rx='166'%20ry='68'%20stroke-width='1'/%3E%3Cpath%20d='M86%20257a263%20117%200%200%200%20153%2063m216-201a263%20117%200%200%201%2098%2041'%20stroke='%23bced8f'%20stroke-opacity='.47'%20stroke-width='1.6'%20stroke-linecap='round'/%3E%3C/g%3E%3C/g%3E%3Cg%20fill='none'%20stroke='%238e9b82'%20opacity='.39'%20stroke-width='1.2'%3E%3Cpath%20d='M68%20116v-22h22m460%200h22v22m0%20176v22h-22m-460%200H68v-22'/%3E%3Cpath%20d='M99%20184h22m-11-11v22m421%2065h22m-11-11v22%20M178%20113h12m-6-6v12%20M455%20302h12m-6-6v12'/%3E%3Cpath%20d='M93%20134h26m-19%206h19m-12%206h12m402%20131h26m-26%206h19m-19%206h12'%20opacity='.59'/%3E%3Ccircle%20cx='173'%20cy='267'%20r='8'/%3E%3Ccircle%20cx='495'%20cy='141'%20r='6'/%3E%3C/g%3E%3Cg%20fill='%23bced8f'%3E%3Ccircle%20cx='173'%20cy='267'%20r='3'%20opacity='.65'/%3E%3Ccircle%20cx='495'%20cy='141'%20r='2.6'%20opacity='.7'/%3E%3Ccircle%20cx='110'%20cy='184'%20r='2'%20opacity='.48'/%3E%3Ccircle%20cx='542'%20cy='260'%20r='2'%20opacity='.48'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.demo[data-story] .scene-meta,.demo[data-story] .stage-edge{
+  background:linear-gradient(100deg,#20251e,#191c17 53%,#22261e);
+  border-color:#66735e53;
+}
+@container lessonpage (width < 41.8rem){
+  .demo[data-story]::before{
+    background:radial-gradient(ellipse 36% 31% at 63% 34%,#43583a40,transparent 100%),
+               radial-gradient(ellipse 28% 26% at 30% 29%,#494f422d,transparent 100%);
+  }
+  .demo[data-story] .intro::after{bottom:.29rem;width:54%}
+  .demo[data-story] .motion-window::before{inset:-7% -24%}
+}
+@media(forced-colors:active){
+  .demo[data-story]::before,.demo[data-story] .intro::after,.demo[data-story] .motion-window::before{display:none}
+}
