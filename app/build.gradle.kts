@@ -83,7 +83,10 @@ android {
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     if (lessonRustOcr.get()) sourceSets.getByName("main").jniLibs.srcDir(nativeOcrLibraries)
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2") }
+    }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
