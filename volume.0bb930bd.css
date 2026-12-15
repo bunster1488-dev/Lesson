@@ -1,0 +1,60 @@
+/* Physical hulls: front SVG + silhouette sides + a material back. */
+.fg-artwork .lv-solid{
+  overflow:visible;
+  transform-style:preserve-3d;
+  will-change:transform;
+}
+.fg-artwork .lv-solid>.fg-face{
+  /* Front stays in the original outline/coordinate space used by demo beats. */
+  transform:translateZ(.15px);
+  -webkit-backface-visibility:hidden;
+  backface-visibility:hidden;
+}
+.lv-body,.lv-part{
+  position:absolute;inset:0;display:block;overflow:visible;
+  pointer-events:none;transform-style:preserve-3d;
+}
+.lv-side{
+  display:block;position:absolute;transform-origin:top left;pointer-events:none;
+  /* Deliberately single, inexpensive paint per plane; no SVG front clone. */
+  background:linear-gradient(to top,var(--lv-rim) 0%,var(--lv-wall) 12% 46%,var(--lv-shade) 95%);
+  -webkit-backface-visibility:hidden;backface-visibility:hidden;
+}
+.lv-rear{
+  position:absolute;inset:0;display:block;pointer-events:none;
+  background:
+    radial-gradient(ellipse at 29% 21%,#97b97a36,transparent 66%),
+    linear-gradient(141deg,var(--lv-rear-tone),#121b13 87%);
+  -webkit-backface-visibility:hidden;backface-visibility:hidden;
+}
+.lv-rear::before,.lv-rear::after{
+  content:"";position:absolute;pointer-events:none;
+}
+.lv-rear::before{
+  inset:13% 19%;border:1px solid var(--lv-rear-line);border-radius:11%;
+  background:linear-gradient(49deg,transparent 47%,#a2b8940e 50%,transparent 53%);
+}
+.lv-rear::after{
+  left:40%;right:40%;top:45%;height:16%;
+  border-radius:34%;border:2px solid var(--lv-rear-line);
+  background:linear-gradient(137deg,#17241c,#263a29 55%,#16221a);
+}
+.lv-material-paper .lv-rear,.lv-material-card .lv-rear,.lv-material-book .lv-rear{
+  background:linear-gradient(85deg,#20281578 0 16%,transparent 20%),
+    linear-gradient(155deg,var(--lv-rear-tone),#37432d 87%);
+}
+.lv-material-paper .lv-rear::before,.lv-material-book .lv-rear::before,.lv-material-card .lv-rear::before{
+  inset:17% 20%;border:0;border-radius:0;
+  background:repeating-linear-gradient(0deg,transparent 0 9%,#c8d9a220 10% 10.7%);
+}
+.lv-material-paper .lv-rear::after,.lv-material-book .lv-rear::after,.lv-material-card .lv-rear::after{display:none}
+.lv-material-clock .lv-rear::before{inset:16%;border-radius:50%;box-shadow:inset 0 0 0 3px #788b5820}
+.lv-material-clock .lv-rear::after,.lv-material-watch .lv-rear::after,.lv-material-geometry .lv-rear::after{border-radius:50%}
+.lv-material-band .lv-rear::before{inset:5% 32%;border:0;background:repeating-linear-gradient(0deg,transparent 0 8%,#b5cc9c48 9% 10%)}
+.lv-material-band .lv-rear::after,.lv-material-geometry .lv-rear::before{display:none}
+.lv-material-rack .lv-rear::before,.lv-material-box .lv-rear::before{inset:23% 22%;border-radius:5%;background:repeating-linear-gradient(0deg,#9fb58733 0 1px,transparent 1px 6px)}
+.fg-artwork .lv-solid:active>.fg-face{scale:1}
+@media(prefers-reduced-motion:reduce),(forced-colors:active){
+  .lv-body{display:none}
+  .fg-artwork .lv-solid>.fg-face{transform:none}
+}

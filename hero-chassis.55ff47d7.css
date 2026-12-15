@@ -1,0 +1,89 @@
+/* The screen and separate aluminium faces share one world-space transform. */
+.demo-track .scroll-tilt {
+  --hero-pitch:0deg;
+  transform:translateX(var(--sx)) scale(var(--dolly,1))
+    rotateY(var(--ry)) rotateX(var(--hero-pitch)) rotateZ(var(--rz));
+}
+.demo-track .phone-wrap {
+  --rx:0deg; --ry:0deg;
+  --chassis-depth:clamp(9px,2.7cqw,23px);
+  --chassis-radius:clamp(12px,4.8cqw,26px);
+  background:none;
+  box-shadow:none;
+  transform-style:preserve-3d;
+  perspective:none;
+  transform:rotateX(var(--rx)) rotateY(var(--ry));
+  transition:transform 150ms ease-out;
+}
+.demo-track .phone {
+  transform:none;
+  backface-visibility:hidden;
+  border-color:#343831;
+  border-top-color:#666c5e;
+  border-left-color:#555e50;
+  box-shadow:inset 0 0 0 1px #060706;
+}
+.hero-chassis,.hero-chassis i { position:absolute; display:block; pointer-events:none }
+.hero-chassis { inset:0; transform-style:preserve-3d }
+.chassis-back {
+  inset:0; border-radius:var(--chassis-radius);
+  transform:translateZ(calc(0px - var(--chassis-depth))) rotateY(180deg);
+  backface-visibility:hidden;
+  border:1px solid #596253;
+  background:radial-gradient(ellipse at 20% 12%,#4f5e4a 0%,transparent 45%), linear-gradient(145deg,#242a23,#151a15 70%,#202920);
+  box-shadow:0 13px 23px #05070596;
+}
+.chassis-back::after {
+  content:""; width:24%; aspect-ratio:1/1.2; position:absolute; left:10%; top:6%;
+  border-radius:30%; border:1px solid #687464;
+  background:
+    radial-gradient(circle closest-side at 33% 32%, #28373b 24%,#0a0d0c 49%,#727b6d 63%,transparent 69%),
+    radial-gradient(circle closest-side at 67% 68%, #273337 24%,#0a0d0c 47%,#6c7769 61%,transparent 68%),
+    linear-gradient(133deg,#262f26,#121612);
+}
+.chassis-left,.chassis-right {
+  top:var(--chassis-radius); bottom:var(--chassis-radius); width:var(--chassis-depth);
+  border-block:1px solid #555e50;
+  background:linear-gradient(90deg,#3b4438,#747e70 19%,#464d44 53%,#262b25 96%);
+}
+.chassis-left { left:0; transform-origin:left center; transform:rotateY(90deg) }
+.chassis-right { right:0; transform-origin:right center; transform:rotateY(-90deg) }
+.chassis-right::before {
+  content:""; position:absolute; top:15%; left:24%; width:39%; height:18%; border-radius:4px;
+  background:linear-gradient(90deg,#343d35 0% 32%,#727d70 51%,#353d35 90%);
+  box-shadow:0 1px 2px #161b15;
+}
+.chassis-top,.chassis-bottom {
+  left:var(--chassis-radius); right:var(--chassis-radius); height:var(--chassis-depth);
+  background:linear-gradient(#8a9584 0,#4c564a 21%,#383f35 75%,#222922);
+}
+.chassis-top { top:0; transform-origin:top center; transform:rotateX(-90deg) }
+.chassis-bottom { bottom:0; transform-origin:bottom center; transform:rotateX(90deg) }
+.chassis-bottom::before {
+  content:""; position:absolute; width:21%; height:30%; top:32%; left:39.5%; border-radius:100vw;
+  background:#111611; box-shadow: inset 0 0 1px 1px #87908480;
+}
+@media(prefers-reduced-motion:reduce){
+  .demo-track .phone-wrap{transform:none}
+  .hero-chassis{display:none}
+  .demo-track .phone{box-shadow:0 10px 24px #090b09bb}
+}
+@media(forced-colors:active){.hero-chassis{display:none}.demo-track .phone{border-color:ButtonText}}
+
+/* The background word fades as one layer. Fixed soft edges do not repaint a
+   full-size animated blur on each scroll sample. */
+.demo-track .reel-word{
+ filter:none;
+ text-shadow:0 .035em .075em #202a21a0,0 .01em .16em #263124aa;
+}
+
+/* Cut the matte around the optical window, not around every line of copy. */
+.demo-track .stage,.demo-track .demo-panel{border-color:transparent;background:transparent}
+.demo[data-story] .demo-track .scene-meta,.demo[data-story] .demo-track .stage-edge{
+ background:transparent;border-color:transparent;color:#b8c4b1
+}
+.demo-track .motion-window{border-radius:.9rem;box-shadow:inset 0 0 0 1px #4f624037}
+.demo-track .picker{background:transparent;border-bottom-color:#43503e75}
+.demo-track .picker button{background:transparent}
+.demo-track .picker button[aria-pressed=true]{background:linear-gradient(0deg,#303c2866,transparent)}
+.demo-track .picker button:hover{background-color:#3e50362f}

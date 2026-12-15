@@ -38,14 +38,17 @@
   <link rel="icon" href="./assets/lesson.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/fold-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.917b6fa0.css">
-  <script src="./locale-shell.b54e7b5b.js" defer></script>
-  <script src="./reel.a515f298.js" defer></script>
-  <link rel="stylesheet" href="./objects.985d0323.css">
+  <script src="./locale-shell.728c69f8.js" defer></script>
+  <script src="./reel.6fa31a04.js" defer></script>
+  <link rel="stylesheet" href="./objects.b3ef18bd.css">
   <link rel="stylesheet" href="./calculator.54cd8054.css">
   <script src="./calculator.24030aba.js" defer></script>
-  <script src="./objects.cc9686a6.js" defer></script>
+  <link rel="stylesheet" href="./volume.0bb930bd.css">
+  <script src="./volume.2e1fbe0f.js" defer></script>
+  <script src="./objects.320ed263.js" defer></script>
   <script src="./demo-beats.197dbba1.js" defer></script>
   <link rel="stylesheet" href="./hero-atmosphere.991d845d.css">
+  <link rel="stylesheet" href="./hero-chassis.55ff47d7.css">
   <link rel="stylesheet" href="./gallery-scenery.4f24da19.css">
   <link rel="stylesheet" href="./footer.a3dd04bc.css">
   <link rel="stylesheet" href="./language-picker.32509e3d.css">
@@ -57,7 +60,7 @@
   <nav aria-label="Основная навигация">
     <a class="nav-story" href="#interactive">Демо</a>
     <a href="#features">Функции</a>
-    <a class="nav-download" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk" data-download>Скачать <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+    <a class="nav-download" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.16/Lesson-9.16-universal.apk" data-download>Скачать <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
     <span class="site-language">
       <label for="lesson-language" class="sr-only">Язык сайта</label>
       <select id="lesson-language">
@@ -75,10 +78,10 @@
       <h1 id="hero-title">До звонка<br>семь минут<span>.</span></h1>
       <p class="lead">Биология в девять. Алгебра следом. В Lesson видно, куда идти сейчас, сколько до звонка и что будет дальше.</p>
       <div class="intro-actions">
-        <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk" data-download>Скачать для Android <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+        <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.16/Lesson-9.16-universal.apk" data-download>Скачать для Android <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
         <a class="demo-link" href="#interactive">Начать демо <span aria-hidden="true">↘</span></a>
       </div>
-      <p class="version-note">v9.15 · предрелиз · 273 МиБ <a href="https://github.com/bunster1488-dev/Lesson/releases/tag/v9.15">Что нового</a></p>
+      <p class="version-note">v9.16 · предрелиз · 273 МиБ <a href="https://github.com/bunster1488-dev/Lesson/releases/tag/v9.16">Что нового</a></p>
     </div>
 
     <div class="demo-track" id="interactive">
@@ -89,9 +92,13 @@
           <span class="reel-word" aria-hidden="true">Lesson</span>
           <div class="scroll-tilt">
             <div class="phone-wrap">
+              <div class="hero-chassis" aria-hidden="true">
+                <i class="chassis-back"></i><i class="chassis-left"></i><i class="chassis-right"></i>
+                <i class="chassis-top"></i><i class="chassis-bottom"></i>
+              </div>
               <div class="phone" data-phone>
                 <img id="screen-before" class="visible" src="./assets/before.webp" width="720" height="1552" alt="" fetchpriority="high" decoding="async">
-                <img id="screen-active" src="./assets/active.webp" width="720" height="1552" alt="" decoding="async">
+                <img id="screen-active" src="./assets/active-d08632dd.webp" width="540" height="1164" alt="" decoding="async">
                 <img id="screen-after" src="./assets/after.webp" width="720" height="1552" alt="" decoding="async">
               </div>
             </div>
@@ -129,13 +136,13 @@
       </article>
       <article class="beat" data-beat="active" aria-labelledby="active-title">
         <div class="beat-copy">
-          <p class="chapter"><span>02</span><i></i>09:12 / Урок идёт</p>
+          <p class="chapter"><span>02</span><i></i>Биология / Урок идёт</p>
           <h2 id="active-title">До звонка 32 минуты.</h2>
-          <p>В режиме урока на экране остаются предмет, таймер до звонка и название следующего урока. Внизу можно выйти обратно в расписание.</p>
+          <p>В режиме урока видны предмет, таймер до звонка и следующий урок. Три свайпа вверх открывают меню: из него можно вернуться в расписание.</p>
 
         </div>
         <figure class="chapter-shot" aria-label="Режим урока">
-          <div class="chapter-phone"><img src="./assets/active.webp" width="720" height="1552" alt="Настоящий экран режима урока: биология, таймер 32:36 и кнопка выхода." loading="lazy" decoding="async"></div>
+          <div class="chapter-phone"><img src="./assets/active-d08632dd.webp" width="540" height="1164" alt="Экран режима урока Lesson 9.16: биология, 32:11 до звонка, следующий урок — алгебра." loading="lazy" decoding="async"></div>
         </figure>
       </article>
       <article class="beat" data-beat="after" aria-labelledby="after-title">
@@ -222,7 +229,7 @@
     </div>
 
     <div class="catalog-heading" data-gallery-fallback>
-      <p class="eyebrow"><span></span> Lesson 9.15 / Android</p>
+      <p class="eyebrow"><span></span> Lesson 9.16 / Android</p>
       <h2 id="more-title">От снимка до повторения.</h2>
       <p>Три учебных инструмента: разобрать задачу, перенести записи из дневника и повторить то, что не запомнилось.</p>
     </div>
@@ -337,8 +344,8 @@
       <h2 id="download-title">К следующему уроку.</h2>
     </div>
     <div class="callout-actions">
-      <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk" data-download>Скачать для Android <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
-      <p class="version-note">v9.15 · предрелиз · 273 МиБ</p>
+      <a class="button button-primary" href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.16/Lesson-9.16-universal.apk" data-download>Скачать для Android <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 20h14"/></svg></a>
+      <p class="version-note">v9.16 · предрелиз · 273 МиБ</p>
       <a class="star" href="https://github.com/bunster1488-dev/Lesson"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.55 6.13.9-4.41 4.32 1.04 6.11L12 17l-5.46 2.88 1.04-6.11-4.41-4.32 6.13-.9L12 3Z"/></svg>Поставить звезду на GitHub</a>
     </div>
   </section>
