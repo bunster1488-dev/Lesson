@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,7 +16,12 @@ internal const val SMART_TODAY_HISTORY_LIMIT = 30
 internal class SmartTodayStore(context: Context) {
     private val data = context.applicationContext.smartTodayData
     private val key = stringPreferencesKey("snapshot-v1")
-    suspend fun load(): SmartTodayState = SmartTodayCodec.decode(data.data.first()[key])
+    suspend fun load(): SmartTodayState {
+        val raw = data.data.first()[key]
+        if (raw.isNullOrEmpty()) return SmartTodayState()
+        return withContext(Dispatchers.Default) { SmartTodayCodec.decode(raw) }
+    }
+
     suspend fun save(state: SmartTodayState, cached: SmartPlan?) {
         data.edit { it[key] = SmartTodayCodec.encode(state, cached) }
     }

@@ -60,6 +60,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
+import app.lesson.LessonLaunchFrame
 import app.lesson.R
 import app.lesson.ai.AiContextCodec
 import app.lesson.ai.AiPage
@@ -68,6 +69,7 @@ import app.lesson.ai.AiPromptRegistry
 import app.lesson.ai.AiSourceKind
 import app.lesson.ai.AiSourceRef
 import app.lesson.ai.AiStudyContext
+import app.lesson.ai.ReaderPdfPage
 import app.lesson.ai.LessonChatScreen
 import app.lesson.ai.lessonChatGreeting
 import app.lesson.ai.LessonChatStore
@@ -133,12 +135,27 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
     },
 )
 
-@Composable internal fun LessonApp(vm:LessonViewModel=viewModel(), smartTodayRequest: Int = 0, lessUpdateLink: LessUpdateLink? = null, updatesRequest: Int = 0) {
+@Composable internal fun LessonApp(
+    vm: LessonViewModel = viewModel(), smartTodayRequest: Int = 0, lessUpdateLink: LessUpdateLink? = null,
+    updatesRequest: Int = 0, launchTime: FloatState? = null,
+) {
     val preferencesState by vm.preferences.collectAsStateWithLifecycle()
+    LessonSystemBars(preferencesState?.theme, launchTime)
     val preferences = preferencesState ?: return
     val words = Words(if(preferences.language=="system") Locale.getDefault().language else preferences.language)
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val darkSystemBars = preferences.theme == "amoled" || preferences.theme == "system" && systemDark
+    CompositionLocalProvider(LocalWords provides words) {
+        LessonTheme(preferences) { AppContent(vm, preferences, smartTodayRequest, lessUpdateLink, updatesRequest) }
+    }
+}
+
+@Composable
+internal fun LessonSystemBars(theme: String?, launchTime: FloatState?) {
+    // One owner for both bars. Dropping the overlay on touch, pause or a new intent
+    // restores the current theme immediately, even if its animation was cancelled.
+    val darkCover by remember(launchTime) {
+        derivedStateOf { launchTime != null && LessonLaunchFrame.opacityAt(launchTime.floatValue) >= .5f }
+    }
+    val darkSystemBars = theme == null || darkCover || theme == "amoled" || theme == "system" && isSystemInDarkTheme()
     val activity = LocalContext.current as? ComponentActivity
     SideEffect {
         activity?.window?.let { window ->
@@ -148,10 +165,9 @@ private val studyPackSeedSaver = listSaver<StudyPackSeed?, Any?>(
             }
         }
     }
-    CompositionLocalProvider(LocalWords provides words) {
-        LessonTheme(preferences) { AppContent(vm, preferences, smartTodayRequest, lessUpdateLink, updatesRequest) }
-    }
 }
+
+internal fun lessonFocusKey(lessonId: Long, day: LocalDate) = "$lessonId:$day"
 
 private enum class AppPage {
     Home, LinkedCards, Reminders, Alarms, SmartToday, HomeWidgets, ScheduleScan, Substitutions,
@@ -169,6 +185,7 @@ private data class AppPageInputs(
     val aiProvider: Boolean,
     val lessonContext: String?,
     val lessonSubjectId: Long?,
+    val readerPage: ReaderPdfPage?,
     val initialPrompt: String,
     val settingsShown: Boolean,
 )
@@ -454,6 +471,7 @@ private fun DestinationLoading() {
     }
     var aiLessonContext by rememberSaveable { mutableStateOf<String?>(null) }
     var aiLessonSubjectId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var aiReaderPage by rememberSaveable { mutableStateOf<ReaderPdfPage?>(null) }
     var aiLessonSessionKey by rememberSaveable { mutableStateOf("") }
     var quickLessonPage by rememberSaveable { mutableIntStateOf(-1) }
     var lessonFocusPausedFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -514,14 +532,9 @@ private fun DestinationLoading() {
     var lessCardsOpen by rememberSaveable { mutableStateOf(false) }
     var alarmLessOpen by rememberSaveable { mutableStateOf(false) }
     var lessUpdateOpen by rememberSaveable { mutableStateOf(false) }
-    var handledUpdateLink by remember { mutableIntStateOf(0) }
-    var activeUpdateLink by remember { mutableStateOf<LessUpdateLink?>(null) }
-    LaunchedEffect(lessUpdateLink) {
-        if (lessUpdateLink != null && handledUpdateLink != lessUpdateLink.sequence) {
-            handledUpdateLink = lessUpdateLink.sequence
-            activeUpdateLink = lessUpdateLink
-        }
-    }
+    // Dismiss one delivery, not its target: tapping the same notification again must still open it.
+    var dismissedUpdateSequence by rememberSaveable { mutableIntStateOf(0) }
+    val activeUpdateLink = lessUpdateLink?.takeUnless { it.sequence == dismissedUpdateSequence }
     var diaryScanOpen by rememberSaveable { mutableStateOf(false) }
     var scheduleChangesOpen by rememberSaveable { mutableStateOf(false) }
     var scheduleScanOpen by rememberSaveable { mutableStateOf(false) }
@@ -717,7 +730,7 @@ private fun DestinationLoading() {
     }
     val currentInputs = AppPageInputs(
         activeUpdateLink, requestedBook, studyPackSeed, studyPackOralPrompt,
-        mathInput, mathChatPrompt, quickLessonPage, aiOpen, aiLessonContext, aiLessonSubjectId, aiInitialPrompt,
+        mathInput, mathChatPrompt, quickLessonPage, aiOpen, aiLessonContext, aiLessonSubjectId, aiReaderPage, aiInitialPrompt,
         settings,
     )
     val route = when {
@@ -786,15 +799,17 @@ private fun DestinationLoading() {
     if (page == AppPage.LinkedCards) {
         androidx.compose.runtime.key(updateLink?.sequence) {
             LessCardsScreen(vm.database.lessCardsDao(), prefs, reviewTarget = updateLink?.card,
-                onBack = { activeUpdateLink = null })
+                onBack = { if (pageActive && updateLink != null) dismissedUpdateSequence = updateLink.sequence })
         }
         return@pageContent
     }
     if (page == AppPage.Reminders) {
         key(updateLink?.sequence) {
             LessUpdateScreen(vm.database.lessCardsDao(), updateLink?.reminderId) {
-                lessUpdateOpen = false
-                activeUpdateLink = null
+                if (pageActive) {
+                    lessUpdateOpen = false
+                    if (updateLink != null) dismissedUpdateSequence = updateLink.sequence
+                }
             }
         }
         return@pageContent
@@ -978,7 +993,13 @@ private fun DestinationLoading() {
                             readingBookId = null
                             return@launch
                         }
-                        val excerpt = position.page?.let { page ->
+                        // Keep the PDF as a reference until the user actually asks a question.
+                        val textDocument = readingBook.mimeType.equals("text/plain", true) || readingBook.title.endsWith(".txt", true)
+                        val selectedPage = if (textDocument) null else {
+                            position.page?.let { ReaderPdfPage.from(readingBook, it, position.section) }
+                                ?: run { failure(); return@launch }
+                        }
+                        val excerpt = position.page?.takeIf { textDocument }?.let { page ->
                             try {
                                 vm.dao.bookTextPage(readingBook.id, page)?.text?.let { text ->
                                     if (position.section == null) text else app.lesson.ai.NotesRetriever.sectionExcerpt(
@@ -989,7 +1010,9 @@ private fun DestinationLoading() {
                                 throw cancelled
                             } catch (_: Exception) { null }
                         }
-                        aiLessonContext = buildString {
+                        aiReaderPage = selectedPage
+                        aiInitialPrompt = ""
+                        aiLessonContext = if (selectedPage != null) position.topic else buildString {
                             append(readingBook.title)
                             position.page?.let { append(" · " + w.t("Page $it", "Страница $it", "Pagina $it")) }
                             if (position.topic.isNotBlank()) append("\n" + position.topic)
@@ -1120,7 +1143,7 @@ private fun DestinationLoading() {
         return@pageContent
     }
     if (page == AppPage.Tools) {
-        val close = { if (!aiOpen) calculatorOpen = false; aiOpen = false; aiLessonContext = null; aiLessonSubjectId = null; stepSuggestionId = null; aiInitialPrompt = "" }
+        val close = { if (!aiOpen) calculatorOpen = false; aiOpen = false; aiLessonContext = null; aiLessonSubjectId = null; aiReaderPage = null; stepSuggestionId = null; aiInitialPrompt = "" }
         BackHandler(enabled = pageActive, onBack = close)
         Scaffold(snackbarHost = { LessonSnackbarHost(snackbar) }, topBar = {
             LessonHeader(title = if (inputs.aiProvider) "AI Engine" else calculatorTitle, navigationIcon = {
@@ -1133,6 +1156,7 @@ private fun DestinationLoading() {
                 if (inputs.aiProvider) AiScreen(
                     lessonContext = inputs.lessonContext,
                     lessonSubjectId = inputs.lessonSubjectId,
+                    readerPage = inputs.readerPage,
                     initialPrompt = inputs.initialPrompt,
                     onInitialPromptConsumed = { aiInitialPrompt = "" },
                     onAutoAnalysisResult = analysis@{ answer ->
@@ -1149,10 +1173,10 @@ private fun DestinationLoading() {
                         }
                     },
                     onOpenBook = { bookId, pageNumber ->
-                    aiOpen = false
-                    readingBookId = bookId
-                    readingPage = (pageNumber - 1).coerceAtLeast(0)
-                })
+                        close()
+                        readingBookId = bookId
+                        readingPage = (pageNumber - 1).coerceAtLeast(0)
+                    })
                 else destinationStates.SaveableStateProvider("calculator") {
                     val history by vm.calculatorHistory.collectAsStateWithLifecycle()
                     CalculatorScreen(prefs, history, vm::saveCalculation,
@@ -1182,10 +1206,10 @@ private fun DestinationLoading() {
         val subjectName = ScheduleChangeResolver.effective(scheduleForLesson, subjects, currentDay, prefs.schoolClass, scheduleChanges).replacementSubjectsByLessonId[lesson.id]?.name
             ?: subjects.firstOrNull { it.id == lesson.subjectId }?.name.orEmpty()
         aiLessonContext = "$subjectName · ${time(lesson.startMinute)}–${time(lesson.startMinute + lesson.durationMinutes)}"
-        aiLessonSessionKey = lesson.id.toString() + ":" + currentDay.toString()
+        aiLessonSessionKey = lessonFocusKey(lesson.id, currentDay)
         quickLessonPage = 0
     }
-    val lessonKey = activeLessonNow?.let { "${it.id}:$currentDay" }
+    val lessonKey = activeLessonNow?.let { lessonFocusKey(it.id, currentDay) }
     val focusPaused = lessonKey != null && lessonFocusPausedFor == lessonKey
     val activeLessonFocus = !focusPaused && tab == 0 && activeLessonNow != null && !settings && !aiOpen && quickLessonPage < 0 &&
         !diaryScanOpen && !calculatorOpen && form == null && readingBookId == null &&
@@ -1236,7 +1260,6 @@ private fun DestinationLoading() {
     var backReturn by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val rtlNavigation = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tabEase = CubicBezierEasing(.25f, 1f, .5f, 1f)
-    val dayEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
     PredictiveBackHandler(enabled = pageActive && !drawerVisible && !settings && tab != 0) { events ->
         val heldPosition = if (trackingBack) fingerBackOffset else backOffset.value
         backReturn?.cancel()
@@ -1272,30 +1295,28 @@ private fun DestinationLoading() {
     ) { start, end -> updateHolidays(start..end) }
     BackHandler(enabled = pageActive && drawerVisible) { closeDrawer() }
     if (page == AppPage.Guide) {
-        CompositionLocalProvider(LocalWords provides Words(Locale.getDefault().language)) {
-            LessonOnboardingScreen(
-                preferences = prefs,
-                initialName = onboardingName,
-                initialClass = onboardingClass,
-                onComplete = { name, schoolClass, theme, accent, gradeScale ->
-                    onboardingOpen = false
-                    onboardingSeen = true
-                    context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("product-tour-seen", true).apply()
-                    onboardingName = name
-                    onboardingClass = schoolClass
-                    vm.preferences(prefs.copy(
-                        studentName = name,
-                        schoolClass = schoolClass,
-                        theme = theme,
-                        accent = accent ?: prefs.accent,
-                        customAccentColor = if (accent == null) prefs.customAccentColor else null,
-                        profileSetupComplete = true,
-                        gradeScale = gradeScale,
-                    ))
-                },
-            )
-        }
+        LessonOnboardingScreen(
+            preferences = prefs,
+            initialName = onboardingName,
+            initialClass = onboardingClass,
+            onComplete = { name, schoolClass, theme, accent, gradeScale ->
+                onboardingOpen = false
+                onboardingSeen = true
+                context.getSharedPreferences("lesson-first-run", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("product-tour-seen", true).apply()
+                onboardingName = name
+                onboardingClass = schoolClass
+                vm.preferences(prefs.copy(
+                    studentName = name,
+                    schoolClass = schoolClass,
+                    theme = theme,
+                    accent = accent ?: prefs.accent,
+                    customAccentColor = if (accent == null) prefs.customAccentColor else null,
+                    profileSetupComplete = true,
+                    gradeScale = gradeScale,
+                ))
+            },
+        )
         return@pageContent
     }
 
@@ -1411,14 +1432,9 @@ private fun DestinationLoading() {
                 // AnimatedContent keeps both tabs composed during the crossfade; each destination
                 // therefore needs its own saveable-state key even though Today and Planner share UI.
                 destinationStates.SaveableStateProvider(destinationTab.toString()) { when(destinationTab) {
-                    0, 1 -> AnimatedContent(
-                        targetState = if (destinationTab == 1) plannerDate else today.toEpochDay(),
-                        transitionSpec = {
-                            // Instant day switch — simple crossfade
-                            fadeIn(tween(80, easing = dayEase)) togetherWith fadeOut(tween(60, easing = dayEase))
-                        },
-                        label = "planner-day-transition",
-                    ) { displayedDay ->
+                    0, 1 -> {
+                        // Keep one list and one accessibility tree when the selected day changes.
+                        val displayedDay = if (destinationTab == 1) plannerDate else today.toEpochDay()
                         PlannerScreen(
                         subjects, lessons, homework, displayedDay,
                         temporaryBellOverrides = bellOverridesByDay,
@@ -1499,6 +1515,10 @@ private fun DestinationLoading() {
                         onStudyLesson = { openQuickLesson(it) },
                         onQuickAccess = { openQuickLesson(it, fromFocus = true) },
                         showLessonFocus = !focusPaused,
+                        // The outgoing page/day must not own Back or a second exit action.
+                        onLeaveLessonFocus = if (activeLessonFocus && pageActive && !drawerVisible && displayedDay == currentEpoch) {
+                            { lessonFocusPausedFor = lessonKey }
+                        } else null,
                         onResumeLessonFocus = { lessonFocusPausedFor = null },
                         onPrepareExam = ::openAssignmentStudyPack,
                         onAssignmentStudyPack = ::openAssignmentStudyPack,
@@ -1571,6 +1591,7 @@ private fun DestinationLoading() {
                             onAdd = { add("note") },
                             onImport = { id -> importSubject = id; bookImport.launch(arrayOf("application/pdf", "text/plain", "image/*", "application/epub+zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
                             onEdit = { form = EditRequest("note", it) },
+                            onNoteAssignment = { draft -> if (form == null) form = draft },
                             onDelete = { remove(it) },
                             onBookStudyPack = { openBookStudyPack(it) },
                             onOpen = { book, page ->
@@ -1737,6 +1758,11 @@ private fun DestinationLoading() {
             ScheduleChangeResolver.effective(scheduled, subjects, day, prefs.schoolClass, scheduleChanges)
                 .lessons.any { it.subjectId == subjectId }.let { if (it) epoch else null }
         }
+    }, nextHomeworkLessonDay = { subjectId ->
+        rememberNextAssignmentLesson(
+            subjectId, clock.value, lessons, subjects, closedLessonDays, prefs.awayDays,
+            bellsByDay, scheduleChanges, prefs.schoolClass,
+        )
     }) } }
     swapLessonId?.let { id ->
         val first = lessons.firstOrNull { it.id == id }

@@ -20,10 +20,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
-/** One alarm at the next timetable boundary; Android's chronometer ticks without waking Lesson. */
+/** One alarm at a timetable boundary or visible progress update; SystemUI ticks the chronometer. */
 object LessonBackgroundSchedule {
     private const val ACTION = "app.lesson.action.REFRESH_LIVE_UPDATE"
     private const val REQUEST = 4110
@@ -37,7 +38,10 @@ object LessonBackgroundSchedule {
         scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
         schoolClass: String = ""
     ): Long? {
-        val boundary = nextBoundaryMillis(lessons, closedDays, now, temporaryOverrides, scheduleChanges, schoolClass)
+        val boundary = nextBoundaryMillis(lessons, closedDays, now, temporaryOverrides, scheduleChanges, schoolClass) {
+            // Notification access must never prevent schedule and widget transitions.
+            runCatching { LessonLiveUpdate.canShowLessonProgress(context) }.getOrDefault(false)
+        }
         val alarms = context.getSystemService(AlarmManager::class.java)
         val pending = pendingIntent(context)
         alarms.cancel(pending)
@@ -58,28 +62,27 @@ object LessonBackgroundSchedule {
         now: LocalDateTime,
         temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap(),
         scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
-        schoolClass: String = ""
+        schoolClass: String = "",
+        progressAllowed: () -> Boolean = { true },
     ): Long? {
-        val boundary = if (scheduleChanges.isEmpty() || schoolClass.isBlank()) {
-            LessonTimetable.nextBoundary(lessons, closedDays, now, temporaryOverrides)
-        } else {
-            val timetable = LessonTimetable.index(lessons)
-            val changesByDate = scheduleChanges.groupBy(ScheduleChangeEntity::epochDay)
-            (0L..14L).asSequence().flatMap { offset ->
-                val date = now.toLocalDate().plusDays(offset)
-                val epochDay = date.toEpochDay()
-                val day = timetable.lessonsOn(date, epochDay in closedDays, temporaryOverrides[epochDay])
-                val effective = ScheduleChangeResolver.effective(day, emptyList(), date, schoolClass, changesByDate[epochDay].orEmpty()).lessons
-                effective.asSequence().flatMap { lesson -> sequenceOf(date.atStartOfDay().plusMinutes(lesson.startMinute.toLong()), date.atStartOfDay().plusMinutes((lesson.startMinute + lesson.durationMinutes).toLong())) }
-            }.filter { it.isAfter(now) }.minOrNull()
-        }
         val today = now.toLocalDate()
-        val baseToday = LessonTimetable.lessonsOn(lessons, today, today.toEpochDay() in closedDays, temporaryOverrides[today.toEpochDay()])
-        val effectiveToday = ScheduleChangeResolver.effective(baseToday, emptyList(), today, schoolClass, scheduleChanges).lessons
+        val timetable = LessonTimetable.index(lessons)
+        val changesByDate = if (schoolClass.isBlank()) emptyMap() else scheduleChanges.groupBy(ScheduleChangeEntity::epochDay)
+        fun effectiveOn(date: LocalDate): List<LessonEntity> {
+            val epochDay = date.toEpochDay()
+            val day = timetable.lessonsOn(date, epochDay in closedDays, temporaryOverrides[epochDay])
+            val changes = changesByDate[epochDay].orEmpty()
+            if (date != today && changes.isEmpty()) return day
+            return ScheduleChangeResolver.effective(day, emptyList(), date, schoolClass, changes).lessons
+        }
+        val effectiveToday = effectiveOn(today)
+        val boundary = LessonTimetable.nextBoundary(now) { date ->
+            if (date == today) effectiveToday else effectiveOn(date)
+        }
         val state = LessonTimetable.contextState(effectiveToday, now.hour * 60 + now.minute)
         val hasBreakInProgress = state is LessonContextState.Upcoming &&
             effectiveToday.any { it.startMinute + it.durationMinutes <= state.lesson.startMinute }
-        val nextProgressTick = if (state is LessonContextState.Active || hasBreakInProgress) {
+        val nextProgressTick = if ((state is LessonContextState.Active || hasBreakInProgress) && progressAllowed()) {
             now.withSecond(0).withNano(0).plusMinutes((5 - now.minute % 5).toLong())
         } else null
         val next = listOfNotNull(boundary, nextProgressTick).filter { it.isAfter(now) }.minOrNull()

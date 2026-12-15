@@ -286,9 +286,11 @@ internal fun LessWearScreen(onBack: () -> Unit, onOpenTimetable: (() -> Unit)? =
                             WearSettingSwitch(
                                 w.t("Alarms and reminders on the band", "Будильники и напоминания на браслете", "Alarme și mementouri pe brățară"),
                                 scheduledItems,
-                                description = w.t("Shares active alarms and reminder text over the band connection.",
-                                    "Передаёт активные будильники и текст напоминаний по связи с браслетом.",
-                                    "Partajează alarmele active și textul mementourilor prin conexiunea cu brățara."),
+                                description = w.t(
+                                    "Shows alarms and reminders on the band. The band can add or reschedule a one-time alarm on the phone; offline changes wait for reconnection.",
+                                    "Показывает будильники и напоминания на браслете. С него можно создать разовый будильник на телефоне или изменить его время. Без связи правка ждёт отправки.",
+                                    "Afișează alarmele și mementourile pe brățară. De pe brățară poți adăuga sau reprograma o alarmă unică pe telefon; fără conexiune, modificarea așteaptă reconectarea.",
+                                ),
                             ) { checked ->
                                 WearConnection.setScheduledEnabled(context, checked)
                                 scheduledItems = checked
@@ -300,9 +302,9 @@ internal fun LessWearScreen(onBack: () -> Unit, onOpenTimetable: (() -> Unit)? =
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(label, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        w.t("Confirmed edits update the recurring timetable on your phone.",
-                                            "Подтверждённые правки меняют повторяющееся расписание на телефоне.",
-                                            "Modificările confirmate actualizează orarul recurent de pe telefon."),
+                                        w.t("The band can save an edit offline. Your timetable on the phone changes only after sync.",
+                                            "Браслет сохраняет правку без телефона. Расписание на телефоне меняется только после синхронизации.",
+                                            "Brățara poate salva o modificare fără telefon. Orarul de pe telefon se schimbă doar după sincronizare."),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

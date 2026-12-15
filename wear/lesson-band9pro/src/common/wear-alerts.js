@@ -103,7 +103,12 @@ function openWearAlerts(storage, load, report, vibrate, interval = 15000) {
           !Number.isInteger(reply.count) || reply.count < 0 || reply.count > 5) return final(null, reply && reply.status)
       if (reply.item) {
         if (!validItem(reply.item, kind)) return final(null)
-        collected.push(reply.item)
+        if (kind === 'ALARM' && reply.item.upcoming) {
+          const item = { ...reply.item }
+          delete item.alarmEditVersion
+          if (reply.alarmEditVersion === 1) item.alarmEditVersion = 1
+          collected.push(item)
+        } else collected.push(reply.item)
       }
       if (index + 1 < reply.count) return pull(kind, index + 1, collected, final)
       const keys = collected.map(item => kind === 'ALARM' ? item.occurrenceId || item.id : item.id)
@@ -145,10 +150,12 @@ function openWearAlerts(storage, load, report, vibrate, interval = 15000) {
         const unseen = alarms.filter(item => item.occurrenceId && !state.seen.includes(item.occurrenceId))
         const next = { ...state, alarms, reminders: reminders || state.reminders,
           seen: unseen.map(item => item.occurrenceId).concat(state.seen).slice(0, 30) }
-        if (JSON.stringify(next) === JSON.stringify(state)) { render(); return later() }
+        // An action persisted while STATE_SYNC held the link should not wait for the next poll.
+        const resume = () => reminders && state.actions.length ? sync() : later()
+        if (JSON.stringify(next) === JSON.stringify(state)) { render(); return resume() }
         save(next, () => {
           if (unseen.some(item => item.vibrate)) vibrate()
-          later()
+          resume()
         })
       })
     })
@@ -208,4 +215,15 @@ function openWearAlerts(storage, load, report, vibrate, interval = 15000) {
   }
 }
 
-module.exports = { actionMatchesAlert, decodeAlerts, openWearAlerts }
+// Reopen the persisted item rather than trusting page parameters for the alarm
+// revision or time. Legacy snapshots have no alarmEditVersion and stay read-only.
+function readAlarmForEdit(storage, id, done) {
+  try {
+    storage.get({ key: KEY, default: '', success(raw) {
+      const item = decodeAlerts(raw).alarms.find(entry => entry.id === id && entry.alarmEditVersion === 1)
+      done(item || null)
+    }, fail() { done(null) } })
+  } catch (_) { done(null) }
+}
+
+module.exports = { actionMatchesAlert, decodeAlerts, openWearAlerts, readAlarmForEdit }

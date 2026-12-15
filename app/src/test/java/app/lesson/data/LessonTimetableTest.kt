@@ -39,6 +39,50 @@ class LessonTimetableTest {
         assertEquals(LocalDateTime.of(2026, 12, 7, 9, 0), LessonTimetable.nextBoundary(lessons, setOf(monday.toEpochDay()), LocalDateTime.of(2026, 11, 30, 8, 30)))
     }
 
+    @Test fun boundarySearchVisitsOnlyTheNecessaryDatesUpToAndIncludingDayFourteen() {
+        val now = LocalDateTime.of(2026, 1, 5, 7, 59, 59)
+        val lesson = LessonEntity(1, 1, 1, 480)
+        val visited = mutableListOf<LocalDate>()
+        fun resolve(firstDay: Long): LocalDateTime? = LessonTimetable.nextBoundary(now) { date ->
+            visited += date
+            if (date == now.toLocalDate().plusDays(firstDay)) listOf(lesson) else emptyList()
+        }
+        assertEquals(now.toLocalDate().atTime(8, 0), resolve(0))
+        assertEquals(listOf(now.toLocalDate()), visited)
+        visited.clear()
+        assertEquals(now.toLocalDate().plusDays(14).atTime(8, 0), resolve(14))
+        assertEquals(15, visited.size)
+        visited.clear()
+        assertNull(resolve(15))
+        assertEquals((0L..14L).map { now.toLocalDate().plusDays(it) }, visited)
+    }
+
+    @Test fun boundaryUsesStrictlyFutureMinutesAcrossOverlapsAndMidnight() {
+        val date = LocalDate.of(2026, 1, 5)
+        val lessons = listOf(
+            LessonEntity(1, 1, 1, 480, 90),
+            LessonEntity(2, 1, 1, 500, 15),
+            LessonEntity(3, 1, 1, 500, 30),
+            LessonEntity(4, 1, 1, 1430, 10),
+        )
+        assertEquals(date.atTime(8, 20), LessonTimetable.nextBoundary(lessons, emptySet(), date.atTime(8, 19, 59)))
+        assertEquals(date.atTime(8, 35), LessonTimetable.nextBoundary(lessons, emptySet(), date.atTime(8, 20)))
+        assertEquals(date.atTime(8, 50), LessonTimetable.nextBoundary(lessons, emptySet(), date.atTime(8, 35, 0, 1)))
+        assertEquals(date.plusDays(1).atStartOfDay(), LessonTimetable.nextBoundary(lessons, emptySet(), date.atTime(23, 59, 59)))
+    }
+
+    @Test fun boundaryRespectsAlternatingWeeksClosuresAndFutureMidnightStarts() {
+        val monday = LocalDate.of(2026, 1, 5)
+        val now = monday.atTime(10, 0)
+        val weekA = LessonEntity(1, 1, 1, 0, recurrence = LessonRecurrence.WEEK_A)
+        val weekB = weekA.copy(id = 2, recurrence = LessonRecurrence.WEEK_B, startMinute = 540)
+        val lessons = listOf(weekA, weekB)
+        val closed = setOf(monday.plusDays(7).toEpochDay())
+        assertEquals(monday.plusDays(7).atTime(9, 0), LessonTimetable.nextBoundary(lessons, emptySet(), now))
+        assertEquals(monday.plusDays(14).atStartOfDay(), LessonTimetable.nextBoundary(lessons, closed, now))
+        assertNull(LessonTimetable.nextBoundary(lessons, closed + monday.plusDays(14).toEpochDay(), now))
+    }
+
     @Test fun oneOffBellOverrideShortensLessonsAndRecalculatesBreaksForSelectedDates() {
         val monday = LocalDate.of(2026, 11, 30)
         val lessons = listOf(

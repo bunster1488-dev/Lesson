@@ -136,7 +136,7 @@ test('the Study page opens a persisted note and photo with the band link disable
   const script = source.split('<script>')[1].split('</script>')[0]
     .replace(/^import .*$/gm, '').replace('export default', 'globalThis.page =')
   vm.runInNewContext(script, pageContext)
-  const page = Object.assign(pageContext.page, pageContext.page.private)
+  const page = Object.assign(pageContext.page, pageContext.page.private, { $app: { $def: { wearLinks: () => pageContext, wearUi: () => pageContext } } })
   page.onShow()
   assert.equal(page.syncState, 'off')
   assert.equal(page.labels.title, 'Notes')

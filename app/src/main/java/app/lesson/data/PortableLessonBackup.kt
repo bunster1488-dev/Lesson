@@ -2,7 +2,9 @@ package app.lesson.data
 
 import android.content.Context
 import android.util.Base64
+import androidx.room.withTransaction
 import app.lesson.ai.LessonChatStore
+import app.lesson.ai.LessonStudySessionCodec
 import app.lesson.alarmless.AlarmLessBackup
 import app.lesson.lessupdate.LessUpdateStore
 import app.lesson.lessupdate.StudyReminder
@@ -10,6 +12,12 @@ import app.lesson.ai.RemoteAiConfig
 import app.lesson.ai.RemoteAiConfigStore
 import app.lesson.diary.CloudVisionOcr
 import app.lesson.ui.PreferencesStore
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -104,9 +112,14 @@ internal object PortableLessonBackup {
         require(sessions.length() <= 8)
         val studySessions = List(sessions.length()) { i ->
             val session = sessions.getJSONObject(i)
-            LessonAiSessionEntity(session.getString("id"), session.getLong("subject"),
+            val row = LessonAiSessionEntity(session.getString("id"), session.getLong("subject"),
                 session.getLong("updatedAt"), session.getString("payload"))
+            LessonRepository.checkJsonDepth(row.payload)
+            val decoded = LessonStudySessionCodec.decodeAll(row.payload).singleOrNull()
+            require(decoded != null && decoded.key == row.sessionKey && decoded.subjectId == row.subjectId)
+            row
         }
+        require(studySessions.distinctBy { it.sessionKey }.size == studySessions.size)
         val profiles = payload.getJSONArray("providers")
         val providers = List(profiles.length()) { i ->
             val item = profiles.getJSONObject(i)
@@ -140,8 +153,7 @@ internal object PortableLessonBackup {
     suspend fun restore(context: Context, snapshot: Snapshot) {
         PreferencesStore(context).restoreSettings(snapshot.settings)
         LessonChatStore(context).restore(snapshot.chats)
-        val dao = LessonDatabase.get(context).dao()
-        snapshot.studySessions.forEach { dao.upsertAiSession(it) }
+        StudySessionImports.merge(LessonDatabase.get(context), snapshot.studySessions)
         snapshot.providers.forEach { (slot, name, config) ->
             if (slot == "named") RemoteAiConfigStore.saveNamed(context, name, config.endpoint, config.model, config.apiKey)
             else RemoteAiConfigStore.save(context, config.endpoint, config.model, config.apiKey, diary = slot == "diary")
@@ -172,6 +184,42 @@ internal object PortableLessonBackup {
             }
         } finally {
             bytes.fill(0)
+        }
+    }
+}
+
+/** Serialize a confirmed portable merge with the final write of a pending lesson draft. */
+internal object StudySessionImports {
+    // StateFlow can conflate several quick imports. Stamp only the keys each merge actually wrote.
+    class Revision(private val stamps: Map<String, Any> = emptyMap()) {
+        fun merged(rows: List<LessonAiSessionEntity>): Revision {
+            val stamp = Any()
+            return Revision(stamps + rows.associate { it.sessionKey to stamp })
+        }
+
+        fun replaced(key: String, since: Revision?): Boolean =
+            since != null && since.stamps[key] !== stamps[key]
+    }
+
+    private val lock = Mutex()
+    private val current = MutableStateFlow(Revision())
+    val changes = current.asStateFlow()
+
+    suspend fun merge(database: LessonDatabase, rows: List<LessonAiSessionEntity>) {
+        if (rows.isEmpty()) return // An empty portable list is not a delete.
+        lock.withLock {
+            val next = current.value.merged(rows)
+            // Do not let cancellation between a Room commit and publication re-enable stale writes.
+            withContext(NonCancellable) {
+                database.withTransaction { rows.forEach { database.dao().upsertAiSession(it) } }
+                current.value = next
+            }
+        }
+    }
+
+    suspend fun save(key: String, since: Revision?, write: suspend () -> Unit) {
+        lock.withLock {
+            if (!current.value.replaced(key, since)) write()
         }
     }
 }

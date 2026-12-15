@@ -1,45 +1,69 @@
 <template>
   <div class="page" style="background-color: {{ theme.background }}">
-    <scroll class="content" scroll-y="true">
-      <text class="heading" style="color: {{ theme.text }}">{{ labels.title }}</text>
-      <text class="meta" if="{{ message }}" style="color: {{ theme.muted }}">{{ message }}</text>
-      <div class="panel" if="{{ !selectedId }}">
-        <div class="button" onclick="createReminder" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ createLabels.reminder }}</text>
+    <div class="header">
+      <text class="heading" style="color: {{ theme.text }}">{{ editing ? labels.response : adding ? labels.create : labels.title }}</text>
+    </div>
+    <div class="viewport">
+      <scroll class="content" scroll-y="true" if="{{ !current }}">
+        <text class="notice" if="{{ message && !adding }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ message }}</text>
+        <div class="item" if="{{ draftTime }}" onclick="resumeAlarm" style="background-color: {{ theme.tint }}">
+          <div class="summary">
+            <text class="title preview" style="color: {{ theme.text }}">{{ draftName }}</text>
+            <text class="meta" style="color: {{ theme.accent }}">{{ draftTime }}</text>
+            <text class="meta" style="color: {{ theme.muted }}">{{ draftWarning ? labels.checkDraft : labels.localDraft }}</text>
+          </div>
         </div>
-        <div class="button" onclick="createAlarm" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ createLabels.alarm }}</text>
+        <div class="panel" if="{{ ready && !items.length && !message && !draftTime }}" style="background-color: {{ theme.surface }}">
+          <text class="body" style="color: {{ theme.text }}">{{ labels.empty }}</text>
         </div>
-        <text class="meta" if="{{ ready && !items.length }}" style="color: {{ theme.muted }}">{{ labels.empty }}</text>
-        <div class="item" for="{{ items }}" tid="key" onclick="open($item.key)" style="background-color: {{ theme.surface }}">
-          <text class="subheading" style="color: {{ theme.text }}">{{ $item.title }}</text>
-          <text class="meta" style="color: {{ theme.muted }}">{{ $item.label }}</text>
+        <div class="stack" if="{{ adding || !items.length }}">
+          <div class="button action" onclick="createReminder" style="background-color: {{ theme.accent }}">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.newReminder }}</text>
+          </div>
+          <div class="button" if="{{ !draftTime }}" onclick="createAlarm" style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.newAlarm }}</text>
+          </div>
         </div>
-      </div>
-      <div class="panel" if="{{ current }}">
-        <text class="subheading" style="color: {{ theme.text }}">{{ current.title }}</text>
-        <text class="meta" style="color: {{ theme.muted }}">{{ current.label }}</text>
-        <text class="body" if="{{ current.text }}" style="color: {{ theme.text }}">{{ current.text }}</text>
-        <div class="panel" if="{{ current.card && !pending }}">
-          <text class="body" style="color: {{ theme.text }}">{{ current.card.front }}</text>
-          <text class="meta" if="{{ current.requireCorrect && !current.card.fitsAnswer }}" style="color: {{ theme.muted }}">{{ labels.phoneAnswer }}</text>
-          <div class="panel" if="{{ current.requireCorrect && current.card.fitsAnswer && !revealed }}">
-            <text class="body" style="color: {{ theme.accent }}">{{ answer || labels.answer }}</text>
-            <div class="row">
-              <div class="button rating" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
-                <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
-              </div>
+        <div class="stack" if="{{ !adding }}">
+          <div class="item" for="{{ items }}" tid="key" onclick="open($item.key)" style="background-color: {{ $item.active ? theme.tint : theme.surface }}">
+            <div class="when">
+              <text class="time" style="color: {{ theme.accent }}">{{ $item.clock }}</text>
+              <text class="meta" style="color: {{ theme.muted }}">{{ $item.day }}</text>
             </div>
-            <div class="row">
-              <div class="button rating" onclick="space" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">_</text></div>
-              <div class="button rating" onclick="erase" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">&lt;=</text></div>
-              <div class="button rating" onclick="changeLanguage" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text></div>
-              <div class="button rating" onclick="toggleSymbols" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">123</text></div>
+            <div class="summary">
+              <text class="title preview" style="color: {{ theme.text }}">{{ $item.title }}</text>
+              <text class="meta category" if="{{ $item.category || $item.queued }}" style="color: {{ $item.queued ? theme.accent : theme.muted }}">{{ $item.queued ? labels.queued : $item.category }}</text>
             </div>
           </div>
-          <text class="body" if="{{ revealed }}" style="color: {{ theme.accent }}">{{ current.card.back }}</text>
-          <div class="button" if="{{ !revealed && (!current.requireCorrect || answer) }}" onclick="reveal" style="background-color: {{ theme.accent }}">
+        </div>
+      </scroll>
+      <scroll class="content" scroll-y="true" if="{{ current && !editing && !confirm }}">
+        <text class="notice" if="{{ message || pending }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ pending ? labels.pending : message }}</text>
+        <div class="panel" style="background-color: {{ theme.surface }}">
+          <text class="meta" style="color: {{ theme.accent }}">{{ current.day }} · {{ current.clock }}</text>
+          <text class="title spaced" style="color: {{ theme.text }}">{{ current.title }}</text>
+          <text class="meta spaced" if="{{ current.label !== current.title }}" style="color: {{ theme.muted }}">{{ current.label }}</text>
+          <text class="body spaced" if="{{ current.text }}" style="color: {{ theme.text }}">{{ current.text }}</text>
+        </div>
+        <div class="button action" if="{{ current.canMove && !pending && !draftTime }}" onclick="moveAlarm" style="background-color: {{ theme.accent }}">
+          <text class="label" style="color: {{ theme.accentText }}">{{ labels.changeTime }}</text>
+        </div>
+        <div class="stack" if="{{ current.card && !pending }}">
+          <div class="panel" style="background-color: {{ theme.surface }}">
+            <text class="meta" style="color: {{ theme.muted }}">{{ labels.question }}</text>
+            <text class="title spaced" style="color: {{ theme.text }}">{{ current.card.front }}</text>
+            <text class="body spaced" if="{{ answer && !revealed }}" style="color: {{ theme.accent }}">{{ answer }}</text>
+          </div>
+          <text class="notice" if="{{ current.requireCorrect && !current.card.fitsAnswer }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ labels.phoneAnswer }}</text>
+          <div class="button action" if="{{ current.requireCorrect && current.card.fitsAnswer && !revealed }}" onclick="editAnswer" style="background-color: {{ answer ? theme.tint : theme.accent }}">
+            <text class="label" style="color: {{ answer ? theme.accent : theme.accentText }}">{{ answer ? labels.edit : labels.answer }}</text>
+          </div>
+          <div class="button action" if="{{ !revealed && (!current.requireCorrect || answer) }}" onclick="reveal" style="background-color: {{ theme.accent }}">
             <text class="label" style="color: {{ theme.accentText }}">{{ labels.reveal }}</text>
+          </div>
+          <div class="panel" if="{{ revealed }}" style="background-color: {{ theme.tint }}">
+            <text class="meta" style="color: {{ theme.accent }}">{{ labels.response }}</text>
+            <text class="body spaced" style="color: {{ theme.text }}">{{ current.card.back }}</text>
           </div>
           <div class="row" if="{{ revealed }}">
             <div class="button rating" for="{{ ratings }}" tid="key" onclick="grade($item.key)" style="background-color: {{ theme.raised }}">
@@ -47,92 +71,138 @@
             </div>
           </div>
         </div>
-        <text class="meta" if="{{ pending }}" style="color: {{ theme.accent }}">{{ labels.pending }}</text>
-        <div class="button" if="{{ (current.occurrenceId || current.actionable) && !pending && !confirm }}" onclick="snooze" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.snooze }}</text>
+        <div class="stack" if="{{ (current.occurrenceId || current.actionable) && !pending }}">
+          <text class="meta caption" style="color: {{ theme.muted }}">{{ labels.onPhone }}</text>
+          <div class="button action" onclick="snooze" style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.snooze }}</text>
+          </div>
+          <div class="button action" onclick="dismiss" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ current.actionable ? labels.complete : labels.dismiss }}</text>
+          </div>
+          <div class="button" if="{{ current.actionable && current.repeating }}" onclick="disableRepeat" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ labels.disableRepeat }}</text>
+          </div>
         </div>
-        <div class="button" if="{{ (current.occurrenceId || current.actionable) && !pending && confirm !== 'disable' }}" onclick="dismiss" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ confirm ? labels.confirm : current.actionable ? labels.complete : labels.dismiss }}</text>
+      </scroll>
+      <scroll class="content" scroll-y="true" if="{{ current && confirm }}">
+        <div class="panel" style="background-color: {{ theme.surface }}">
+          <text class="title" style="color: {{ theme.text }}">{{ current.title }}</text>
+          <text class="body spaced" style="color: {{ theme.accent }}">{{ confirm === 'disable' ? labels.confirmDisable : current.actionable ? labels.confirmComplete : labels.confirmDismiss }}</text>
         </div>
-        <div class="button" if="{{ current.actionable && current.repeating && !pending && confirm !== 'dismiss' }}" onclick="disableRepeat" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ confirm ? labels.confirmDisable : labels.disableRepeat }}</text>
+        <div class="button" onclick="confirmAction" style="background-color: {{ theme.accent }}">
+          <text class="label" style="color: {{ theme.accentText }}">{{ labels.confirm }}</text>
         </div>
+      </scroll>
+      <scroll class="content" scroll-y="true" if="{{ editing && current && current.card }}">
+        <text class="meta prompt" style="color: {{ theme.muted }}">{{ current.card.front }}</text>
+        <text class="input" style="background-color: {{ theme.surface }}; color: {{ draft ? theme.text : theme.muted }}">{{ draft || labels.answer }}</text>
+        <div class="row">
+          <div class="{{ symbols ? 'key symbol' : 'key' }}" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          </div>
+        </div>
+        <div class="row">
+          <div class="key symbol" onclick="space" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">_</text></div>
+          <div class="key symbol" onclick="erase" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">⌫</text></div>
+          <div class="key symbol" onclick="changeLanguage" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">{{ languageLabel }}</text></div>
+          <div class="key symbol" onclick="toggleSymbols" style="background-color: {{ symbols ? theme.accent : theme.tint }}"><text class="label" style="color: {{ symbols ? theme.accentText : theme.accent }}">123</text></div>
+        </div>
+      </scroll>
+    </div>
+    <div class="footer">
+      <div class="button back" onclick="back" style="background-color: {{ theme.raised }}">
+        <text class="label" style="color: {{ theme.text }}">{{ confirm ? labels.cancel : labels.back }}</text>
       </div>
-    </scroll>
-    <div class="button footer" onclick="back" style="background-color: {{ theme.raised }}">
-      <text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text>
+      <div class="button primary" if="{{ !current && items.length && !adding }}" onclick="add" style="background-color: {{ theme.accent }}">
+        <text class="label" style="color: {{ theme.accentText }}">{{ labels.create }}</text>
+      </div>
+      <div class="button primary" if="{{ editing }}" onclick="saveAnswer" style="background-color: {{ theme.accent }}">
+        <text class="label" style="color: {{ theme.accentText }}">{{ labels.done }}</text>
+      </div>
     </div>
   </div>
 </template>
 
 <script>
 import router from '@system.router'
+import configuration from '@system.configuration'
 import storage from '@system.storage'
 import vibrator from '@system.vibrator'
 import { keyboardTiles, nextLanguage } from '../../common/chat-keyboard'
-import { openQueuedChat } from '../../common/chat-link'
 import { sharedInterconnect } from '../../common/interconnect-hub'
 import { readWearAppearance } from '../../common/wear-appearance'
 import { resolveWearTheme } from '../../common/wear-theme'
 import { actionMatchesAlert, openWearAlerts } from '../../common/wear-alerts'
 
+import { alarmTarget, wearOutbox } from '../../common/wear-outbox'
+import { openWearRetry } from '../../common/wear-retry'
+
 const LABELS = {
-  en: { title: 'Alerts', empty: 'No alarms or reminders', offline: 'Waiting for your phone', back: 'Back',
-    alarm: 'Alarm', upcoming: 'Scheduled alarm', reminder: 'Reminder', triggered: 'Due reminder', disabled: 'Enable alerts in LessWear on your phone.',
-    pending: 'Waiting for phone confirmation', reveal: 'Show answer', snooze: 'Snooze on phone',
-    dismiss: 'Dismiss on phone', complete: 'Complete reminder', confirm: 'Confirm', error: 'Could not save.',
-    disableRepeat: 'Turn off repeats', confirmDisable: 'Confirm turn off',
-    expired: 'This alert has ended or changed.', full: 'Action queue is full.',
-    answer: 'Type the answer', phoneAnswer: 'Enter this answer on your phone.', incorrect: 'Answer did not match.',
-    ratings: ['Again', 'Hard', 'Good', 'Easy'] },
-  ru: { title: 'Сигналы', empty: 'Нет будильников и напоминаний', offline: 'Ждём телефон', back: 'Назад',
-    alarm: 'Будильник', upcoming: 'Будильник по расписанию', reminder: 'Напоминание', triggered: 'Время напоминания', disabled: 'Включите сигналы в LessWear на телефоне.',
-    pending: 'Ждём подтверждения телефона', reveal: 'Показать ответ', snooze: 'Отложить на телефоне',
-    dismiss: 'Выключить на телефоне', complete: 'Завершить напоминание', confirm: 'Подтвердить', error: 'Не удалось сохранить.',
-    disableRepeat: 'Отключить повторы', confirmDisable: 'Подтвердить отключение',
-    expired: 'Сигнал завершён или изменён.', full: 'Очередь действий заполнена.',
-    answer: 'Введите ответ', phoneAnswer: 'Введите этот ответ на телефоне.', incorrect: 'Ответ не совпал.',
-    ratings: ['Снова', 'Трудно', 'Хорошо', 'Легко'] },
-  ro: { title: 'Alerte', empty: 'Nicio alarmă sau memento', offline: 'Se așteaptă telefonul', back: 'Înapoi',
-    alarm: 'Alarmă', upcoming: 'Alarmă programată', reminder: 'Memento', triggered: 'Memento scadent', disabled: 'Activează alertele în LessWear pe telefon.',
-    pending: 'Se așteaptă confirmarea telefonului', reveal: 'Arată răspunsul', snooze: 'Amână pe telefon',
-    dismiss: 'Oprește pe telefon', complete: 'Finalizează mementoul', confirm: 'Confirmă', error: 'Salvarea a eșuat.',
-    disableRepeat: 'Oprește repetarea', confirmDisable: 'Confirmă oprirea',
-    expired: 'Alerta s-a încheiat sau s-a schimbat.', full: 'Coada este plină.',
-    answer: 'Introdu răspunsul', phoneAnswer: 'Introdu răspunsul pe telefon.', incorrect: 'Răspunsul nu corespunde.',
-    ratings: ['Din nou', 'Greu', 'Bine', 'Ușor'] }
+  en: {
+    changeTime: 'Change time', localDraft: 'On band only. Check phone.', checkDraft: 'Check alarm status',
+    title: 'Alerts', empty: 'No alarms or reminders', offline: 'Waiting for your phone', back: 'Back', cancel: 'Cancel',
+    create: 'Add alert', newReminder: '+ Reminder', newAlarm: '+ Alarm',
+    alarm: 'Alarm', upcoming: 'Scheduled alarm', reminder: 'Reminder', triggered: 'Due reminder',
+    disabled: 'Enable alerts in LessWear on your phone.', queued: 'Queued', pending: 'Waiting for phone confirmation',
+    onPhone: 'On your phone', snooze: 'Snooze', dismiss: 'Dismiss', complete: 'Mark as done', disableRepeat: 'Turn off repeats',
+    confirm: 'Confirm', confirmDisable: 'Turn off future repeats?', confirmComplete: 'Complete this reminder?', confirmDismiss: 'Dismiss this alarm?',
+    error: 'Could not save.', expired: 'This alert has ended or changed.', full: 'Action queue is full.',
+    question: 'Question', response: 'Answer', answer: 'Type answer', edit: 'Edit answer', done: 'Done', reveal: 'Show answer',
+    phoneAnswer: 'Enter this answer on your phone.', incorrect: 'Answer did not match.',
+    ratings: ['Again', 'Hard', 'Good', 'Easy']
+  },
+  ru: {
+    changeTime: 'Изменить время', localDraft: 'На браслете. Ждём телефон.', checkDraft: 'Проверьте статус',
+    title: 'Сигналы', empty: 'Нет будильников и напоминаний', offline: 'Ждём телефон', back: 'Назад', cancel: 'Отмена',
+    create: 'Создать', newReminder: '+ Напоминание', newAlarm: '+ Будильник',
+    alarm: 'Будильник', upcoming: 'Будильник по расписанию', reminder: 'Напоминание', triggered: 'Время напоминания',
+    disabled: 'Включите сигналы в LessWear на телефоне.', queued: 'В очереди', pending: 'Ждём подтверждения телефона',
+    onPhone: 'На телефоне', snooze: 'Отложить', dismiss: 'Выключить', complete: 'Выполнено', disableRepeat: 'Отключить повторы',
+    confirm: 'Подтвердить', confirmDisable: 'Отключить все повторы?', confirmComplete: 'Завершить напоминание?', confirmDismiss: 'Выключить будильник?',
+    error: 'Не удалось сохранить.', expired: 'Сигнал завершён или изменён.', full: 'Очередь действий заполнена.',
+    question: 'Вопрос', response: 'Ответ', answer: 'Ввести ответ', edit: 'Изменить ответ', done: 'Готово', reveal: 'Показать ответ',
+    phoneAnswer: 'Введите этот ответ на телефоне.', incorrect: 'Ответ не совпал.',
+    ratings: ['Снова', 'Трудно', 'Хорошо', 'Легко']
+  },
+  ro: {
+    changeTime: 'Schimbă ora', localDraft: 'Local. Se așteaptă telefonul.', checkDraft: 'Verifică alarma',
+    title: 'Alerte', empty: 'Nicio alarmă sau memento', offline: 'Se așteaptă telefonul', back: 'Înapoi', cancel: 'Anulează',
+    create: 'Adaugă', newReminder: '+ Memento', newAlarm: '+ Alarmă',
+    alarm: 'Alarmă', upcoming: 'Alarmă programată', reminder: 'Memento', triggered: 'Memento scadent',
+    disabled: 'Activează alertele în LessWear pe telefon.', queued: 'În așteptare', pending: 'Se așteaptă confirmarea telefonului',
+    onPhone: 'Pe telefon', snooze: 'Amână', dismiss: 'Oprește', complete: 'Finalizează', disableRepeat: 'Oprește repetarea',
+    confirm: 'Confirmă', confirmDisable: 'Oprești repetarea?', confirmComplete: 'Finalizezi acest memento?', confirmDismiss: 'Oprești alarma?',
+    error: 'Salvarea a eșuat.', expired: 'Alerta s-a încheiat sau s-a schimbat.', full: 'Coada este plină.',
+    question: 'Întrebare', response: 'Răspuns', answer: 'Scrie răspunsul', edit: 'Modifică răspunsul', done: 'Gata', reveal: 'Arată răspunsul',
+    phoneAnswer: 'Introdu răspunsul pe telefon.', incorrect: 'Răspunsul nu corespunde.',
+    ratings: ['Din nou', 'Greu', 'Bine', 'Ușor']
+  }
 }
 
-function dateLabel(time) {
-  const date = new Date(time)
-  const pad = value => String(value).padStart(2, '0')
-  return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + ' · ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
-}
+const RATINGS = ['AGAIN', 'HARD', 'GOOD', 'EASY']
+const pad = value => String(value).padStart(2, '0')
 
-const CREATE = {
-  ru: { reminder: '+ Напоминание', alarm: '+ Будильник' },
-  ro: { reminder: '+ Memento', alarm: '+ Alarmă' },
-  en: { reminder: '+ Reminder', alarm: '+ Alarm' }
+function sameCard(previous, current) {
+  return previous === current || !!(previous && current && previous.id === current.id &&
+    previous.expectedReviews === current.expectedReviews && previous.fitsAnswer === current.fitsAnswer &&
+    previous.front === current.front && previous.back === current.back)
 }
 
 export default {
   private: {
-    theme: resolveWearTheme(null), labels: LABELS.ru, createLabels: CREATE.ru, items: [], ready: false, message: '', selectedId: '',
-    current: null, revealed: false, confirm: '', pending: false, ratings: [],
-    answer: '', keys: [], group: '', symbols: false, language: 'ru', languageLabel: 'RU',
+    theme: resolveWearTheme(null), labels: LABELS.ru, items: [], ready: false, message: '', selectedId: '',
+    current: null, revealed: false, confirm: '', pending: false, ratings: [], adding: false,
+    answer: '', draft: '', editing: false, keys: [], group: '', symbols: false, language: 'ru', languageLabel: 'RU',
+    draftName: '', draftTime: '', draftWarning: false, outbox: null,
     state: null, lastStatus: '', connected: false, alerts: null, chat: null, appearance: null
   },
   onShow() {
-    this.refreshKeys()
+    this.stop()
+    let locale
+    try { locale = configuration.getLocale().language } catch (_) {}
+    this.applyTheme(null, locale)
     const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
-    this.appearance = readWearAppearance(storage, value => {
-      this.theme = resolveWearTheme(value)
-      this.labels = LABELS[this.theme.language]
-      this.createLabels = CREATE[this.theme.language]
-      this.language = this.theme.language
-      this.refreshKeys()
-      this.render()
-    })
+    this.appearance = readWearAppearance(storage, value => this.applyTheme(value, locale))
     this.alerts = openWearAlerts(storage, load, (state, ready, connected, status) => {
       this.state = state
       this.ready = ready
@@ -140,108 +210,213 @@ export default {
       this.lastStatus = status
       this.render()
     }, () => { try { vibrator.vibrate({ mode: 'short' }) } catch (_) {} })
-    this.chat = openQueuedChat(load, storage)
+    this.chat = this.$app.$def.wearLinks().openQueuedChat(load, storage)
+    if (this.$app && this.$app.$def) {
+      const box = wearOutbox(storage, this.$app)
+      this.outbox = openWearRetry(box, load, () => null, (state, problem) => {
+        const item = state && state.alarm
+        this.draftName = item ? item.title : ''
+        this.draftTime = item ? item.when.replace('T', ' ') : ''
+        this.draftWarning = !!(item && (problem || item.state !== 'QUEUED'))
+      }, ['alarm'])
+    }
+  },
+  applyTheme(value, locale) {
+    this.theme = resolveWearTheme(value, locale)
+    this.labels = LABELS[this.theme.language]
+    this.ratings = RATINGS.map((key, index) => ({ key, text: this.labels.ratings[index] }))
+    if (!this.editing) this.language = this.theme.language
+    this.render()
   },
   onHide() { this.stop() },
-  createReminder() { router.push({ uri: 'pages/create', params: { kind: 'REMINDER_CREATE' } }) },
-  createAlarm() { router.push({ uri: 'pages/create', params: { kind: 'ALARM_CREATE' } }) },
+  add() { this.adding = true },
+  createReminder() { this.adding = false; router.push({ uri: 'pages/create', params: { kind: 'REMINDER_CREATE' } }) },
+  createAlarm() { if (!this.draftTime) this.alarmForm({ kind: 'ALARM_CREATE' }) },
+  resumeAlarm() { if (this.draftTime) this.alarmForm({ kind: 'ALARM_CREATE', resume: 'yes' }) },
+  moveAlarm() {
+    if (!this.pending && !this.draftTime && this.current && this.current.canMove && alarmTarget(this.current)) {
+      this.alarmForm({ kind: 'ALARM_UPDATE', alarmId: this.current.id })
+    }
+  },
+  alarmForm(params) {
+    this.adding = false
+    if (this.outbox) this.outbox.stop()
+    this.outbox = null
+    router.push({ uri: 'pages/create', params })
+  },
   onDestroy() { this.stop() },
   onBackPress() { this.back(); return true },
   stop() {
+    if (this.outbox) this.outbox.stop()
+    this.outbox = null
     if (this.appearance) this.appearance()
     if (this.alerts) this.alerts.stop()
     if (this.chat) this.chat.stop()
     this.appearance = this.alerts = this.chat = null
   },
   render() {
-    this.ratings = ['AGAIN', 'HARD', 'GOOD', 'EASY'].map((key, index) => ({ key, text: this.labels.ratings[index] }))
-    this.message = this.labels[this.lastStatus || (this.connected ? '' : 'offline')] || ''
+    this.message = this.labels[this.lastStatus || (this.ready && !this.connected ? 'offline' : '')] || ''
     if (!this.state) return
-    const row = (item, key, kind, label) => ({
-      ...item, key, kind, title: item.title || label, label: label + ' · ' + dateLabel(item.time)
-    })
-    this.items = this.state.alarms.map(item => row(item, item.occurrenceId || item.id, 'ALARM', item.upcoming ? this.labels.upcoming : this.labels.alarm))
-      .concat(this.state.reminders.map(item => row(item, 'reminder:' + item.id + ':' + item.time, 'REMINDER',
-        item.triggered ? this.labels.triggered : this.labels.reminder)))
-    const next = this.items.find(item => item.key === this.selectedId)
-    this.pending = !!next && this.state.actions.some(action => actionMatchesAlert(action, next, next.kind))
-    if (!next || (this.confirm === 'disable' && (!next.actionable || !next.repeating))) this.confirm = ''
-    if (!next || !this.current || (next.card && this.current.card && (next.card.id !== this.current.card.id ||
-        next.card.expectedReviews !== this.current.card.expectedReviews))) {
-      this.revealed = false
-      this.answer = ''
+    const row = (item, key, kind, category, label) => {
+      const date = new Date(item.time)
+      return {
+        ...item, key, kind, label, title: item.title || category, category: item.title && item.title !== category ? category : '',
+        active: !!(item.occurrenceId || item.triggered),
+        canMove: kind === 'ALARM' && item.alarmEditVersion === 1 && !!alarmTarget(item),
+        queued: this.state.actions.some(action => actionMatchesAlert(action, item, kind)),
+        day: pad(date.getDate()) + '.' + pad(date.getMonth() + 1),
+        clock: pad(date.getHours()) + ':' + pad(date.getMinutes())
+      }
     }
-    if (this.lastStatus === 'incorrect') this.revealed = false
-    if (!next) this.selectedId = ''
-    this.current = next || null
+    const alarms = this.state.alarms.map(item => row(item, item.occurrenceId || item.id, 'ALARM',
+      this.labels.alarm, item.upcoming ? this.labels.upcoming : this.labels.alarm))
+    const reminders = this.state.reminders.map(item => row(item, 'reminder:' + item.id + ':' + item.time, 'REMINDER',
+      this.labels.reminder, item.triggered ? this.labels.triggered : this.labels.reminder))
+    this.items = alarms.concat(reminders).sort((a, b) => Number(b.active) - Number(a.active) || a.time - b.time)
+    this.open(this.selectedId)
   },
   open(key) {
-    this.selectedId = key
-    this.confirm = ''
-    this.revealed = false
-    this.answer = ''
-    this.render()
+    const next = this.items.find(item => item.key === key)
+    this.pending = !!(next && next.queued)
+    if (!next || !this.current || next.key !== this.current.key || next.requireCorrect !== this.current.requireCorrect ||
+        !sameCard(next.card, this.current.card)) {
+      this.confirm = ''
+      this.revealed = false
+      this.answer = ''
+      if (this.editing) this.closeEditor()
+    }
+    if (this.pending && this.editing) this.closeEditor()
+    if (!next || this.pending || (this.confirm && !(next.occurrenceId || next.actionable)) ||
+        (this.confirm === 'disable' && !next.repeating)) this.confirm = ''
+    if (this.lastStatus === 'incorrect') this.revealed = false
+    this.selectedId = next ? next.key : ''
+    this.current = next || null
   },
-  reveal() { this.revealed = true },
+  reveal() {
+    if (!this.current || !this.current.card || this.pending || this.editing) return
+    if (this.current.requireCorrect && (!this.current.card.fitsAnswer || !this.answer.trim())) return
+    this.revealed = true
+  },
+  canAct() {
+    return !!(this.alerts && this.current && !this.pending && !this.editing && (this.current.occurrenceId || this.current.actionable))
+  },
   snooze() {
-    if (this.alerts && this.current) {
+    if (this.canAct() && !this.confirm) {
       this.alerts.action(this.current.kind === 'REMINDER' ? 'REMINDER_SNOOZE' : 'ALARM_SNOOZE', this.current)
     }
   },
   dismiss() {
+    if (!this.canAct()) return
     if (this.confirm !== 'dismiss') { this.confirm = 'dismiss'; return }
-    if (this.alerts && this.current) {
-      this.alerts.action(this.current.kind === 'REMINDER' ? 'REMINDER_COMPLETE' : 'ALARM_DISMISS', this.current)
-    }
+    this.alerts.action(this.current.kind === 'REMINDER' ? 'REMINDER_COMPLETE' : 'ALARM_DISMISS', this.current)
     this.confirm = ''
   },
   disableRepeat() {
-    if (!this.alerts || !this.current || !this.current.actionable || !this.current.repeating || this.pending) return
+    if (!this.canAct() || !this.current.actionable || !this.current.repeating) return
     if (this.confirm !== 'disable') { this.confirm = 'disable'; return }
     this.alerts.action('REMINDER_DISABLE', this.current)
     this.confirm = ''
   },
+  confirmAction() {
+    if (this.confirm === 'disable') this.disableRepeat()
+    else if (this.confirm === 'dismiss') this.dismiss()
+  },
   grade(rating) {
-    if (this.alerts && this.current && this.revealed) {
+    if (this.canAct() && this.current.card && this.revealed && !this.confirm && RATINGS.includes(rating)) {
       this.alerts.action('FLASHCARD_REVIEW', this.current, rating, this.answer.trim())
     }
+  },
+  editAnswer() {
+    if (this.editing || this.pending || !this.current || !this.current.requireCorrect || !this.current.card || !this.current.card.fitsAnswer) return
+    this.editing = true
+    this.draft = this.answer
+    this.refreshKeys()
+  },
+  closeEditor() {
+    this.editing = false
+    this.draft = ''
+    this.keys = []
+    this.group = ''
+    this.symbols = false
+  },
+  saveAnswer() {
+    if (!this.editing) return
+    this.answer = this.draft.trim()
+    this.closeEditor()
   },
   refreshKeys() {
     this.languageLabel = this.language.toUpperCase()
     this.keys = keyboardTiles(this.language, this.symbols, false, this.group)
+    if (this.symbols) this.keys = this.keys.concat([{ value: '+', label: '+' }, { value: '-', label: '-' }])
   },
   type(value) {
+    // Reject a second tap delivered from the previous group after the grid has changed.
+    if (!this.editing || !this.keys.some(key => key.value === value)) return
     if (!this.symbols && !this.group) { this.group = value; this.refreshKeys(); return }
-    if (this.answer.length + value.length <= 60) this.answer += value
+    if (this.draft.length + value.length <= 60) this.draft += value
+    if (this.group) { this.group = ''; this.refreshKeys() }
+  },
+  space() { if (this.editing && this.draft.length < 60) this.draft += ' ' },
+  erase() {
+    if (!this.editing) return
+    if (this.group) { this.group = ''; this.refreshKeys(); return }
+    this.draft = Array.from(this.draft).slice(0, -1).join('')
+  },
+  changeLanguage() {
+    if (!this.editing) return
+    this.language = nextLanguage(this.language)
+    this.group = ''
+    this.symbols = false
+    this.refreshKeys()
+  },
+  toggleSymbols() {
+    if (!this.editing) return
+    this.symbols = !this.symbols
     this.group = ''
     this.refreshKeys()
   },
-  space() { if (this.answer.length < 60) this.answer += ' ' },
-  erase() { this.answer = Array.from(this.answer).slice(0, -1).join('') },
-  changeLanguage() { this.language = nextLanguage(this.language); this.group = ''; this.symbols = false; this.refreshKeys() },
-  toggleSymbols() { this.symbols = !this.symbols; this.group = ''; this.refreshKeys() },
   back() {
-    if (this.group || this.symbols) { this.group = ''; this.symbols = false; this.refreshKeys() }
+    if (this.confirm) this.confirm = ''
+    else if (this.group || this.symbols) { this.group = ''; this.symbols = false; this.refreshKeys() }
+    else if (this.editing) this.closeEditor()
     else if (this.revealed && this.current && this.current.requireCorrect) this.revealed = false
-    else if (this.confirm) this.confirm = ''
-    else if (this.selectedId) { this.selectedId = ''; this.render() }
+    else if (this.selectedId) this.open('')
+    else if (this.adding) this.adding = false
     else router.back()
   }
 }
 </script>
 
 <style>
-.page { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
-.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
-.panel, .item { width: 100%; flex-direction: column; flex-shrink: 0; }
-.heading { font-size: 21px; font-weight: bold; margin-bottom: 5px; }
-.item { padding: 7px; margin-bottom: 4px; border-radius: 9px; }
-.subheading { width: 100%; font-size: 15px; font-weight: bold; }
-.meta { width: 100%; font-size: 10px; margin: 2px 0; }
-.body { width: 100%; font-size: 13px; margin: 4px 0; }
-.row { width: 100%; flex-wrap: wrap; }
-.button { width: 100%; height: 30px; border-radius: 8px; margin: 3px 0; justify-content: center; align-items: center; }
-.rating { width: 64px; margin-right: 3px; }
-.label { font-size: 10px; font-weight: bold; lines: 1; }
-.footer { flex-shrink: 0; }
+.page { width: 100%; height: 100%; padding: 0px 10px; flex-direction: column; }
+.header { width: 100%; height: 32px; padding: 6px 0px 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
+.stack { width: 100%; flex-direction: column; flex-shrink: 0; }
+.notice { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 11px; line-height: 14px; flex-shrink: 0; }
+.panel { width: 100%; flex-direction: column; flex-shrink: 0; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; }
+.item { width: 100%; align-items: center; flex-shrink: 0; padding: 7px 8px; margin-bottom: 4px; border-radius: 12px; }
+.when { width: 40px; margin-right: 6px; flex-direction: column; flex-shrink: 0; }
+.time { width: 100%; font-size: 12px; line-height: 15px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.summary { flex: 1; min-width: 0px; flex-direction: column; }
+.title { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; }
+.preview { lines: 2; text-overflow: ellipsis; }
+.category { lines: 1; text-overflow: ellipsis; }
+.prompt { lines: 2; text-overflow: ellipsis; margin-bottom: 4px; flex-shrink: 0; }
+.meta { width: 100%; font-size: 10px; line-height: 13px; }
+.body { width: 100%; font-size: 12px; line-height: 15px; }
+.spaced { margin-top: 4px; }
+.caption { margin-bottom: 4px; }
+.input { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 12px; line-height: 15px; flex-shrink: 0; }
+.row { width: 100%; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.key { width: 31%; height: 28px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
+.symbol { width: 23%; }
+.button { width: 100%; height: 30px; flex-shrink: 0; border-radius: 10px; padding: 0px 4px; align-items: center; justify-content: center; }
+.action { margin-bottom: 4px; }
+.rating { width: 72px; margin-bottom: 4px; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.footer { width: 100%; height: 42px; padding: 6px 0px; flex-shrink: 0; }
+.back { width: 0px; min-width: 0px; flex-grow: 1; }
+.primary { width: 72px; margin-left: 4px; }
 </style>

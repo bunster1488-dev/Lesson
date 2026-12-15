@@ -6,9 +6,13 @@ import app.lesson.lessupdate.CardReviewTarget
 import androidx.activity.compose.BackHandler
 import app.lesson.ui.LocalLessonPageActive
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,12 +30,18 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lesson.ui.ItemMenu
 import app.lesson.ui.LessonButton
@@ -43,6 +54,7 @@ import app.lesson.ui.LocalLessonMarkColor
 import app.lesson.ui.Preferences
 import app.lesson.ui.SectionTitle
 import app.lesson.ui.Words
+import app.lesson.ui.lessonOutcomeHaptic
 import app.lesson.ui.lessonTabShape
 import app.lesson.ui.rememberLessonTime
 import kotlinx.coroutines.CancellationException
@@ -57,6 +69,8 @@ import java.time.format.FormatStyle
 internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBack: Boolean = true, reviewTarget: CardReviewTarget? = null, onBack: () -> Unit) {
     val words = LocalWords.current
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val reviewHaptics by rememberUpdatedState(prefs.haptics)
     val clock by rememberLessonTime()
     val today = clock.toLocalDate().toEpochDay()
     var retry by remember { mutableIntStateOf(0) }
@@ -182,6 +196,8 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                 remaining = pending.size,
                 total = initialCount,
                 attempts = attempts,
+                // Room can remove the last due card before recordReview returns.
+                confirmed = queue?.isEmpty() == true && attempts > 0 && !saving && !failed,
                 saving = saving,
                 reducedMotion = prefs.reducedMotion,
                 onReveal = { revealed = true },
@@ -199,6 +215,7 @@ internal fun LessCardsScreen(dao: LessCardsDao, prefs: Preferences, handleRootBa
                             queue = (if (rating == LessCardsRating.AGAIN) rest + card.id else rest).toLongArray()
                             attempts++
                             revealed = false
+                            view.lessonOutcomeHaptic(enabled = reviewHaptics, succeeded = true)
                         }
                     }
                 }
@@ -445,6 +462,7 @@ private fun LessCardsReview(
     remaining: Int,
     total: Int,
     attempts: Int,
+    confirmed: Boolean,
     saving: Boolean,
     reducedMotion: Boolean,
     onReveal: () -> Unit,
@@ -475,7 +493,10 @@ private fun LessCardsReview(
                         Text(words.t("Review complete", "Повторение завершено", "Recapitulare încheiată"), style = MaterialTheme.typography.headlineSmall)
                         Text(words.t("$total cards · $attempts answers", "Карточек: $total · Ответов: $attempts", "$total fișe · $attempts răspunsuri"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LessonButton(onClick = onFinish, modifier = Modifier.fillMaxWidth()) { Text(words.t("Done", "Готово", "Gata")) }
+                        LessonButton(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
+                            LessCardsCompletionMark(confirmed, reducedMotion)
+                            Text(words.t("Done", "Готово", "Gata"))
+                        }
                     }
                 }
             } else {
@@ -501,24 +522,68 @@ private fun LessCardsReview(
                         }
                     }
                 } else {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LessCardsRating.entries.chunked(2).forEach { pair ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    pair.forEach { rating ->
-                                        val interval = if (rating == LessCardsRating.AGAIN) 0
-                                            else LessCardsSchedule.review(card, reviewDay, rating).interval
-                                        LessonButton(
-                                            onClick = { onRate(rating) }, enabled = !saving,
-                                            modifier = Modifier.weight(1f).heightIn(min = 64.dp)
-                                        ) {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text(words.ratingLabel(rating))
-                                                Text(words.intervalLabel(interval), style = MaterialTheme.typography.labelMedium)
-                                            }
-                                        }
-                                    }
-                                }
+                    item { LessCardsRatingButtons(card, reviewDay, saving, onRate) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LessCardsCompletionMark(confirmed: Boolean, reducedMotion: Boolean, modifier: Modifier = Modifier) {
+    if (!confirmed) return
+    val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) reveal.snapTo(1f)
+        else reveal.animateTo(1f, tween(180, easing = LinearOutSlowInEasing))
+    }
+    val motion = if (reducedMotion) Modifier else Modifier.graphicsLayer {
+        alpha = reveal.value
+        scaleX = .75f + .25f * reveal.value
+        scaleY = scaleX
+    }
+    Icon(Icons.Outlined.Check, contentDescription = null, modifier = modifier.padding(end = 8.dp).size(20.dp).then(motion))
+}
+
+@Composable
+internal fun LessCardsRatingButtons(
+    card: LessCardsCardEntity,
+    reviewDay: Long,
+    saving: Boolean,
+    onRate: (LessCardsRating) -> Unit,
+) {
+    val words = LocalWords.current
+    val choices = remember(card, reviewDay, words.language) {
+        LessCardsRating.entries.map { rating ->
+            val days = if (rating == LessCardsRating.AGAIN) 0 else LessCardsSchedule.review(card, reviewDay, rating).interval
+            Triple(rating, words.ratingLabel(rating), words.intervalLabel(days))
+        }
+    }
+    val titleStyle = MaterialTheme.typography.labelLarge
+    val intervalStyle = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val widestLine = remember(choices, titleStyle, intervalStyle, measurer) {
+        choices.maxOf { (_, title, interval) ->
+            maxOf(measurer.measure(title, titleStyle).size.width, measurer.measure(interval, intervalStyle).size.width)
+        }
+    }
+    // LessonButton reserves 22 dp per side. Allow for pixel rounding at fractional densities.
+    val minimumWidth = with(LocalDensity.current) { widestLine.toDp() } + 44.dp + 2.dp
+    val gap = 8.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= minimumWidth * 2 + gap) 2 else 1
+        val detailStyle = if (maxWidth < minimumWidth) intervalStyle.copy(letterSpacing = 0.sp) else intervalStyle
+        Column(Modifier.fillMaxWidth().focusGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            choices.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { (rating, title, interval) ->
+                        LessonButton(
+                            onClick = { onRate(rating) }, enabled = !saving, hapticOnPress = false,
+                            modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(title, modifier = Modifier.fillMaxWidth(), style = titleStyle, textAlign = TextAlign.Center)
+                                Text(interval, modifier = Modifier.fillMaxWidth(), style = detailStyle, textAlign = TextAlign.Center)
                             }
                         }
                     }

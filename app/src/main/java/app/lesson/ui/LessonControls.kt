@@ -47,6 +47,7 @@ fun LessonButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     colors: ButtonColors? = null,
+    hapticOnPress: Boolean = true,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -56,7 +57,7 @@ fun LessonButton(
     val shape = lessonTabShape(corner)
     MaterialButton(
         onClick = onClick,
-        modifier = modifier.lessonPressFeedback(source, motion, enabled),
+        modifier = modifier.lessonPressFeedback(source, motion, enabled, hapticOnPress),
         enabled = enabled,
         shape = shape,
         colors = colors ?: ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),

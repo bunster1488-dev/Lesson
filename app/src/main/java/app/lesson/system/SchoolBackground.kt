@@ -33,6 +33,11 @@ object SchoolReminders {
     internal const val INPUT_SNOOZED = "homework-snoozed"
     internal const val CHANNEL = "lesson-homework"
     internal const val NOTIFICATION = 4108
+    @Synchronized
+    internal fun postNotification(manager: NotificationManager, notification: Notification) {
+        manager.notify(NOTIFICATION, notification)
+    }
+
     internal fun preferences(context:Context) = context.applicationContext.getSharedPreferences("school-automation",Context.MODE_PRIVATE)
     fun enabled(context:Context)=preferences(context).getBoolean("reminders",false)
     fun notificationsAllowed(context:Context):Boolean =
@@ -86,7 +91,7 @@ class HomeworkReminderWorker(context:Context,parameters:WorkerParameters):Corout
             val w=Words(if(prefs.language=="system")Locale.getDefault().language else prefs.language)
             val manager=applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(NotificationChannel(SchoolReminders.CHANNEL,w.t("Homework reminders","Напоминания о заданиях","Mementouri pentru teme"),NotificationManager.IMPORTANCE_DEFAULT))
-            val intent=PendingIntent.getActivity(applicationContext,4108,Intent(applicationContext,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val intent=PendingIntent.getActivity(applicationContext,SchoolReminders.NOTIFICATION,Intent(applicationContext,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val public=Notification.Builder(applicationContext,SchoolReminders.CHANNEL).setSmallIcon(R.drawable.ic_reminder).setContentTitle("Lesson").setContentText(w.t("A school reminder","Учебное напоминание","Un memento școlar")).build()
             val body=when {
                 exams>0 && count>0 -> w.t("$count unfinished tasks due by tomorrow · $exams upcoming tests this week.","Невыполненных заданий к завтрашнему дню: $count · контрольных на этой неделе: $exams.","$count teme nefinalizate până mâine · $exams teste în această săptămână.")
@@ -104,7 +109,7 @@ class HomeworkReminderWorker(context:Context,parameters:WorkerParameters):Corout
                     w.t("Remind in 30 min", "Напомнить через 30 мин", "Amintește în 30 min"), snooze).build())
                 .build()
             if(SchoolReminders.enabled(applicationContext)&&SchoolReminders.notificationsAllowed(applicationContext)) {
-                manager.notify(SchoolReminders.NOTIFICATION,notification)
+                SchoolReminders.postNotification(manager, notification)
                 settings.edit().putLong("last-notified-day",today).apply()
             }
             Result.success()

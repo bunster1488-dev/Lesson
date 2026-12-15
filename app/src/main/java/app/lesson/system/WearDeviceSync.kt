@@ -12,6 +12,7 @@ import java.io.StringReader
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /** Versioned commands sent to Lesson by the same verified XMS peer as chat. */
 internal object WearDeviceSync {
@@ -43,6 +44,7 @@ internal object WearDeviceSync {
             "LESSON_PAGE" -> setOf("token", "offset")
             "CARDS_REVIEW" -> setOf("cardId", "expectedReviews", "rating")
             "STATE_SYNC" -> setOf("kind", "index")
+            "ALARM_UPDATE" -> setOf("alarmId", "baseRevision", "editOccurrenceId", "when")
             "ALARM_DISMISS", "ALARM_SNOOZE" -> setOf("alarmId", "occurrenceId")
             in reminderActions -> setOf("reminderId", "occurrence")
             "FLASHCARD_REVIEW" -> setOf("alarmId", "occurrenceId", "cardId", "expectedReviews", "rating") +
@@ -65,6 +67,14 @@ internal object WearDeviceSync {
         } else if (type == "STATE_SYNC") {
             if (body.get("kind") !in setOf("ALARM", "REMINDER") ||
                 (body.get("index") as? Int)?.let { it in 0 until MAX_SCHEDULED } != true) return null
+        } else if (type == "ALARM_UPDATE") {
+            if (!uuid.matches(body.get("alarmId") as? String ?: return null) ||
+                !uuid.matches(body.get("editOccurrenceId") as? String ?: return null)) return null
+            val base = body.get("baseRevision") as? String ?: return null
+            val version = base.toLongOrNull() ?: return null
+            if (version <= 0 || base != version.toString()) return null
+            val time = body.get("when") as? String ?: return null
+            if (time.length != 16 || LocalDateTime.parse(time).toString() != time) return null
         } else if (type == "NOTE_LIST") {
             if ((body.get("index") as? Int)?.let { it in 0 until WearStudyStore.MAX_ITEMS } != true) return null
         } else if (type == "NOTE_UPDATE") {
@@ -117,6 +127,7 @@ internal object WearDeviceSync {
             "LESSON_PROMPTS", "LESSON_PAGE" -> request.type
             in cardActions -> "CARDS_ITEM"
             "STATE_SYNC" -> "STATE_SYNC"
+            "ALARM_UPDATE" -> "ALARM_UPDATE_ACK"
             "FLASHCARD_REVIEW" -> "REVIEW_ACK"
             in reminderActions -> "REMINDER_ACK"
             else -> "ALARM_ACK"

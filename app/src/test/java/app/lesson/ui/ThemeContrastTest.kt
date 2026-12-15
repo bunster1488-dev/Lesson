@@ -2,10 +2,27 @@ package app.lesson.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeContrastTest {
+    @Test fun plannerMarkersAdaptToTheCurrentSurfaceWithoutRecoloringReadableSubjects() {
+        val colors = SubjectColors + listOf(Color.Black, Color.White, Color(0xFF795AB4), Color(0x227A6E5A))
+        for (background in listOf(Color(0xFFFAF7F2), Color.Black, Color(0xFFDFEAF8), Color(0xFF36312D))) {
+            fun contrast(color: Color) = (maxOf(color.luminance(), background.luminance()) + .05f) /
+                (minOf(color.luminance(), background.luminance()) + .05f)
+            for (color in colors) {
+                val marker = plannerMarkerColor(color.toArgb(), background)
+                assertEquals(1f, marker.alpha, 0f)
+                assertTrue("Marker $marker on $background", contrast(marker) >= 3f)
+                if (color.alpha == 1f && contrast(color) >= 3f) assertEquals(color, marker)
+            }
+            assertEquals(plannerMarkerColor(SubjectColors.first().toArgb(), background), plannerMarkerColor(null, background))
+        }
+    }
+
     @Test
     fun customAccentsKeepSmallTextReadable() {
         val colors = (0..255).map { grey -> Color(grey, grey, grey) } +

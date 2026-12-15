@@ -8,6 +8,8 @@ import app.lesson.alarmless.matchesAlarmAnswer
 import app.lesson.lesscards.LessCardsRating
 import app.lesson.lessupdate.LessUpdateStore
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZonedDateTime
 
 internal object WearScheduledState {
@@ -21,6 +23,7 @@ internal object WearScheduledState {
                 val kind = body.getString("kind")
                 response.put("kind", kind).put("index", index)
                 if (kind == "ALARM") {
+                    response.put("alarmEditVersion", 1)
                     val active = alarms.activeAlarms().take(WearDeviceSync.MAX_SCHEDULED)
                     val now = ZonedDateTime.now()
                     val activeIds = active.mapTo(mutableSetOf()) { it.alarmId }
@@ -32,7 +35,7 @@ internal object WearScheduledState {
                     response.put("count", active.size + upcoming.size)
                     val occurrence = active.getOrNull(index)
                     val ringing = occurrence?.let { alarms.ringing(it.id) }
-                    if (ringing != null && occurrence != null) {
+                    if (ringing != null) {
                         val alarm = ringing.alarm
                         val data = JSONObject().put("id", alarm.id).put("occurrenceId", occurrence.id)
                             .put("title", short(alarm.title, 45)).put("text", short(occurrence.reminderText, 40))
@@ -47,8 +50,14 @@ internal object WearScheduledState {
                         response.put("item", data)
                     } else if (index >= active.size) {
                         upcoming.getOrNull(index - active.size)?.let { (alarm, time) ->
-                            response.put("item", JSONObject().put("id", alarm.id).put("upcoming", true)
-                                .put("title", short(alarm.title, 45)).put("text", short(alarm.reminder, 120)).put("time", time))
+                            val item = JSONObject().put("id", alarm.id).put("upcoming", true)
+                                .put("title", short(alarm.title, 45)).put("text", short(alarm.reminder, 120)).put("time", time)
+                            alarms.wearEditOccurrence(alarm)?.takeIf { it.scheduledAt == time }?.let { pending ->
+                                // v1 clients reserve occurrenceId for an alarm already ringing.
+                                item.put("baseRevision", alarm.revision.toString()).put("editOccurrenceId", pending.id)
+                                    .put("when", LocalDateTime.ofInstant(Instant.ofEpochMilli(time), now.zone).toString())
+                            }
+                            response.put("item", item)
                         }
                     }
                 } else {
@@ -72,6 +81,13 @@ internal object WearScheduledState {
                     }
                 }
                 response.put("status", "OK")
+            }
+            "ALARM_UPDATE" -> {
+                val result = alarms.rescheduleFromWear(
+                    body.getString("alarmId"), body.getString("baseRevision").toLong(),
+                    body.getString("editOccurrenceId"), request.id, LocalDateTime.parse(body.getString("when")),
+                ) { WearConnection.scheduledEnabled(context) }
+                response.put("status", result.name)
             }
             in WearDeviceSync.reminderActions -> {
                 val store = LessUpdateStore.get(context)
@@ -111,7 +127,19 @@ internal object WearScheduledState {
                 response.put("status", if (applied) "OK" else "UNAVAILABLE")
             }
         }
-        val frame = response.toString()
+        var frame = response.toString()
+        val item = response.optJSONObject("item")
+        if (item != null && response.optString("kind") == "ALARM") {
+            // Preserve the edit token and any review card. Only shorten displayed previews.
+            for (key in listOf("text", "title")) {
+                var preview = item.getString(key)
+                while (preview.isNotEmpty() && frame.toByteArray(Charsets.UTF_8).size > WearScheduleWire.MAX_FRAME_BYTES) {
+                    preview = short(preview, preview.length / 2)
+                    item.put(key, preview)
+                    frame = response.toString()
+                }
+            }
+        }
         return if (frame.toByteArray(Charsets.UTF_8).size <= WearScheduleWire.MAX_FRAME_BYTES) frame
         else JSONObject().put("schemaVersion", 1).put("messageType", response.getString("messageType"))
             .put("requestId", request.id).put("status", "ERROR").toString()

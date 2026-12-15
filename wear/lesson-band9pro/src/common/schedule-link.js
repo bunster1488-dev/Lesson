@@ -13,6 +13,10 @@ const CHUNK_CHARS = 96
 const STUDY_MAX_PARTS = Math.ceil(MAX_SHELF_CHARS / (CHUNK_CHARS - 1))
 const MAX_ENVELOPE_CHARS = MAX_CHARS * 2 + MAX_SHELF_CHARS + 100
 const ACK_TIMEOUT_MS = 5000
+const PART_IDLE_MS = 60_000
+// WearScheduleWorker includes setup and ACK in its own 65 s deadline. This
+// local bound only prevents throwing out a still-progressing week at 60 s.
+const SCHEDULE_WINDOW_MS = 65_000
 let scheduleSlot
 let lastAck
 
@@ -204,8 +208,15 @@ function decodePart(raw, protocol = SCHEDULE) {
 
 function receiver(storage, acknowledge, saved, now = Date.now, protocol = SCHEDULE) {
   let pending = null
+  let cleanup = null
   let writing = false
   let active = true
+
+  function discard() {
+    if (cleanup !== null) clearTimeout(cleanup)
+    cleanup = null
+    pending = null
+  }
 
   function ack(part) {
     if (active) acknowledge({ schemaVersion: 1, messageType: protocol.ack, messageId: part.messageId,
@@ -213,7 +224,7 @@ function receiver(storage, acknowledge, saved, now = Date.now, protocol = SCHEDU
   }
 
   return {
-    stop() { active = false; pending = null },
+    stop() { active = false; discard() },
     packet(raw) {
       if (!active || writing) return
       const part = decodePart(raw, protocol)
@@ -222,25 +233,35 @@ function receiver(storage, acknowledge, saved, now = Date.now, protocol = SCHEDU
         if (part.checksum === saved.checksum && part.index === part.count - 1) ack(part)
         return
       }
-      if (pending && now() - pending.started > 60_000) pending = null
+      const stamp = now()
+      if (pending && (stamp < pending.progress ||
+          (protocol === SCHEDULE
+            ? stamp - pending.progress > PART_IDLE_MS || stamp - pending.started >= SCHEDULE_WINDOW_MS
+            : stamp - pending.started > PART_IDLE_MS))) discard()
       if (!pending || pending.id !== part.messageId) {
         if (part.index !== 0 || (pending && pending.revision > part.revision)) return
-        pending = { id: part.messageId, revision: part.revision, checksum: part.checksum, started: now(),
+        discard()
+        pending = { id: part.messageId, revision: part.revision, checksum: part.checksum, started: stamp, progress: stamp,
           parts: new Array(part.count), seen: 0, total: 0 }
+        if (protocol === SCHEDULE && part.count > 1) {
+          const assembly = pending
+          cleanup = setTimeout(() => { if (pending === assembly) discard() }, SCHEDULE_WINDOW_MS)
+        }
       }
       if (pending.revision !== part.revision || pending.checksum !== part.checksum || pending.parts.length !== part.count) return
       const existing = pending.parts[part.index]
       if (existing !== undefined) {
-        if (existing !== part.payload) pending = null
+        if (existing !== part.payload) discard()
         return
       }
+      pending.progress = stamp
       pending.parts[part.index] = part.payload
       pending.total += part.payload.length
       pending.seen++
-      if (pending.total > protocol.maxChars) { pending = null; return }
+      if (pending.total > protocol.maxChars) { discard(); return }
       if (pending.seen !== part.count) return
       const body = pending.parts.join('')
-      pending = null
+      discard()
       if (checksum(body) !== part.checksum) return
       const value = protocol.parse(body)
       if (!value) return
@@ -347,13 +368,16 @@ function openScheduleLink(storage, loadInterconnect, report, requestStudy = fals
         sendObject(connection, data)
         render(saved ? 'saved' : 'waiting')
       }, shelf, Date.now, STUDY)
-      connection.onmessage = event => {
+      const onMessage = event => {
+        if (!active || scheduleSlot !== slot) return
         const raw = event && event.data
         if (decodePart(raw, STUDY)) shelfChannel.packet(raw)
         else channel.packet(raw)
       }
-      if (requestStudy) connection.onopen = () => sendStudyReady(connection)
-      slot = { connection, channel, shelfChannel }
+      const onOpen = () => { if (active && scheduleSlot === slot) sendStudyReady(connection) }
+      connection.onmessage = onMessage
+      if (requestStudy) connection.onopen = onOpen
+      slot = { connection, channel, shelfChannel, onMessage, onOpen }
       scheduleSlot = slot
       render(saved ? 'saved' : 'waiting')
       if (requestStudy) sendStudyReady(connection)
@@ -415,12 +439,15 @@ function openScheduleLink(storage, loadInterconnect, report, requestStudy = fals
       active = false
       if (attachRetry !== null) clearTimeout(attachRetry)
       retireAck()
-      if (slot) slot.channel.stop()
-      if (slot) slot.shelfChannel.stop()
-      if (slot && scheduleSlot === slot) {
-        try { slot.connection.onmessage = null } catch (_) {}
-        if (requestStudy) try { slot.connection.onopen = null } catch (_) {}
-        scheduleSlot = null
+      if (slot) {
+        slot.channel.stop()
+        slot.shelfChannel.stop()
+        // A new page may already be listening through another hub wrapper or
+        // the same native object. Remove our own handlers, never its replacements.
+        const { connection, onMessage, onOpen } = slot
+        try { if (connection.onmessage === onMessage) connection.onmessage = null } catch (_) {}
+        try { if (requestStudy && connection.onopen === onOpen) connection.onopen = null } catch (_) {}
+        if (scheduleSlot === slot) scheduleSlot = null
       }
     }
   }

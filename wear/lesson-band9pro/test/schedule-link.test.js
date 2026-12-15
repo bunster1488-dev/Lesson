@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const vm = require('node:vm')
+const { wearApp } = require('./wear-app')
 const { checksum, decodeSaved, decodeSavedStudy, receiver, openScheduleLink } = require('../src/common/schedule-link')
 
 const id = '11111111-2222-4333-8444-555555555555'
@@ -46,7 +47,7 @@ test('phone connection from the clock saves a timetable and receives live alarm 
   }
   const link = openClockPhone(
     storage, () => ({ instance() { return native } }),
-    saved => reports.push(saved), count => { alarmCount = count }, () => { vibrations++ }
+    saved => reports.push(saved), count => { alarmCount = count }, () => { vibrations++ }, wearApp()
   )
   try {
     await nextTick(0)
@@ -457,4 +458,90 @@ test('no native callback is distinguishable from failure and stale callbacks are
     assert.equal(timers.size, 0)
     assert.deepEqual(seen, ['pending', 'unreported', 'pending', 'pending', 'unreported'])
   } finally { second.stop() }
+})
+
+test('a full week at 200/250 ms per part can still fit in the Android 65 s window, not at 255 ms', () => {
+  const days = Array.from({ length: 7 }, (_, day) => ({
+    date: '2026-12-' + String(7 + day).padStart(2, '0'), editable: true,
+    lessons: Array.from({ length: day < 5 ? 21 : 20 }, (_, slot) => ({
+      subject: 'Ж'.repeat(40), room: 'A'.repeat(16), start: 390 + slot * 45, end: 435 + slot * 45,
+      number: slot + 1, editId: String(slot * 7 + day + 1), repeat: 'WEEKLY', color: '#123456'
+    }))
+  }))
+  const text = JSON.stringify({ date: days[0].date, timezone: 'Europe/Chisinau', accent: '#855000',
+    appearance: { language: 'ru', theme: 'dark', reducedMotion: false }, scheduleEdit: true, extraDelete: true, days })
+  const frames = parts(text, 29)
+  assert.ok(text.length <= 24576)
+  assert.equal(frames.length, 256)
+  assert.ok(frames.every(raw => Buffer.byteLength(raw, 'utf8') <= 800))
+  // This is measured from the first part, not worker registration. Android
+  // still needs time for startup, its final 25 ms delay and the storage ACK.
+  for (const [step, elapsed, delivered] of [[200, 51000, true], [250, 63750, true], [255, 65025, false]]) {
+    let time = 0
+    const writes = []
+    const acks = []
+    const link = receiver({ set({ key, value, success }) {
+      if (key === 'lesson-dated-schedule-v1') writes.push(decodeSaved(value))
+      success()
+    } }, ack => acks.push(ack), null, () => time)
+    try {
+      frames.forEach((frame, index) => { time = step * index; link.packet(frame) })
+      assert.equal(time, elapsed)
+      assert.equal(writes.length, Number(delivered), 'durable writes at ' + step + ' ms/part')
+      assert.equal(acks.length, Number(delivered))
+      if (delivered) {
+        assert.equal(writes[0].body, text)
+        assert.equal(acks[0].checksum, writes[0].checksum)
+        assert.equal(acks[0].revision, 29)
+      }
+    } finally { link.stop() }
+  }
+})
+
+test('only a previously unseen valid part grants progress; duplicates never extend an idle transfer', () => {
+  const frames = parts(body, 31)
+  for (const progress of [false, true]) {
+    let time = 0
+    let writes = 0
+    const acks = []
+    const link = receiver({ set({ success }) { writes++; success() } }, ack => acks.push(ack), null, () => time)
+    try {
+      link.packet(frames[0])
+      time = 59000
+      link.packet(frames[progress ? 1 : 0])
+      time = 61000
+      frames.slice(1).forEach(frame => link.packet(frame))
+      assert.equal(writes, Number(progress))
+      assert.equal(acks.length, Number(progress))
+    } finally { link.stop() }
+  }
+})
+
+test('incomplete schedules have a single bounded cleanup timer that cannot clear a newer transfer', () => {
+  const timers = new Map()
+  const runtime = {
+    module: { exports: {} }, require: require('node:module').createRequire(require.resolve('../src/common/schedule-link')),
+    setTimeout(callback, delay) { timers.set(callback, delay); return callback },
+    clearTimeout(callback) { timers.delete(callback) }
+  }
+  vm.runInNewContext(readFileSync(require.resolve('../src/common/schedule-link'), 'utf8'), runtime)
+  const acks = []
+  const link = runtime.module.exports.receiver({ set({ success }) { success() } }, ack => acks.push(ack), null)
+  const first = parts(body, 10)
+  const second = parts(body, 11, '11111111-2222-4333-8444-555555555556')
+  link.packet(first[0])
+  link.packet(first[1])
+  assert.deepEqual([...timers.values()], [65000])
+  const expired = [...timers.keys()][0]
+  expired()
+  first.slice(2).forEach(link.packet)
+  assert.equal(acks.length, 0)
+  link.packet(second[0])
+  expired()
+  second.slice(1).forEach(link.packet)
+  assert.equal(acks[0].revision, 11)
+  assert.equal(timers.size, 0)
+  link.packet(parts(body, 12)[0])
+  link.stop()
+  assert.equal(timers.size, 0)
 })

@@ -3,7 +3,7 @@
        onclick="resetClockGesture">
     <div class="clock-heading">
       <div class="clock-row">
-        <text class="date">{{ dateLabel }}</text>
+        <text class="date">{{ planStatus ? labels[planStatus] : dateLabel }}</text>
         <text class="clock" onlongpress="openChat">{{ clockLabel }}</text>
       </div>
     </div>
@@ -11,8 +11,9 @@
       <div class="content">
         <div class="current {{ theme.reducedMotion ? '' : 'lesson-reveal' }}"
              style="background-color: {{ theme.surface }}">
+          <text class="eyebrow" if="{{ !remainingLabel }}" style="color: {{ theme.muted }}">{{ lastCopy ? labels.copy : labels.timetable }}</text>
           <div class="phase-row">
-            <div class="signal" style="background-color: {{ theme.accent }}"></div>
+            <div class="signal" if="{{ remainingLabel }}" style="background-color: {{ theme.accent }}"></div>
             <text class="{{ remainingLabel ? 'phase' : 'phase phase-idle' }}" style="color: {{ theme.accent }}">{{ phaseLabel }}</text>
           </div>
           <text class="{{ remainingLabel.length > 5 ? 'remaining remaining-long' : 'remaining' }}"
@@ -35,7 +36,7 @@
         <div class="action-row {{ theme.reducedMotion ? '' : 'actions-reveal' }}">
           <div class="button timetable {{ theme.reducedMotion || pressedControl !== 'timetable' ? '' : 'pressed' }}" onclick="openTimetable" ontouchstart="pressControl('timetable')"
                style="background-color: {{ theme.accent }}">
-            <text class="label" style="color: {{ theme.accentText }}">{{ labels.timetable }}</text>
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.plan }}</text>
           </div>
           <div class="button compact {{ theme.reducedMotion || pressedControl !== 'study' ? '' : 'pressed' }}" onclick="openStudy" ontouchstart="pressControl('study')"
                style="background-color: {{ theme.tint }}">
@@ -43,7 +44,8 @@
           </div>
           <div class="button compact {{ theme.reducedMotion || pressedControl !== 'alerts' ? '' : 'pressed' }}" onclick="openAlerts" ontouchstart="pressControl('alerts')"
                style="background-color: {{ alarmCount ? theme.accent : theme.tint }}">
-            <text class="label" style="color: {{ alarmCount ? theme.accentText : theme.accent }}">{{ labels.alerts }}{{ alarmCount ? ' ' + alarmCount : '' }}</text>
+            <text class="label" style="color: {{ alarmCount ? theme.accentText : theme.accent }}">{{ labels.alerts }}</text>
+            <text class="alarm-count" if="{{ alarmCount }}" style="color: {{ theme.accentText }}">{{ alarmCount > 99 ? '99+' : alarmCount }}</text>
           </div>
         </div>
       </div>
@@ -53,7 +55,6 @@
 
 <script>
 import { createClockGesture } from '../../common/clock-gesture'
-import { peekSavedSchedule, readSavedSchedule, rememberSchedule } from '../../common/schedule-link'
 import { EDITED_WEEK_KEY, readEditedWeek, editedDay, getLessonPhase, lessonProgress, dateKey } from '../../common/schedule'
 import { readWearAppearance, rememberWearAppearance } from '../../common/wear-appearance'
 import { resolveWearTheme, wearDateLabel, wearMinute } from '../../common/wear-theme'
@@ -68,13 +69,16 @@ const CONNECTION_DELAY_MS = 800
 const STARTUP_THEME = resolveWearTheme(null)
 
 const LABELS = {
-  ru: { timetable: 'Расписание', study: 'Заметки', alerts: 'Сигналы', active: 'До конца урока', break: 'Перемена',
+  ru: { refresh: 'Обновите расписание', copy: 'Последняя копия', queued: 'План: в очереди', saved: 'План: обновление', review: 'Проверьте расписание', alarmDraft: 'Сигнал: проверьте статус',
+    timetable: 'Расписание', plan: 'План', study: 'Заметки', alerts: 'Сигналы', active: 'До конца урока', break: 'Перемена',
     upcoming: 'До начала урока', finished: 'Уроки закончились', empty: 'Сегодня уроков нет', closed: 'Сегодня занятий нет',
     next: 'Далее', room: 'Каб.', lesson: 'Урок', of: 'из', extra: 'Доп. урок' },
-  ro: { timetable: 'Orar', study: 'Notițe', alerts: 'Alerte', active: 'Până la final', break: 'Pauză',
+  ro: { refresh: 'Actualizează orarul', copy: 'Ultima copie', queued: 'Orar în așteptare', saved: 'Actualizare orar', review: 'Verifică orarul', alarmDraft: 'Verifică alarma',
+    timetable: 'Orar', plan: 'Orar', study: 'Notițe', alerts: 'Alerte', active: 'Până la final', break: 'Pauză',
     upcoming: 'Până la prima lecție', finished: 'Lecțiile s-au încheiat', empty: 'Nicio lecție azi', closed: 'Zi fără cursuri',
     next: 'Urmează', room: 'Sala', lesson: 'Lecția', of: 'din', extra: 'Lecție suplimentară' },
-  en: { timetable: 'Timetable', study: 'Notes', alerts: 'Alerts', active: 'Time left in class', break: 'Break',
+  en: { refresh: 'Refresh timetable', copy: 'Last saved copy', queued: 'Timetable queued', saved: 'Refreshing timetable', review: 'Check timetable', alarmDraft: 'Check pending alarm',
+    timetable: 'Timetable', plan: 'Classes', study: 'Notes', alerts: 'Alerts', active: 'Time left in class', break: 'Break',
     upcoming: 'Until first class', finished: 'Classes finished', empty: 'No classes today', closed: 'Classes closed today',
     next: 'Next', room: 'Room', lesson: 'Class', of: 'of', extra: 'Extra class' }
 }
@@ -95,10 +99,10 @@ export default {
   private: {
     theme: STARTUP_THEME, labels: LABELS.ru,
     appearanceReady: false, appearanceRevision: 0, lastDestinationTap: null, appearanceTimer: null, stopAppearanceRead: null, exitRequested: false,
-    dateLabel: '', clockLabel: '--:--', phaseLabel: '', subjectLabel: '',
+    dateLabel: '', lastCopy: false, clockLabel: '--:--', phaseLabel: '', subjectLabel: '',
     remainingLabel: '', nextTime: '', nextLabel: '', nextMeta: '', lessonsLabel: '', pressedControl: '',
     showProgress: false, progressPercent: 0,
-    phoneTimer: null, phoneLink: null, alarmCount: 0,
+    phoneTimer: null, phoneLink: null, alarmCount: 0, plan: null, preview: null, planStatus: '',
     week: {}, snapshot: null, timer: null, cacheTimer: null, active: false, generation: 0
   },
   onShow() {
@@ -123,8 +127,21 @@ export default {
       this.stopAppearanceRead = readWearAppearance(storage, (value, revision) => {
         if (current() && revision > this.appearanceRevision) this.applyAppearance(value, revision)
       }) || null
+      const { peekSavedSchedule, readSavedSchedule } = this.$app.$def.wearLinks()
       apply(peekSavedSchedule(this.$app))
       if (!storage) return
+      if (this.$app && this.$app.$def) {
+        const { watchWearPlan } = require('../../common/wear-retry')
+        this.plan = watchWearPlan(storage, this.$app, () => this.snapshot, (preview, status, _date, alarm) => {
+          if (!current()) return
+          this.planStatus = status === 'QUEUED' ? 'queued' : status === 'SAVED' ? 'saved' :
+            status ? 'review' : alarm ? 'alarmDraft' : ''
+          if (!this.preview && !preview) return
+          this.preview = preview
+          this.invalidateClockDay()
+          this.renderClock(new Date(Date.now()))
+        })
+      }
       readSavedSchedule(storage, snapshot => {
         if (!current()) return
         apply(snapshot)
@@ -152,6 +169,8 @@ export default {
     this.active = false
     this.releaseControl()
     this.stopPhoneLink()
+    if (this.plan) this.plan.stop()
+    this.plan = null
     clockStates.delete(this)
     if (clockGesture) clockGesture.reset()
     this.generation++
@@ -167,7 +186,8 @@ export default {
   applySchedule(snapshot) {
     if (!snapshot || (this.snapshot && snapshot.revision <= this.snapshot.revision)) return
     this.snapshot = snapshot
-    rememberSchedule(this.$app, snapshot)
+    this.$app.$def.wearLinks().rememberSchedule(this.$app, snapshot)
+    if (this.plan) this.plan.refresh()
     this.invalidateClockDay()
     if (!this.appearanceReady || snapshot.revision > this.appearanceRevision) {
       this.applyAppearance(snapshot.value, snapshot.revision)
@@ -202,6 +222,10 @@ export default {
           () => { if (current()) { try { require('@system.vibrator').vibrate({ mode: 'short' }) } catch (_) {} } },
           this.$app
         )
+        if (this.plan) {
+          const { sharedInterconnect } = require('../../common/interconnect-hub')
+          this.plan.connect(() => sharedInterconnect(() => require('@system.interconnect'), this.$app))
+        }
       } catch (_) {}
     }, CONNECTION_DELAY_MS)
   },
@@ -261,7 +285,8 @@ export default {
       const snapshot = this.snapshot
       cache.localDayStart = localDayStart
       cache.dayOfMonth = dayOfMonth
-      cache.phoneDay = snapshot && snapshot.value.days.find(day => day.date === date)
+      cache.phoneDay = this.preview && this.preview.date === date ? this.preview :
+        snapshot && snapshot.value.days.find(day => day.date === date)
       cache.lessons = snapshot ? (cache.phoneDay ? cache.phoneDay.lessons : EMPTY_DAY) :
         editedDay(this.week, now.getDay() || 7)
     }
@@ -288,7 +313,9 @@ export default {
   renderClockPhase(state, phoneDay) {
     const current = state.lesson
     const next = state.next
-    this.phaseLabel = this.labels[phoneDay && phoneDay.closed && state.phase === 'empty' ? 'closed' : state.phase]
+    this.lastCopy = !!(this.snapshot && !phoneDay)
+    this.phaseLabel = this.lastCopy ? this.labels.refresh :
+      this.labels[phoneDay && phoneDay.closed && state.phase === 'empty' ? 'closed' : state.phase]
     this.subjectLabel = current ? current.subject : ''
     this.nextTime = next ? wearMinute(next.start) : ''
     this.nextLabel = next ? next.subject : ''
@@ -336,34 +363,36 @@ export default {
 </script>
 
 <style>
+/* 168×240: 48 clock + 4 gap + 108 current + 4 gap + 34 next + 42 controls. */
 .screen { width: 100%; height: 100%; flex-direction: column; background-color: #000000; }
-.body { width: 100%; flex: 1; padding: 0px 10px 5px; flex-direction: column; }
+.body { width: 100%; flex: 1; padding: 4px 10px 0px; flex-direction: column; }
 .content { width: 100%; flex: 1; flex-direction: column; }
-.clock-heading { width: 100%; height: 53px; padding: 3px 10px 4px; flex-shrink: 0; background-color: #000000; }
-.clock-row { width: 100%; height: 46px; flex-direction: column; align-items: center; }
+.clock-heading { width: 100%; height: 48px; padding: 3px 10px; flex-shrink: 0; background-color: #000000; }
+.clock-row { width: 100%; height: 42px; flex-direction: column; align-items: center; }
 .date { color: #C4C4C4; width: 100%; font-size: 10px; line-height: 13px; lines: 1; text-align: center; text-overflow: ellipsis; }
-.clock { color: #FFFFFF; width: 100%; height: 33px; flex-shrink: 0; font-size: 26px; line-height: 33px; font-weight: bold; lines: 1; text-align: center; }
-.current { width: 100%; padding: 5px 9px; border-radius: 13px; flex-direction: column; flex-shrink: 0; }
-.phase-row { width: 100%; align-items: center; }
-.signal { width: 5px; height: 5px; border-radius: 2px; margin-right: 5px; flex-shrink: 0; }
-.phase { flex: 1; min-width: 0px; font-size: 11px; line-height: 14px; lines: 1; text-overflow: ellipsis; font-weight: bold; }
-.phase-idle { font-size: 16px; line-height: 20px; lines: 2; }
-.remaining { width: 100%; font-size: 35px; font-weight: bold; line-height: 39px; lines: 1; }
-.remaining-long { font-size: 28px; }
-.lesson-progress { width: 100%; stroke-width: 3px; margin-top: 2px; flex-shrink: 0; }
-.subject { width: 100%; font-size: 15px; line-height: 16px; font-weight: bold; lines: 2; text-overflow: ellipsis; margin-top: 4px; }
-.detail { width: 100%; font-size: 9px; line-height: 11px; lines: 1; text-overflow: ellipsis; margin-top: 2px; }
-.next { width: 100%; padding: 3px 8px; margin-top: 4px; border-radius: 9px; align-items: center; flex-shrink: 0; }
+.clock { color: #FFFFFF; width: 100%; height: 29px; flex-shrink: 0; font-size: 26px; line-height: 29px; font-weight: bold; lines: 1; text-align: center; }
+.current { width: 100%; flex: 1; padding: 4px 8px; border-radius: 12px; flex-direction: column; justify-content: center; }
+.eyebrow { width: 100%; font-size: 11px; line-height: 14px; lines: 1; text-align: center; margin-bottom: 4px; }
+.phase-row { width: 100%; align-items: center; justify-content: center; }
+.signal { width: 5px; height: 5px; border-radius: 3px; margin-right: 5px; flex-shrink: 0; }
+.phase { font-size: 11px; line-height: 14px; lines: 1; text-overflow: ellipsis; font-weight: bold; text-align: center; }
+.phase-idle { width: 100%; font-size: 17px; line-height: 21px; lines: 3; }
+.remaining { width: 100%; font-size: 35px; font-weight: bold; line-height: 37px; lines: 1; text-align: center; }
+.remaining-long { font-size: 24px; }
+.lesson-progress { width: 100%; height: 3px; stroke-width: 3px; margin-top: 1px; flex-shrink: 0; }
+.subject { width: 100%; font-size: 13px; line-height: 15px; font-weight: bold; lines: 2; text-align: center; text-overflow: ellipsis; margin-top: 2px; }
+.detail { width: 100%; font-size: 10px; line-height: 12px; lines: 1; text-align: center; text-overflow: ellipsis; margin-top: 1px; }
+.next { width: 100%; height: 34px; padding: 3px 8px; margin-top: 4px; border-radius: 10px; align-items: center; flex-shrink: 0; }
 .next-details { flex: 1; min-width: 0px; flex-direction: column; }
-.next-label { width: 100%; font-size: 8px; line-height: 10px; lines: 1; text-overflow: ellipsis; }
-.next-title { width: 100%; font-size: 10px; line-height: 12px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
-.next-time { width: 31px; margin-left: 4px; flex-shrink: 0; font-size: 10px; font-weight: bold; lines: 1; text-align: right; }
-.actions { width: 100%; margin-top: 3px; flex-shrink: 0; }
-.action-row { width: 100%; flex-direction: row; }
-.timetable { flex: 1; }
-.compact { width: 42px; margin-left: 4px; flex-shrink: 0; }
-.button { height: 28px; border-radius: 9px; justify-content: center; align-items: center; }
-.label { font-size: 10px; font-weight: bold; lines: 1; }
+.next-label { width: 100%; font-size: 10px; line-height: 13px; lines: 1; text-overflow: ellipsis; }
+.next-title { width: 100%; font-size: 12px; line-height: 15px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.next-time { width: 32px; margin-left: 4px; flex-shrink: 0; font-size: 11px; line-height: 14px; font-weight: bold; lines: 1; text-align: right; }
+.actions { width: 100%; height: 42px; padding: 6px 0px; flex-shrink: 0; }
+.action-row { width: 100%; height: 30px; flex-direction: row; }
+.timetable { flex: 1; min-width: 0px; }
+.compact { width: 48px; margin-left: 4px; flex-shrink: 0; }
+.button { height: 30px; flex-direction: column; border-radius: 10px; justify-content: center; align-items: center; }
+.label, .alarm-count { width: 100%; font-size: 10px; line-height: 13px; font-weight: bold; lines: 1; text-align: center; text-overflow: ellipsis; }
 .pressed { transform: translateY(1px); animation-name: pressDown; animation-duration: 90ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
 .lesson-reveal { animation-name: lessonReveal; animation-duration: 230ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
 .actions-reveal { animation-name: actionsReveal; animation-duration: 260ms; animation-timing-function: ease-out; animation-iteration-count: 1; }

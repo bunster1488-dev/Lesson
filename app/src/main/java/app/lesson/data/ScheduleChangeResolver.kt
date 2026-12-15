@@ -53,12 +53,15 @@ object ScheduleChangeResolver {
                 "CANCELLED" -> { cancelledThrough = change.throughLessonNumber; removed += lesson.id }
                 "REPLACEMENT" -> {
                     val oldSubject = subjects.firstOrNull { it.id == lesson.subjectId }
-                    val newName = change.replacementSubject.ifBlank { oldSubject?.name.orEmpty() }
-                    replacementsByLesson[lesson.id] = SubjectEntity(
-                        id = 0,
-                        name = newName,
-                        color = oldSubject?.color ?: 0xFFE7E7E9.toInt()
-                    )
+                    // Background alarm calculations can omit the subject catalog.
+                    val newName = change.replacementSubject.ifBlank { oldSubject?.name }
+                    if (newName != null) {
+                        replacementsByLesson[lesson.id] = SubjectEntity(
+                            id = 0,
+                            name = newName,
+                            color = oldSubject?.color ?: 0xFFE7E7E9.toInt()
+                        )
+                    }
                     effective += lesson.copy(room = change.room.ifBlank { lesson.room }, teacher = change.teacher.ifBlank { lesson.teacher })
                     changedIds += lesson.id
                 }

@@ -20,16 +20,18 @@ import java.util.Locale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lesson.data.TemporaryBellOverrideEntity
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun SettingsScreen(
     p: Preferences,
     onChange: (Preferences) -> Unit,
@@ -88,7 +90,7 @@ import java.time.LocalDate
         query = next
         scope.launch { scroll.scrollTo(0) }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    SettingsViewport(scroll, search = {
         LessonTextField(
             value = query, onValueChange = ::search,
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -101,14 +103,11 @@ import java.time.LocalDate
             }) else null,
             singleLine = true,
         )
-        Column(
-            Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (sections.none { it.matches(query) }) {
-                Text(w.t("No matching settings", "Ничего не найдено", "Nu s-au găsit setări"),
-                    modifier = Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    }) {
+        if (sections.none { it.matches(query) }) {
+            Text(w.t("No matching settings", "Ничего не найдено", "Nu s-au găsit setări"),
+                modifier = Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         SettingsGroup(sections[0], query) {
         GradeScalePicker(p.gradeScale) { onChange(p.copy(gradeScale = it)) }
         LessonTextField(
@@ -314,7 +313,7 @@ import java.time.LocalDate
                 }
             }
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        AdaptiveSettingsPair {
             LessonTextField(value=shortLessonMinutes,onValueChange={shortLessonMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Lesson min","Урок, мин","Lecție, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
             LessonTextField(value=shortBreakMinutes,onValueChange={shortBreakMinutes=it.filter(Char::isDigit).take(3)},modifier=Modifier.weight(1f),singleLine=true,label={Text(w.t("Break min","Перемена, мин","Pauză, min"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
         }
@@ -381,7 +380,56 @@ import java.time.LocalDate
                 )
             }
         }
+    }
+}
+
+// LessonApp already applies Scaffold's system bars and hides the dock on this page.
+internal fun settingsKeyboardInset(ime: WindowInsets, scaffold: WindowInsets) =
+    ime.only(WindowInsetsSides.Bottom).exclude(scaffold)
+
+internal fun settingsPinSearch(height: Dp, fontScale: Float): Boolean =
+    height >= 88.dp + 88.dp * fontScale.coerceAtLeast(1f)
+
+@Composable
+private fun SettingsViewport(scroll: ScrollState, search: @Composable () -> Unit, content: @Composable () -> Unit) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(settingsKeyboardInset(WindowInsets.ime, ScaffoldDefaults.contentWindowInsets))
+            .padding(horizontal = 20.dp),
+    ) {
+        // A pinned label, edit box and the last multiline action must fit together.
+        // Otherwise scroll the search field too, without nesting two scrolling columns.
+        val pinned = settingsPinSearch(maxHeight, LocalDensity.current.fontScale)
+        val page = if (pinned) Modifier.fillMaxSize() else Modifier.fillMaxSize().verticalScroll(scroll)
+        Column(page) {
+            search()
+            val body = if (pinned) Modifier.weight(1f).verticalScroll(scroll) else Modifier
+            Column(body.fillMaxWidth().padding(bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                content()
+            }
         }
+    }
+}
+
+private val SettingsPairGap = 10.dp
+
+internal fun settingsPairColumns(width: Dp, fontScale: Float): Int {
+    // Each field label has two 12 dp insets. Scale the text budget, not the insets.
+    val field = 24.dp + 92.dp * fontScale.coerceAtLeast(1f)
+    return if (width >= field * 2 + SettingsPairGap) 2 else 1
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AdaptiveSettingsPair(content: @Composable FlowRowScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = settingsPairColumns(maxWidth, LocalDensity.current.fontScale),
+            horizontalArrangement = Arrangement.spacedBy(SettingsPairGap),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
     }
 }
 

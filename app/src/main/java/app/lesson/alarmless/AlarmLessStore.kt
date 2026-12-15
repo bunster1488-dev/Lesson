@@ -15,16 +15,22 @@ import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class AlarmChangeStatus { SCHEDULED, SAVED, ACCESS_REQUIRED, CONFLICT, INVALID }
 internal data class AlarmChange(val status: AlarmChangeStatus, val alarm: AlarmLessEntity? = null, val next: Long? = null)
+internal enum class WearAlarmEditResult { OK, CONFLICT, INVALID, ACCESS_REQUIRED, SHARING_OFF }
+private class RollbackWearEdit(val result: WearAlarmEditResult) : RuntimeException()
 
 class AlarmLessStore internal constructor(
     private val context: Context,
@@ -48,6 +54,93 @@ class AlarmLessStore internal constructor(
         system.access() == AlarmAccess.READY && !system.channelDisabled(AlarmMode.NORMAL.name)
     suspend fun allAlarms(): List<AlarmLessEntity> = dao.alarms()
     suspend fun activeAlarms(): List<AlarmOccurrenceEntity> = dao.activeAlarms()
+
+    internal suspend fun wearEditOccurrence(alarm: AlarmLessEntity): AlarmOccurrenceEntity? = lock.withLock {
+        if (alarm.revision == Long.MAX_VALUE || dao.alarm(alarm.id) != alarm) return@withLock null
+        editableOccurrence(alarm, ZoneId.systemDefault())
+    }
+
+    private suspend fun editableOccurrence(alarm: AlarmLessEntity, zone: ZoneId): AlarmOccurrenceEntity? {
+        if (!alarm.enabled || alarm.mode != AlarmMode.NORMAL.name || alarm.daysMask != 0 ||
+            alarm.revision <= 0 || !validAlarmStructure(alarm)) return null
+        val day = LocalDate.ofEpochDay(alarm.dateEpochDay ?: return null)
+        val local = day.atTime(alarm.minuteOfDay / 60, alarm.minuteOfDay % 60)
+        val offset = zone.rules.getValidOffsets(local).singleOrNull() ?: return null
+        return dao.openOccurrences(alarm.id).singleOrNull()?.takeIf {
+            it.state == AlarmOccurrenceEntity.PENDING && !it.snoozed && it.firedAt == null &&
+                it.alarmRevision == alarm.revision && it.scheduledAt == local.toInstant(offset).toEpochMilli() &&
+                it.scheduledAt > System.currentTimeMillis() && isAlarmId(it.id)
+        }
+    }
+
+    /** Time-only CAS. The replacement occurrence doubles as a durable receipt for a lost ACK. */
+    internal suspend fun rescheduleFromWear(
+        alarmId: String, baseRevision: Long, editOccurrenceId: String, requestId: String, target: LocalDateTime,
+        sharingAllowed: () -> Boolean,
+    ): WearAlarmEditResult = lock.withLock {
+        if (!sharingAllowed()) return@withLock WearAlarmEditResult.SHARING_OFF
+        if (baseRevision !in 1L until Long.MAX_VALUE) return@withLock WearAlarmEditResult.CONFLICT
+        val receipt = UUID.nameUUIDFromBytes(
+            "wear:ALARM_UPDATE:1:$requestId:$alarmId:$baseRevision:$editOccurrenceId:$target".toByteArray(Charsets.UTF_8),
+        ).toString()
+        // A disconnect may lose the ACK, but must not interrupt the OS/Room handover.
+        withContext(NonCancellable) {
+            var provisional: AlarmOccurrenceEntity? = null
+            var obsolete: AlarmOccurrenceEntity? = null
+            val result = try {
+                database.withTransaction {
+                    val zone = ZoneId.systemDefault()
+                    val alarm = dao.alarm(alarmId) ?: return@withTransaction WearAlarmEditResult.CONFLICT
+                    val pending = editableOccurrence(alarm, zone) ?: return@withTransaction WearAlarmEditResult.CONFLICT
+                    if (alarm.revision == baseRevision + 1 && pending.id == receipt) {
+                        return@withTransaction if (canDeliverStandardAlarm()) WearAlarmEditResult.OK
+                            else WearAlarmEditResult.ACCESS_REQUIRED
+                    }
+                    if (alarm.revision != baseRevision || pending.id != editOccurrenceId) {
+                        return@withTransaction WearAlarmEditResult.CONFLICT
+                    }
+                    val offset = zone.rules.getValidOffsets(target).singleOrNull()
+                        ?: return@withTransaction WearAlarmEditResult.INVALID
+                    val at = target.toInstant(offset).toEpochMilli()
+                    if (target.year !in 2000..2200 || target.second != 0 || target.nano != 0 ||
+                        at <= System.currentTimeMillis() || at == pending.scheduledAt) {
+                        return@withTransaction WearAlarmEditResult.INVALID
+                    }
+                    if (!canDeliverStandardAlarm()) return@withTransaction WearAlarmEditResult.ACCESS_REQUIRED
+                    val updated = alarm.copy(
+                        revision = baseRevision + 1, dateEpochDay = target.toLocalDate().toEpochDay(),
+                        minuteOfDay = target.hour * 60 + target.minute,
+                    )
+                    val replacement = AlarmOccurrenceEntity(
+                        id = receipt, alarmId = alarm.id, alarmRevision = updated.revision,
+                        scheduledAt = at, localEpochDay = updated.dateEpochDay,
+                    )
+                    dao.saveAlarm(updated)
+                    dao.saveOccurrence(replacement)
+                    // fire() takes the same lock. The old OS alarm remains armed until commit;
+                    // either receiver can only see a committed row with its own occurrence ID.
+                    if (!sharingAllowed()) throw RollbackWearEdit(WearAlarmEditResult.SHARING_OFF)
+                    val cutoff = System.currentTimeMillis() + 1_000L
+                    if (zone != ZoneId.systemDefault() || pending.scheduledAt <= cutoff) {
+                        throw RollbackWearEdit(WearAlarmEditResult.CONFLICT)
+                    }
+                    if (at <= cutoff) throw RollbackWearEdit(WearAlarmEditResult.INVALID)
+                    provisional = replacement
+                    if (!system.schedule(updated, replacement)) throw RollbackWearEdit(WearAlarmEditResult.ACCESS_REQUIRED)
+                    dao.removePending(pending.id)
+                    obsolete = pending
+                    WearAlarmEditResult.OK
+                }
+            } catch (failure: Throwable) {
+                provisional?.let { runCatching { system.cancel(it) } }
+                if (failure is RollbackWearEdit) return@withContext failure.result
+                throw failure
+            }
+            obsolete?.let { runCatching { system.cancel(it) } }
+            result
+        }
+    }
+
     internal suspend fun backupSnapshot(): AlarmLessBackup.Snapshot = lock.withLock {
         database.withTransaction { AlarmLessBackup.Snapshot(dao.alarms(), dao.deckSubjects()) }
     }

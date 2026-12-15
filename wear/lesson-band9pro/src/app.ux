@@ -1,3 +1,40 @@
 <script>
-export default {}
+// Each page has a separate JS bundle. Keep transport code in one app factory,
+// but let each visible page own its sessions and stop them on hide.
+let links
+let ui
+export default {
+  // Share code, never the calling screen's storage, file wrapper or session.
+  // Only the page creates a preview/link and cancels its own reader on hide.
+  wearUi() {
+    if (!ui) {
+      const { keyboardTiles, nextLanguage, nineKeyRows, qwertyRows } = require('./common/chat-keyboard')
+      const { newRequestId, openDeviceLink } = require('./common/device-link')
+      const { createStudyPhotoCache } = require('./common/wear-study')
+      const { readPageAppearance } = require('./common/wear-appearance')
+      const { resolveWearTheme } = require('./common/wear-theme')
+      ui = { keyboardTiles, nextLanguage, nineKeyRows, qwertyRows, newRequestId, openDeviceLink,
+        createStudyPhotoCache, readWearAppearance: readPageAppearance, resolveWearTheme }
+    }
+    return ui
+  },
+  wearLinks() {
+    if (!links) {
+      const { openScheduleLink, peekSavedSchedule, readSavedSchedule, rememberSchedule } = require('./common/schedule-link')
+      links = {
+        openScheduleLink, peekSavedSchedule, readSavedSchedule, rememberSchedule,
+        openChatLink(load, state, report, options) {
+          const chat = require('./common/chat-link')
+          return chat.openChatLink(load, state, report, {
+            ...options, chatStore: chat.sharedChatStore(options.storage)
+          })
+        },
+        openQueuedChat(load, storage) {
+          return require('./common/chat-link').openQueuedChat(load, storage)
+        }
+      }
+    }
+    return links
+  }
+}
 </script>

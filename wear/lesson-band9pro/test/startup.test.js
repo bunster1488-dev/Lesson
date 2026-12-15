@@ -18,6 +18,10 @@ function loadScheduleWithoutFlatMap() {
   return context.module.exports
 }
 
+function atNoon(day) {
+  return class extends Date { constructor(value = day + 'T12:00:00') { super(value) } }
+}
+
 function loadPage(name, overrides = {}) {
   const source = readFileSync(new URL('../src/pages/' + name + '/index.ux', 'file://' + __filename), 'utf8')
   const script = source.split('<script>')[1].split('</script>')[0]
@@ -29,6 +33,7 @@ function loadPage(name, overrides = {}) {
     ...wearAppearance,
     ...require('../src/common/clock-gesture'),
     ...scheduleEditing,
+    unchangedEdit: require('../src/common/wear-outbox').unchangedEdit,
     qwertyRows,
     keyboardTiles,
     nextLanguage,
@@ -52,6 +57,7 @@ function loadPage(name, overrides = {}) {
   if (name === 'clock') {
     const load = context.require
     context.require = module => {
+      if (module === '../../common/wear-retry') return { watchWearPlan() { return null } }
       if (module === '@system.storage') return context.storage
       if (module === '@system.router') return context.router
       return load(module)
@@ -61,12 +67,12 @@ function loadPage(name, overrides = {}) {
     const load = context.require
     context.require = module => {
       if (module === '../../common/interconnect-hub') return { sharedInterconnect: context.sharedInterconnect }
-      if (module === '../../common/chat-link') return { openQueuedChat: context.openQueuedChat }
+      if (module === '../../common/wear-retry') return { watchWearPlan() { return null } }
       return load(module)
     }
   }
   vm.runInNewContext(script, context)
-  return Object.assign(context.page, context.page.private)
+  return Object.assign(context.page, context.page.private, { $app: { $def: { wearLinks: () => context, wearUi: () => context } } })
 }
 
 test('turning off reminder repeats needs a second tap and back cancels confirmation', () => {
@@ -150,7 +156,7 @@ test('math operators stay visible on the nine-key layout and a formula reaches r
     sharedChatStore() { return {} },
   })
   const template = readFileSync(join(__dirname, '../src/pages/chat/index.ux'), 'utf8').split('</template>')[0]
-  assert.match(template, /onclick="insert\('\+'\)"[\s\S]*onclick="insert\('-'\)"[\s\S]*123\+[\s\S]*dialRows/)
+  assert.match(template, /op in \[\{ id: '\+' \}, \{ id: '-' \}, \{ id: 'symbols' \}[\s\S]*insert\(op\.id, evt\)[\s\S]*123\+[\s\S]*dialRows/)
   page.onInit()
   page.openNineKey()
   page.dialKey('2')
@@ -200,6 +206,91 @@ test('every question offers input methods and switching preserves text with an A
   assert.equal(page.draft, '2+')
 })
 
+function languageChat(overrides = {}) {
+  let start
+  const page = loadPage('chat', {
+    ACTIONS, createChatState, validQuestionDraft, nineKeyRows,
+    sharedChatStore() { return {} },
+    setTimeout(fn, delay) { if (delay === 600) start = fn; return 1 },
+    openChatLink() { return { stop() {} } },
+    openDeviceLink() { return { request() {}, stop() {} } },
+    newRequestId() { return 'test' },
+    ...overrides
+  })
+  page.onInit()
+  page.onShow()
+  start()
+  return page
+}
+
+test('chat startup uses the same empty-profile language as Clock even on en-US firmware', () => {
+  const clock = loadPage('clock')
+  assert.equal(clock.theme.language, 'ru')
+  for (const language of ['en-US', 'ro-MD', 'ru-RU', 'zh-CN', undefined]) {
+    const page = languageChat({ configuration: { getLocale: () => ({ language }) } })
+    assert.equal(page.uiLanguage, clock.theme.language, language)
+    assert.equal(page.theme.language, clock.theme.language)
+    assert.equal(page.labels.title, 'ИИ-чат')
+    assert.equal(page.languageLabel, 'RU')
+    page.onDestroy()
+  }
+})
+
+test('chat startup honors stored appearance, newer snapshots and phone UI without changing a manual keyboard', () => {
+  const titles = { ru: 'ИИ-чат', ro: 'Chat IA', en: 'AI Chat' }
+  for (const language of Object.keys(titles)) {
+    let onSnapshot
+    const cached = { revision: 4, appearance: { language, theme: 'amoled', reducedMotion: true } }
+    const page = languageChat({
+      storage: { get({ key, success }) { if (key === 'lesson-wear-appearance-v1') success(JSON.stringify(cached)) } },
+      readSavedSchedule(_, done) {
+        done({ revision: 3, value: { appearance: { language: nextLanguage(language), theme: 'light' } } })
+      },
+      openChatLink(load, state, render, options) {
+        onSnapshot = options.scheduleSnapshot
+        return { stop() {} }
+      }
+    })
+    assert.equal(page.labels.title, titles[language])
+    assert.equal(page.theme.mode, 'amoled')
+    assert.equal(page.theme.reducedMotion, true)
+    page.openComposer()
+    page.setDraft('aș 2+3')
+    page.switchLanguage()
+    const chosen = page.language
+    const newer = nextLanguage(chosen)
+    onSnapshot({ revision: 5, value: { appearance: { language: newer, theme: 'dark' } } })
+    assert.equal(page.labels.title, titles[newer])
+    page.render({ ...createChatState(), phoneLanguage: language })
+    assert.equal(page.labels.title, titles[language])
+    assert.equal(page.language, chosen)
+    assert.equal(page.draft, 'aș 2+3')
+    page.onHide()
+    onSnapshot({ revision: 6, value: { appearance: { language: newer, theme: 'light' } } })
+    assert.equal(page.labels.title, titles[language])
+  }
+})
+
+test('chat startup ignores late cached preferences after a phone reply or page hide', () => {
+  let resolve
+  let saved
+  let stopped = 0
+  const page = languageChat({
+    readWearAppearance(_, callback) { resolve = callback; return () => stopped++ },
+    readSavedSchedule(_, callback) { saved = callback }
+  })
+  page.render({ ...createChatState(), phoneLanguage: 'ro' })
+  resolve({ appearance: { language: 'en', theme: 'light' } }, 7)
+  saved({ revision: 8, value: { appearance: { language: 'ru', theme: 'dark' } } })
+  assert.equal(page.uiLanguage, 'ro')
+  assert.equal(page.theme.mode, 'dark')
+  page.onHide()
+  page.onDestroy()
+  assert.equal(stopped, 1)
+  resolve({ appearance: { language: 'en', theme: 'light' } }, 9)
+  assert.equal(page.theme.mode, 'dark')
+})
+
 test('the chat menu and its starters follow the phone, independently of a manual keyboard layout', () => {
   const page = loadPage('chat', {
     ACTIONS, createChatState, validQuestionDraft, keyboardTiles, nextLanguage, nineKeyRows,
@@ -207,7 +298,7 @@ test('the chat menu and its starters follow the phone, independently of a manual
     configuration: { getLocale: () => ({ language: 'zh-CN' }) }
   })
   page.onInit()
-  assert.equal(page.labels.newChat, 'New chat')
+  assert.equal(page.labels.newChat, 'Новый чат')
   page.render({ ...createChatState(), phoneLanguage: 'ru' })
   assert.equal(page.labels.starters, 'Начать с подсказки')
   assert.equal(page.starters[0].value, 'Что такое')
@@ -226,6 +317,7 @@ test('the nine-key mode opens the letter chooser over the selected row and can d
     configuration: { getLocale: () => ({ language: 'ro-RO' }) }
   })
   page.onInit()
+  page.render({ ...createChatState(), phoneLanguage: 'ro' })
   page.openNineKey()
   assert.equal(page.keyboardMode, 'dial')
   assert.deepEqual(page.dialRows.map(row => row.keys.map(key => key.number).join('')), ['123', '456', '789'])
@@ -589,7 +681,7 @@ test('timetable shows seven days and links to diagnostics without loading XMS or
   const saved = JSON.stringify({ 5: [{ day: 5, subject: 'Мой предмет', start: 620, end: 665 }] })
   const source = readFileSync(join(__dirname, '../src/pages/timetable/index.ux'), 'utf8')
   const actions = source.split('</template>')[0].match(/onclick="[^"]+"/g)
-  assert.deepEqual(actions, ['onclick="previousDay"', 'onclick="nextDay"',
+  assert.deepEqual(actions, ['onclick="previousDay"', 'onclick="nextDay"', 'onclick="dismissEdit"',
     'onclick="back"', 'onclick="addLesson"', 'onclick="openLink"'])
   let destination
   const page = loadPage('timetable', {
@@ -654,6 +746,47 @@ test('timetable first renders the locally saved editable day and palette before 
   assert.equal(xmsStarts, 1)
 })
 
+for (const synced of [false, true]) for (const manual of [false, true]) for (const wake of [false, true]) {
+  const mode = [synced ? 'snapshot' : 'fallback', manual ? 'manual' : 'today', wake ? 'return' : 'midnight']
+  test('timetable rollover: ' + mode.join(' / '), () => {
+    let now = new Date(2026, 11, 8, 9, 5).getTime()
+    const days = Array.from({ length: 7 }, (_, i) => ({
+      date: '2026-12-' + String(i + 7).padStart(2, '0'), lessons: []
+    }))
+    const timers = new Map()
+    const page = loadPage('timetable', {
+      Date: class extends Date { constructor(value = now) { super(value) } },
+      readSavedSchedule(_, done) {
+        done(synced ? { revision: 28, value: { days, appearance: { language: 'ro' } } } : null)
+      },
+      setTimeout(fn) { timers.set(fn, fn); return fn },
+      clearTimeout(id) { timers.delete(id) }
+    })
+    page.onInit()
+    page.onShow()
+    if (manual) page.previousDay()
+    const before = page.dayLabel
+    assert.equal(page.day, manual ? 1 : 2)
+    if (wake) {
+      page.onHide()
+      now = new Date(2026, 11, 9, 9, 5).getTime()
+      page.onShow()
+    } else {
+      now = new Date(2026, 11, 9, 0, 0, 0, 100).getTime()
+      const tick = timers.get(page.midnight)
+      timers.delete(page.midnight)
+      tick()
+    }
+    assert.equal(page.dayLabel, manual ? before : synced ? 'Miercuri' : 'Среда')
+    assert.equal(page.day, manual ? 1 : 3)
+    assert.equal(page.browsed, manual)
+    if (synced) assert.equal(page.selectedDate, manual ? '2026-12-07' : '2026-12-09')
+    else assert.ok(page.rows[0].rowKey.startsWith(page.day + ':'))
+    page.onDestroy()
+    assert.equal(timers.size, 0)
+  })
+}
+
 test('timetable delegates vertical scrolling to the native list and leaves system back available', () => {
   const source = readFileSync(join(__dirname, '../src/pages/timetable/index.ux'), 'utf8')
   const template = source.split('</template>')[0]
@@ -662,7 +795,7 @@ test('timetable delegates vertical scrolling to the native list and leaves syste
   assert.doesNotMatch(template, /@swipe|onswipe|ontouchmove/)
   assert.doesNotMatch(source, /onBackPress/)
   assert.match(template, /class="header"[^>]*background-color: \{\{ theme.background \}\}[\s\S]*<\/div>\s*<list/)
-  assert.match(template, /<list id="lessonScroll" class="lessons" bounces="false">\s*<list-item type="lesson" class="lesson-item" for="\{\{ rows \}\}" tid="rowKey" onlongpress="editLesson\(\$item.rowKey\)"/)
+  assert.match(template, /<list id="lessonScroll" class="lessons" bounces="false">\s*<list-item type="pending"[^>]*if="\{\{ planState \}\}"[\s\S]*?<list-item type="review"[^>]*if="\{\{ reviewable \}\}" onclick="dismissEdit"[\s\S]*?<list-item type="lesson" class="lesson-item" for="\{\{ rows \}\}" tid="rowKey" onlongpress="editLesson\(\$item.rowKey\)"/)
   assert.match(template, /<list-item type="edit-note"[\s\S]*<\/list>\s*<div class="footer"[^>]*background-color: \{\{ theme.background \}\}/)
   const [, headerHeight] = source.match(/\.header \{ width: 100%; height: (\d+)px;/)
   const [, viewportHeight] = source.match(/\.lessons \{ width: 100%; height: (\d+)px;/)
@@ -708,7 +841,7 @@ test('timetable starts automatic sync, keeps received rows and yields the listen
   const events = []
   let start
   let report
-  const page = loadPage('timetable', {
+  const page = loadPage('timetable', { Date: atNoon('2026-12-05'),
     setTimeout(callback) { start = callback; return 1 },
     openScheduleLink(_storage, _interconnect, listener, _study, _cached, automatic) {
       assert.equal(automatic, true)
@@ -1003,7 +1136,7 @@ test('timetable exposes dated changes and only routes editable days and rows', (
   assert.match(template, /<list-item type="lesson" [^>]*tid="rowKey"[^>]*onlongpress="editLesson\(\$item\.rowKey\)"/)
   assert.doesNotMatch(template, /onclick="editLesson/)
   const routes = []
-  const page = loadPage('timetable', { router: { push(value) { routes.push(JSON.stringify(value)) } } })
+  const page = loadPage('timetable', { Date: atNoon('2026-12-05'), router: { push(value) { routes.push(JSON.stringify(value)) } } })
   page.onInit()
   page.addLesson()
   page.editLesson('619')
@@ -1043,7 +1176,7 @@ test('the band editor selects real numbered slots and previews or cancels the mo
   ]
   const date = '2026-12-05'
   const snapshot = { checksum: '12345678', value: { days: [{ date, editable: true, lessons }] } }
-  const page = loadPage('edit', {
+  const page = loadPage('edit', { Date: atNoon(date),
     readSavedSchedule(_storage, callback) { callback(snapshot) }
   })
   page.date = date
@@ -1086,7 +1219,7 @@ test('a long hold opens only eligible extra classes on a school-protected day an
     { number: 3, subject: 'Robotics', start: 640, end: 680, extra: true }
   ] }
   const snapshot = { checksum: '12345678', value: { scheduleEdit: true, days: [day] } }
-  const timetable = loadPage('timetable', { router: { push(value) { routes.push(JSON.stringify(value)) } } })
+  const timetable = loadPage('timetable', { Date: atNoon(date), router: { push(value) { routes.push(JSON.stringify(value)) } } })
   timetable.snapshot = snapshot
   timetable.setDay(1)
   assert.equal(timetable.editable, false)
@@ -1100,7 +1233,7 @@ test('a long hold opens only eligible extra classes on a school-protected day an
   timetable.editLesson(timetable.rows[1].rowKey)
   const params = JSON.parse(routes[0]).params
   assert.deepEqual(params, { date, row: '19', kind: 'extra' })
-  const editor = loadPage('edit', { readSavedSchedule(_storage, callback) { callback(snapshot) } })
+  const editor = loadPage('edit', { Date: atNoon(date), readSavedSchedule(_storage, callback) { callback(snapshot) } })
   Object.assign(editor, params)
   editor.onShow()
   assert.equal(editor.view, 'menu')
@@ -1108,7 +1241,14 @@ test('a long hold opens only eligible extra classes on a school-protected day an
   assert.match(editor.feedback, /Обновите Lesson/)
   editor.startDetails()
   editor.review()
+  assert.equal(editor.confirmation, null)
+  assert.equal(editor.feedback, editor.labels.unchanged)
+  editor.showTime('end')
+  editor.plus()
+  editor.applyTime()
+  editor.review()
   assert.equal(editor.confirmation.action, 'UPDATE_EXTRA')
+  assert.equal(editor.confirmation.end, 635)
   assert.equal(editor.repeatLabel, 'Разовое допзанятие.')
 
   timetable.snapshot = { value: { scheduleEdit: true, days: [{ ...day, closed: true, editLock: 'closed',
@@ -1123,13 +1263,16 @@ test('the band previews the shared subject scope for color changes and reset', (
   const date = '2026-12-05'
   const lesson = { editId: '1', repeat: 'WEEKLY', subject: 'History', start: 480, end: 520, color: '#bced8f' }
   const snapshot = { checksum: '12345678', value: { days: [{ date, editable: true, lessons: [lesson] }] } }
-  const page = loadPage('edit', { readSavedSchedule(_storage, callback) { callback(snapshot) } })
+  const page = loadPage('edit', { Date: atNoon(date), readSavedSchedule(_storage, callback) { callback(snapshot) } })
   page.date = date
   page.row = '1'
   page.onShow()
   page.showColors()
   assert.equal(page.palette.find(item => item.current).color, '#BCED8F')
   assert.match(page.labels.colorScope, /во всех уроках/)
+  page.chooseColor('#BCED8F')
+  assert.equal(page.confirmation, null)
+  assert.equal(page.feedback, page.labels.unchanged)
   page.chooseColor(page.palette[0].color)
   assert.equal(page.view, 'confirm')
   assert.equal(page.confirmation.action, 'COLOR')
@@ -1236,7 +1379,7 @@ test('scrollable QWERTY preserves standard rows, large key targets and the draft
   assert.equal(Math.floor((168 - 20 + Number(gap)) / (Number(width) + Number(gap))), 4)
   assert.ok(Math.floor((144 - 20 + Number(gap)) / (Number(width) + Number(gap))) >= 3)
   assert.match(source, /id="qwertyKeyboard" class="qwerty-scroll" scroll-x="true"/)
-  assert.match(source, /onclick="openQwerty"/)
+  assert.match(source, /method in \[[^\]]*id: 'qwerty'[\s\S]*case 'qwerty': return openQwerty\(evt\)/)
   const moves = []
   const page = loadPage('chat', {
     ACTIONS, createChatState, validQuestionDraft, keyboardTiles, nextLanguage, nineKeyRows,
@@ -1248,6 +1391,7 @@ test('scrollable QWERTY preserves standard rows, large key targets and the draft
     return { scrollBy({ left, behavior }) { moves.push([left, behavior]) } }
   }
   page.onInit()
+  page.render({ ...createChatState(), phoneLanguage: 'en' })
   page.openComposer()
   page.openQwerty()
   assert.equal(page.layoutRows.map(rowText).join('|'), expected.en.join('|'))
@@ -1358,7 +1502,7 @@ test('extra-class removal confirms the recurring scope and sends only its extra 
       { extra: true, extraEdit: { id: '4', repeat: 'WEEKLY' }, subject: 'Piano', start: 900, end: 945 }
     ]
   }] } }
-  const editor = loadPage('edit', { readSavedSchedule(_storage, callback) { callback(snapshot) } })
+  const editor = loadPage('edit', { Date: atNoon(date), readSavedSchedule(_storage, callback) { callback(snapshot) } })
   Object.assign(editor, { date, row: '4', kind: 'extra' })
   editor.onShow()
   editor.remove()

@@ -92,10 +92,11 @@ fun ProgressScreen(
             DateRangePicker(state = picker, modifier = Modifier.heightIn(max = 460.dp))
         }
     }
+    val dockClearance = lessonDockClearance() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         Modifier.fillMaxSize(),
         state = gradeListState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = maxOf(96.dp, dockClearance)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (grades.isNotEmpty()) item {

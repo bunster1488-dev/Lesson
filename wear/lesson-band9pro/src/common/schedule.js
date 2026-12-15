@@ -65,6 +65,11 @@ function dateKey(now) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
+// A dated phone snapshot is not a weekly template, even after its last day.
+function coversScheduleDate(snapshot, date) {
+  return !!(snapshot && snapshot.value.days.some(day => day.date === date))
+}
+
 function getScheduleState(schedule, now) {
   const dated = Array.isArray(schedule) && schedule.some(item => item && typeof item.date === 'string')
   const datedDay = dated ? validateDatedSchedule(schedule).find(item => item.date === dateKey(now)) : null
@@ -146,4 +151,4 @@ function editedDay(week, day) {
   return week[day] || DEFAULT_WEEKLY_SCHEDULE.filter(item => item.day === day)
 }
 
-module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, getLessonState, getLessonPhase, lessonProgress, dateKey, EDITED_WEEK_KEY, readEditedWeek, editedDay }
+module.exports = { DEFAULT_WEEKLY_SCHEDULE, validateSchedule, validateDatedSchedule, getScheduleState, getLessonState, getLessonPhase, lessonProgress, dateKey, coversScheduleDate, EDITED_WEEK_KEY, readEditedWeek, editedDay }

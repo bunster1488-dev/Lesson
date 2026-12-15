@@ -79,15 +79,51 @@ object LocalDocumentText {
         }
     }
 
-    internal suspend fun ocrPdfPage(context: Context, uri: Uri, pdfIndex: Int): String? =
-        ocrPdfPages(context, uri, listOf(pdfIndex), maxPages = 1).singleOrNull { it.pageIndex == pdfIndex }?.text
+    internal data class PdfPageText(val text: String, val ocr: Boolean)
 
-    /** Read likely pages first and keep the amount of OCR work bounded for a chat turn. */
-    internal suspend fun ocrPdfPages(
-        context: Context, uri: Uri, preferredPages: List<Int>, maxPages: Int = 8,
-        stopWhen: (DocumentTextPage) -> Boolean = { false },
-        onProgress: (Int, Int) -> Unit = { _, _ -> },
-    ): List<DocumentTextPage> = withContext(Dispatchers.IO) {
+    /** An explicit source is never a hint to scan the first or a neighbouring page. */
+    internal suspend fun readPdfPage(
+        context: Context, uri: Uri, pdfIndex: Int, allowOcr: Boolean, preferEmbedded: Boolean = true,
+    ): PdfPageText? {
+        if (pdfIndex < 0 || (!allowOcr && Build.VERSION.SDK_INT < 35)) return null
+        return withPdfRenderer(context, uri) { pdf ->
+            if (pdfIndex >= pdf.pageCount) return@withPdfRenderer null
+            pdf.openPage(pdfIndex).use { page ->
+                val text = if (preferEmbedded && Build.VERSION.SDK_INT >= 35) embeddedPageText(page) else null
+                when {
+                    text != null -> PdfPageText(text, ocr = false)
+                    allowOcr -> recognizePage(context, page).takeIf(String::isNotBlank)?.let { PdfPageText(it, ocr = true) }
+                    else -> null
+                }
+            }
+        }
+    }
+
+    @RequiresApi(35)
+    private suspend fun embeddedPageText(page: PdfRenderer.Page): String? = try {
+        val text = buildString {
+            for (content in page.textContents) {
+                currentCoroutineContext().ensureActive()
+                if (length >= 11_999) break
+                if (isNotEmpty()) append('\n')
+                val chunk = content.text
+                val end = utf16Boundary(chunk, minOf(chunk.length, 12_000 - length))
+                append(chunk, 0, end)
+                if (end < chunk.length) break
+            }
+        }
+        repairPdfText(text).takeIf(String::isNotBlank)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null // A PDF can render even when its text layer fails.
+    } catch (_: LinkageError) {
+        null
+    }
+
+    private suspend fun <T> withPdfRenderer(
+        context: Context, uri: Uri, read: suspend (PdfRenderer) -> T,
+    ): T? = withContext(Dispatchers.IO) {
         var copy: File? = null
         try {
             val renderer = try {
@@ -106,44 +142,57 @@ object LocalDocumentText {
                     throw failure
                 }
             }
-            renderer.use { pdf ->
-                val limit = minOf(pdf.pageCount, maxPages.coerceIn(1, LessonRepository.MAX_INDEXED_PAGES))
-                val indexes = (preferredPages.asSequence() + (0 until pdf.pageCount).asSequence())
-                    .filter { it in 0 until pdf.pageCount }.distinct().take(limit)
-                val pages = mutableListOf<DocumentTextPage>()
-                onProgress(0, limit)
-                for ((position, index) in indexes.withIndex()) {
-                    currentCoroutineContext().ensureActive()
-                    val recognized = pdf.openPage(index).use { page ->
-                        val scale = minOf(1440f / page.width, 1900f / page.height)
-                        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1),
-                            (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        try {
-                            bitmap.eraseColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val result = DiaryOcr.recognize(context, bitmap, diaryTable = false)
-                            DiaryOcr.merge(result.cyrillic, result.latin).take(12_000)
-                        } finally { bitmap.recycle() }
-                    }
-                    onProgress(position + 1, limit)
-                    if (recognized.isNotBlank()) {
-                        val page = DocumentTextPage(index, recognized)
-                        pages += page
-                        if (stopWhen(page)) break
-                    }
-                }
-                pages
-            }
+            renderer.use { read(it) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            emptyList()
+            null
         } catch (_: LinkageError) {
-            emptyList()
+            null
         } finally {
             copy?.delete()
         }
     }
+
+    private suspend fun recognizePage(context: Context, page: PdfRenderer.Page): String {
+        currentCoroutineContext().ensureActive()
+        val scale = minOf(1440f / page.width, 1900f / page.height)
+        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1),
+            (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        return try {
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val result = DiaryOcr.recognize(context, bitmap, diaryTable = false)
+            DiaryOcr.merge(result.cyrillic, result.latin).take(12_000)
+        } finally { bitmap.recycle() }
+    }
+
+    internal suspend fun ocrPdfPage(context: Context, uri: Uri, pdfIndex: Int): String? =
+        readPdfPage(context, uri, pdfIndex, allowOcr = true, preferEmbedded = false)?.text
+
+    /** Read likely pages first and keep the amount of OCR work bounded for a chat turn. */
+    internal suspend fun ocrPdfPages(
+        context: Context, uri: Uri, preferredPages: List<Int>, maxPages: Int = 8,
+        stopWhen: (DocumentTextPage) -> Boolean = { false },
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): List<DocumentTextPage> = withPdfRenderer(context, uri) { pdf ->
+        val limit = minOf(pdf.pageCount, maxPages.coerceIn(1, LessonRepository.MAX_INDEXED_PAGES))
+        val indexes = (preferredPages.asSequence() + (0 until pdf.pageCount).asSequence())
+            .filter { it in 0 until pdf.pageCount }.distinct().take(limit)
+        val pages = mutableListOf<DocumentTextPage>()
+        onProgress(0, limit)
+        for ((position, index) in indexes.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val recognized = pdf.openPage(index).use { page -> recognizePage(context, page) }
+            onProgress(position + 1, limit)
+            if (recognized.isNotBlank()) {
+                val page = DocumentTextPage(index, recognized)
+                pages += page
+                if (stopWhen(page)) break
+            }
+        }
+        pages
+    }.orEmpty()
 
     suspend fun extract(
         context: Context,

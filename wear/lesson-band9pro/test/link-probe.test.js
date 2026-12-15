@@ -17,7 +17,7 @@ function packet(messageType, messageId, text) {
   return result
 }
 
-function loadLinkPage() {
+function loadLinkPage(value) {
   const timers = new Map()
   const loads = []
   const sends = []
@@ -33,6 +33,8 @@ function loadLinkPage() {
   }
   const context = vm.createContext({
     module: { exports: {} },
+    ...require('../src/common/wear-theme'),
+    peekSavedSchedule() { return value && { value } },
     setTimeout(fn, delay) { timers.set(++nextTimer, { fn, delay }); return nextTimer },
     clearTimeout(id) { timers.delete(id) },
     router: { back() { closeCount++ } },
@@ -45,7 +47,7 @@ function loadLinkPage() {
   vm.runInContext(probe, context)
   context.runLinkProbe = context.module.exports.runLinkProbe
   vm.runInContext(script, context)
-  const page = Object.assign(context.page, context.page.private)
+  const page = Object.assign(context.page, context.page.private, { $app: { $def: { wearLinks: () => context } } })
   const deliver = data => connection.onmessage({ data: JSON.stringify(data) })
   return { page, connection, timers, loads, sends, deliver,
     get instanceCount() { return instanceCount }, get closeCount() { return closeCount },
@@ -212,4 +214,37 @@ test('PONG retries one failed send and reports a bounded code from the final cal
   assert.equal(timers.size, 1)
   page.stopLink()
   assert.equal(timers.size, 0)
+})
+
+test('the diagnostics screen displays the saved language, theme and exact codes without auto-start', () => {
+  for (const [language, title, waiting, sent, accepted, error, disconnected] of [
+    ['ru', 'Проверка связи', 'Ожидание PING', 'PONG отправлен', 'TEXT принят', 'ACK · код 204', 'Разрыв связи 1006'],
+    ['ro', 'Test conexiune', 'Se așteaptă PING', 'PONG trimis', 'TEXT primit', 'ACK · cod 204', 'Deconectat 1006'],
+    ['en', 'Connection test', 'Waiting for PING', 'PONG sent', 'TEXT received', 'ACK · code 204', 'Disconnected 1006']
+  ]) {
+    const link = loadLinkPage({ appearance: { language, theme: 'light' }, accent: '#20543B' })
+    const { page, loads, deliver, sends, connection } = link
+    page.onReady()
+    page.onShow()
+    assert.equal(page.theme.mode, 'light')
+    assert.equal(page.theme.accent, '#20543B')
+    assert.equal(page.labels.title, title)
+    assert.deepEqual(loads, [])
+    page.startLink()
+    assert.equal(page.statusText, waiting)
+    link.diagnosis.success({ status: 1001 })
+    assert.equal(page.diagnosisText, language === 'ru' ? 'Тест 1001' : 'Test 1001')
+    deliver(packet('PING', 'band-12345678'))
+    sends[0].success()
+    assert.equal(page.pongText, sent)
+    assert.equal(page.probeId, '12345678')
+    deliver(packet('TEXT', 'band-12345678', 'Lesson link test'))
+    sends[1].fail({ code: 204, data: 'vendor detail' })
+    assert.equal(page.statusText, accepted)
+    assert.equal(page.ackText, error)
+    assert.equal(page.preview, 'Lesson link test')
+    connection.onclose({ code: 1006 })
+    assert.equal(page.statusText, disconnected)
+    assert.equal(page.active, false)
+  }
 })

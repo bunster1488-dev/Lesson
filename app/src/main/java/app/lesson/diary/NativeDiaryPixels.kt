@@ -57,15 +57,28 @@ internal object NativeDiaryPixels {
         if (first >= 0) spans += first..last
         return spans.mapNotNull { span ->
             if (span.last - span.first < 6) return@mapNotNull null
-            val visibleRows = (0 until height).filter { row ->
-                span.count { column -> ink[row * width + column] } >= 3
+            // Three ink pixels qualify a row; only its position and the row count matter.
+            var firstRow = -1
+            var lastRow = -1
+            var visibleRows = 0
+            for (row in 0 until height) {
+                var marks = 0
+                val offset = row * width
+                for (column in span) {
+                    if (ink[offset + column] && ++marks == 3) {
+                        if (firstRow == -1) firstRow = row
+                        lastRow = row
+                        visibleRows++
+                        break
+                    }
+                }
             }
-            if (visibleRows.size < 9) return@mapNotNull null
-            val pad = ((visibleRows.last() - visibleRows.first()) / 8).coerceAtLeast(5)
+            if (visibleRows < 9) return@mapNotNull null
+            val pad = ((lastRow - firstRow) / 8).coerceAtLeast(5)
             val left = (span.first - pad).coerceAtLeast(0)
-            val top = (visibleRows.first() - pad * 2).coerceAtLeast(0)
+            val top = (firstRow - pad * 2).coerceAtLeast(0)
             val right = (span.last + pad + 1).coerceAtMost(width)
-            val bottom = (visibleRows.last() + pad + 1).coerceAtMost(height)
+            val bottom = (lastRow + pad + 1).coerceAtMost(height)
             DiaryInkRegion(left, top, right - left, bottom - top)
         }
     }

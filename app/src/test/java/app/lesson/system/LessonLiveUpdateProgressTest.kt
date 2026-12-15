@@ -11,10 +11,22 @@ import app.lesson.ai.SmartTimeInterval
 import app.lesson.ai.SmartTimingStatus
 import app.lesson.ai.SmartTodayState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LessonLiveUpdateProgressTest {
+    @Test fun legacyMigrationOnlyMatchesTheOldUntaggedSmartTodaySlot() {
+        val smartChannel = LessonLiveUpdate.SMART_TODAY_CHANNEL
+        assertNotEquals(SchoolReminders.NOTIFICATION, LessonLiveUpdate.SMART_TODAY_ID)
+        assertTrue(isLegacySmartToday(4108, null, smartChannel))
+        assertFalse(isLegacySmartToday(4108, null, SchoolReminders.CHANNEL))
+        assertFalse(isLegacySmartToday(4108, "another", smartChannel))
+        assertFalse(isLegacySmartToday(LessonLiveUpdate.SMART_TODAY_ID, null, smartChannel))
+    }
+
     @Test fun mapsElapsedFractionToAndroidProgressScaleAndClamps() {
         assertEquals(0, liveUpdateProgressUnits(-0.1f))
         assertEquals(420, liveUpdateProgressUnits(0.42f))

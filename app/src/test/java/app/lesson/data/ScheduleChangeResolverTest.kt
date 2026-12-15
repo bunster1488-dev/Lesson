@@ -32,6 +32,31 @@ class ScheduleChangeResolverTest {
         assertTrue(result.replacementSubjectsByLessonId[2L] == null)
     }
 
+    @Test fun backgroundResolutionKeepsUnnamedReplacementWithoutSubjectCatalog() {
+        val change = ScheduleChangeEntity(
+            epochDay = date.toEpochDay(), className = "7A", lessonNumber = 2, kind = "REPLACEMENT",
+            room = "24", teacher = "Popescu"
+        )
+        val result = ScheduleChangeResolver.effective(lessons, emptyList(), date, "7A", listOf(change))
+        assertEquals(listOf(lessons[0], lessons[1].copy(room = "24", teacher = "Popescu"), lessons[2]), result.lessons)
+        assertTrue(result.replacementSubjectsByLessonId.isEmpty())
+        assertEquals(setOf(2L), result.changedLessonIds)
+        assertEquals(listOf(change), result.appliedChanges)
+    }
+
+    @Test fun replacementUsesExistingSubjectOrExplicitLabelWhenAvailable() {
+        val change = ScheduleChangeEntity(
+            epochDay = date.toEpochDay(), className = "7A", lessonNumber = 1, kind = "REPLACEMENT",
+            replacementSubject = "  "
+        )
+        val fallback = ScheduleChangeResolver.effective(lessons, listOf(subject), date, "7A", listOf(change))
+        assertEquals("Math", fallback.replacementSubjectsByLessonId[1L]?.name)
+        val named = change.copy(replacementSubject = "Fizică")
+        val background = ScheduleChangeResolver.effective(lessons, emptyList(), date, "7A", listOf(named))
+        assertEquals("Fizică", background.replacementSubjectsByLessonId[1L]?.name)
+        assertEquals(subject.id, background.lessons.first().subjectId)
+    }
+
     @Test fun replacementOnlyChangesTheSelectedOccurrenceWhenSubjectRepeats() {
         val repeated = lessons + LessonEntity(id = 4, subjectId = 1, dayOfWeek = 1, startMinute = 700)
         val change = ScheduleChangeEntity(epochDay = date.toEpochDay(), className = "7A", lessonNumber = 2, kind = "REPLACEMENT", replacementSubject = "Physics")

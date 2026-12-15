@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -40,8 +41,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.io.File
 
-data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null,val initialSubjectId:Long?=null,val initialDueDay:Long?=null,val proposedSteps:String?=null) : java.io.Serializable
-@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList(), nextLessonDay: (Long) -> Long? = { null }, defaultGradeScale: Int = 10) {
+data class EditRequest(val type:String,@Transient val entity:Any?=null,val recordId:Long=entityId(entity)?:((java.util.UUID.randomUUID().mostSignificantBits and 0x1FFFFFFFFFFFFFL).coerceAtLeast(1)),val editing:Boolean=entity!=null,val initialSubjectId:Long?=null,val initialDueDay:Long?=null,val proposedSteps:String?=null,val initialHomeworkText:String?=null) : java.io.Serializable
+@Composable fun EditSheet(request:EditRequest,subjects:List<SubjectEntity>,date:Long,onDismiss:()->Unit,onSave:suspend(Any)->Unit,onAddSubject:()->Unit,onDeleteSubject:(SubjectEntity)->Unit={},timePresets:List<Pair<Int,Int>> = emptyList(), nextLessonDay: (Long) -> Long? = { null }, defaultGradeScale: Int = 10, nextHomeworkLessonDay: (@Composable (Long) -> Long?)? = null) {
     val w=LocalWords.current;val entity=request.entity;val scope=rememberCoroutineScope()
     val context = LocalContext.current
     val formDraftStore = remember(context) { context.getSharedPreferences("lesson-editor-drafts", android.content.Context.MODE_PRIVATE) }
@@ -62,7 +63,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
     val draft by draftFlow.collectAsStateWithLifecycle()
     val text=draft.text
     fun closeEditor(){draftViewModel.discard(draftToken);onDismiss()}
-    var name by rememberSaveable { mutableStateOf(formDraft?.optString("name") ?: when(entity){is SubjectEntity->entity.name;is HomeworkEntity->entity.text;is GradeEntity->entity.label;is NoteEntity->entity.title;else->""}) }
+    var name by rememberSaveable { mutableStateOf(formDraft?.optString("name") ?: when(entity){is SubjectEntity->entity.name;is HomeworkEntity->entity.text;is GradeEntity->entity.label;is NoteEntity->entity.title;else->if(request.type=="homework") request.initialHomeworkText.orEmpty() else ""}) }
     val previousSteps = remember(entity) { HomeworkSteps.decode((entity as? HomeworkEntity)?.stepsJson ?: "[]") }
     var stepsText by rememberSaveable {
         mutableStateOf(formDraft?.optString("steps") ?: previousSteps.joinToString("\n") { it.text })
@@ -175,10 +176,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             when(request.type){
                 "homework"->{
                     Text(w.t("Assignment type", "Тип задания", "Tipul sarcinii"), color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        LessonFilterChip(homeworkKind=="HOMEWORK",{homeworkKind="HOMEWORK";dirty=true},label={Text(w.t("Homework", "Домашнее задание", "Temă"))})
-                        LessonFilterChip(homeworkKind=="EXAM",{homeworkKind="EXAM";dirty=true},label={Text(w.t("Test / exam", "Контрольная", "Test"))})
-                    }
+                    HomeworkKindChoices(homeworkKind) { homeworkKind = it; dirty = true }
                     LessonTextField(stepsText, {
                         stepsText = it.take(3_000); dirty = true
                     }, Modifier.fillMaxWidth(), label = { Text(w.t("Subtasks", "Подзадачи", "Subsarcini")) },
@@ -187,11 +185,41 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                             else w.t("Up to 12 steps, 240 characters each", "До 12 шагов по 240 символов", "Până la 12 pași, câte 240 de caractere"))
                         })
                     Text(w.t("Importance", "Важность", "Importanță"), color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        (1..3).forEach { level -> LessonFilterChip(importance==level,{importance=level;dirty=true},label={Text(when(level){1->w.t("Normal","Обычная","Normală");2->w.t("Important","Важная","Importantă");else->w.t("Urgent","Срочная","Urgentă")})}) }
+                    HomeworkImportanceChoices(importance) { importance = it; dirty = true }
+                }
+                "subject" -> {
+                    Text(w.t("Subject colour", "Цвет предмета", "Culoarea disciplinei"))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SubjectColors.forEachIndexed { index, swatch ->
+                            // Subject colours include the default light grey that accent presets skip.
+                            val label = when (index) {
+                                0 -> w.t("Light grey", "Светло-серый", "Gri deschis")
+                                1 -> w.t("Green", "Зелёный", "Verde")
+                                2 -> w.t("Blue", "Голубой", "Albastru")
+                                3 -> w.t("Orange", "Оранжевый", "Portocaliu")
+                                4 -> w.t("Purple", "Фиолетовый", "Violet")
+                                5 -> w.t("Pink", "Розовый", "Roz")
+                                else -> w.t("Teal", "Бирюзовый", "Turcoaz")
+                            }
+                            val selected = color == swatch.toArgb()
+                            Box(
+                                Modifier.size(48.dp)
+                                    .selectable(selected, role = Role.RadioButton, onClick = {
+                                        color = swatch.toArgb()
+                                        dirty = true
+                                    })
+                                    .semantics { contentDescription = label }
+                                    .padding(6.dp).background(swatch, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) Icon(Icons.Outlined.Check, null, tint = Color.Black)
+                            }
+                        }
                     }
                 }
-                "subject"->{Text(w.t("Subject colour","Цвет предмета","Culoarea disciplinei"));Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){SubjectColors.forEachIndexed{i,c->Box(Modifier.size(48.dp).selectable(color==c.toArgb(),onClick={color=c.toArgb();dirty=true},role=Role.RadioButton).padding(6.dp).background(c,CircleShape).semantics{contentDescription=w.t("Colour","Цвет","Culoare")+" ${i+1}"},contentAlignment=Alignment.Center){if(color==c.toArgb())Icon(Icons.Outlined.Check,null,tint=Color.Black)}}}}
                 "lesson"->{
                     Text(w.t("Repeat", "Повтор", "Repetare"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
@@ -283,18 +311,7 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
                     LessonTextField(weight,{weight=it;dirty=true},Modifier.fillMaxWidth(),label={Text(w.t("Weight","Вес оценки","Pondere"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=weightProblem,supportingText={if(weightProblem)Text(w.t("Weight must be greater than 0 and at most 10000","Вес должен быть больше 0 и не больше 10000","Ponderea trebuie să fie mai mare decât 0 și cel mult 10000"))})
                 }
                 "note"->{
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LessonOutlinedButton(onClick = requestNotePhoto, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Outlined.PhotoCamera, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(w.t("Take photo", "Сфотографировать", "Fotografiază"))
-                        }
-                        LessonOutlinedButton(onClick = { selectNotePhoto.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Outlined.AddPhotoAlternate, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(w.t("Choose photo", "Выбрать фото", "Alege fotografia"))
-                        }
-                    }
+                    NotePhotoChoices(requestNotePhoto) { selectNotePhoto.launch(arrayOf("image/*")) }
                     if (cameraDenied) Text(w.cameraPermissionDenied(), color = MaterialTheme.colorScheme.error)
                     noteImageUri?.let { uri ->
                         NotePhotoPreview(uri, Modifier.fillMaxWidth().heightIn(max = 260.dp))
@@ -311,7 +328,12 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
             if(request.type in listOf("homework","grade")) {
                 if (request.type == "homework") {
                     val today = LocalDate.now()
-                    val next = remember(subjectId, nextLessonDay) { nextLessonDay(subjectId) }
+                    val homeworkSubject = nextLessonSubject(homeworkKind, subjectId)
+                    val next = when {
+                        subjectId <= 0L -> null
+                        homeworkSubject != null && nextHomeworkLessonDay != null -> nextHomeworkLessonDay(homeworkSubject)
+                        else -> remember(subjectId, nextLessonDay) { nextLessonDay(subjectId) }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val choices = listOfNotNull(
                             NO_HOMEWORK_DEADLINE to w.t("No due date", "Без срока", "Fără termen"),
@@ -386,6 +408,51 @@ data class EditRequest(val type:String,@Transient val entity:Any?=null,val recor
         } else LessonTextButton(onClick={discard=false;closeEditor()}){Text(w.t("Discard","Не сохранять","Renunță"))}
     },dismissButton={LessonTextButton(onClick={discard=false}){Text(w.t("Keep editing","Продолжить","Continuă editarea"))}})
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HomeworkKindChoices(kind: String, onSelect: (String) -> Unit) {
+    val w = LocalWords.current
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LessonFilterChip(kind == "HOMEWORK", { onSelect("HOMEWORK") }, { Text(w.t("Homework", "Домашнее задание", "Temă")) })
+        LessonFilterChip(kind == "EXAM", { onSelect("EXAM") }, { Text(w.t("Test / exam", "Контрольная", "Test")) })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HomeworkImportanceChoices(importance: Int, onSelect: (Int) -> Unit) {
+    val w = LocalWords.current
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        (1..3).forEach { level ->
+            val title = when (level) {
+                1 -> w.t("Normal", "Обычная", "Normală")
+                2 -> w.t("Important", "Важная", "Importantă")
+                else -> w.t("Urgent", "Срочная", "Urgentă")
+            }
+            LessonFilterChip(importance == level, { onSelect(level) }, { Text(title) })
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NotePhotoChoices(onCapture: () -> Unit, onChoose: () -> Unit) {
+    val w = LocalWords.current
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LessonOutlinedButton(onClick = onCapture) {
+            Icon(Icons.Outlined.PhotoCamera, null)
+            Spacer(Modifier.width(6.dp))
+            Text(w.t("Take photo", "Сделать фото", "Fotografiază"))
+        }
+        LessonOutlinedButton(onClick = onChoose) {
+            Icon(Icons.Outlined.AddPhotoAlternate, null)
+            Spacer(Modifier.width(6.dp))
+            Text(w.t("Choose photo", "Выбрать фото", "Alege fotografia"))
+        }
+    }
+}
+
 fun parseTime(value:String, allowEndOfDay:Boolean=false):Int? {
     val digits = value.filter(Char::isDigit)
     val parts = when {

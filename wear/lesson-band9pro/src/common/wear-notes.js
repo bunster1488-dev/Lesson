@@ -12,9 +12,9 @@ function validText(text, max, bytes) {
     !/[\u0000-\u001f\u007f-\u009f]/.test(text)
 }
 
-function validNote(entry) {
-  return entry && noteId.test(entry.id) && validText(entry.title, 40, 120) && entry.title.trim() &&
-    validText(entry.text, 120, 360) && entry.text.trim() &&
+function validNote(entry, draft = false) {
+  return entry && noteId.test(entry.id) && validText(entry.title, 40, 120) && validText(entry.text, 120, 360) &&
+    (draft || (entry.title.trim() && entry.text.trim())) &&
     Number.isSafeInteger(entry.createdAt) && entry.createdAt >= 0 && Number.isSafeInteger(entry.updatedAt) &&
     entry.updatedAt >= 0 && typeof entry.revision === 'string' && (!entry.revision || revision.test(entry.revision))
 }
@@ -26,9 +26,11 @@ function decodeNotes(raw) {
     if (saved.version !== 1 || !Array.isArray(saved.notes)) return []
     const ids = new Set()
     return saved.notes.slice(0, MAX_ITEMS).filter(entry => {
-      if (!validNote(entry) || ids.has(entry.id) || typeof entry.deleted !== 'boolean' ||
+      const draft = entry && entry.status === 'draft'
+      if (!validNote(entry, draft) || ids.has(entry.id) || typeof entry.deleted !== 'boolean' ||
+          (draft && (entry.deleted || entry.mutation || entry.revision)) ||
           typeof entry.mutation !== 'string' || (entry.mutation && !requestId.test(entry.mutation)) ||
-          !['saved', 'pending', 'conflict', 'full'].includes(entry.status)) return false
+          !['saved', 'pending', 'conflict', 'full', 'draft'].includes(entry.status)) return false
       ids.add(entry.id)
       return true
     })
@@ -41,6 +43,7 @@ function openWearNotes(storage, load, report) {
   let ready = false
   let saving = false
   let busy = false
+  let deferredList = null
   let timer
   let pause = 4000
   const link = openDeviceLink(load, sync)
@@ -61,6 +64,12 @@ function openWearNotes(storage, load, report) {
       } else {
         show('error')
         later()
+      }
+      if (deferredList && !saving) {
+        const remote = deferredList
+        deferredList = null
+        if (success) mergeList(remote)
+        else busy = false
       }
     }
     try { storage.set({ key: KEY, value, success: () => finish(true), fail: () => finish(false) }) }
@@ -83,16 +92,31 @@ function openWearNotes(storage, load, report) {
       }
       if (index < reply.count) received.push(reply.note)
       if (index + 1 < reply.count) return pull(index + 1, received)
-      busy = false
-      if (saving) return later()
       const remote = received.filter((note, i) => received.findIndex(item => item.id === note.id) === i)
-      if (remote.length !== received.length) return later()
-      const local = notes.filter(note => note.status !== 'saved' || !note.revision)
-      const merged = local.concat(remote.filter(note => !local.some(item => item.id === note.id))
-        .map(note => ({ ...note, deleted: false, status: 'saved', mutation: '' }))).slice(0, MAX_ITEMS)
-      if (JSON.stringify(merged) !== JSON.stringify(notes)) persist(merged, () => later(true))
-      else later(true)
+      if (remote.length !== received.length || remote.length !== reply.count) { busy = false; return later() }
+      mergeList(remote)
     })) { busy = false; later() }
+  }
+
+  function mergeList(remote) {
+    // A local save can finish either side of the last NOTE_ITEM. Keep the request
+    // lane busy until that write settles, then check its base before flushing.
+    if (saving) { deferredList = remote; return }
+    busy = false
+    const local = notes.filter(note => note.status !== 'saved' || !note.revision).map(note => {
+      if (note.status !== 'pending') return note
+      const phone = remote.find(item => item.id === note.id)
+      const stale = phone ? !note.revision || phone.revision !== note.revision : !!note.revision
+      return stale ? { ...note, status: 'conflict' } : note
+    })
+    const merged = local.concat(remote.filter(note => !local.some(item => item.id === note.id))
+      .map(note => ({ ...note, deleted: false, status: 'saved', mutation: '' }))).slice(0, MAX_ITEMS)
+    const finish = () => {
+      if (notes.some(note => note.status === 'pending')) sync()
+      else later(true)
+    }
+    if (JSON.stringify(merged) !== JSON.stringify(notes)) persist(merged, finish)
+    else finish()
   }
 
   function sync() {
@@ -133,24 +157,33 @@ function openWearNotes(storage, load, report) {
   } catch (_) { show('error') }
 
   return {
-    save(id, title, text, done) {
+    save(id, title, text, done, options = {}) {
       if (!ready || saving) return
-      title = title.trim()
-      text = text.trim()
-      if (!title || !text || !validText(title, 40, 120) || !validText(text, 120, 360)) return show('invalid')
       const found = notes.find(note => note.id === id)
+      // Never silently turn a stale edit into an insert or adopt a newer phone revision.
+      if (id && (!found || (options.base !== undefined && options.base !== found.revision))) return show('changed')
+      const draft = !!options.draft
+      if ((draft && found && found.status !== 'draft') ||
+          (found && found.status === 'draft' && !draft && !options.copy)) return show('changed')
+      if (!draft) {
+        title = title.trim()
+        text = text.trim()
+        if (!title || !text) return show('invalid')
+      }
+      if (!validText(title, 40, 120) || !validText(text, 120, 360)) return show('invalid')
       if (!found && notes.length >= MAX_ITEMS) return show('full')
       if (found && found.status === 'pending' && busy) return show('pending')
       const now = Date.now()
       const note = { id: found ? found.id : newNoteId(), title, text, revision: found ? found.revision : '',
-        createdAt: found ? found.createdAt : now, updatedAt: now, deleted: false, mutation: newRequestId(), status: 'pending' }
+        createdAt: found ? found.createdAt : now, updatedAt: now, deleted: false,
+        mutation: draft ? '' : newRequestId(), status: draft ? 'draft' : 'pending' }
       const next = found ? notes.map(item => item.id === id ? note : item) : [note].concat(notes)
-      persist(next, () => { done(); sync() })
+      persist(next, () => { done(note); if (!draft) sync() })
     },
-    remove(id, done) {
+    remove(id, done, base) {
       if (!ready || saving) return
       const found = notes.find(note => note.id === id)
-      if (!found) return
+      if (!found || (base !== undefined && base !== found.revision)) return show('changed')
       if (found.status === 'pending' && busy) return show('pending')
       const next = found.revision && found.status !== 'conflict' ? notes.map(note => note.id === id
         ? { ...note, deleted: true, status: 'pending', mutation: newRequestId() } : note)

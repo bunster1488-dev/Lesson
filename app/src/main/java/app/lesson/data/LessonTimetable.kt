@@ -81,15 +81,28 @@ object LessonTimetable {
         temporaryOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap()
     ): LocalDateTime? {
         val schedule = index(lessons)
-        return (0L..14L).asSequence().flatMap { offset ->
-            val date = now.toLocalDate().plusDays(offset)
-            schedule.lessonsOn(date, date.toEpochDay() in closedDays, temporaryOverrides[date.toEpochDay()]).asSequence().flatMap { lesson ->
-                sequenceOf(
-                    date.atStartOfDay().plusMinutes(lesson.startMinute.toLong()),
-                    date.atStartOfDay().plusMinutes((lesson.startMinute + lesson.durationMinutes).toLong())
-                )
+        return nextBoundary(now) { date ->
+            val epochDay = date.toEpochDay()
+            schedule.lessonsOn(date, epochDay in closedDays, temporaryOverrides[epochDay])
+        }
+    }
+
+    internal fun nextBoundary(now: LocalDateTime, lessonsOn: (LocalDate) -> List<LessonEntity>): LocalDateTime? {
+        val today = now.toLocalDate()
+        for (offset in 0L..14L) {
+            val date = today.plusDays(offset)
+            val after = if (offset == 0L) now.hour * 60 + now.minute else -1
+            var earliest = Int.MAX_VALUE
+            // Overlapping lessons may end out of order, but none ends after midnight.
+            for (lesson in lessonsOn(date)) {
+                val start = lesson.startMinute
+                val end = start + lesson.durationMinutes
+                if (start > after && start < earliest) earliest = start
+                if (end > after && end < earliest) earliest = end
             }
-        }.filter { it.isAfter(now) }.minOrNull()
+            if (earliest != Int.MAX_VALUE) return date.atStartOfDay().plusMinutes(earliest.toLong())
+        }
+        return null
     }
 
     /** Resolves the clock-driven state for one already-filtered day; end times are exclusive. */

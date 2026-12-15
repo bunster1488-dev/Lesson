@@ -40,11 +40,15 @@ function decodeAppearance(raw) {
   } catch (_) { return null }
 }
 
+function appearanceState() {
+  return { stored: undefined, latest: null, writing: false, readers: new Set(), reading: false }
+}
+
 function stateFor(storage) {
   if (!storage || typeof storage !== 'object') return null
   let state = storageStates.get(storage)
   if (!state) {
-    state = { stored: undefined, latest: null, writing: false, readers: new Set(), reading: false }
+    state = appearanceState()
     storageStates.set(storage, state)
   }
   return state
@@ -107,7 +111,16 @@ function loadAppearance(storage, state) {
 }
 
 function readWearAppearance(storage, callback) {
-  const state = stateFor(storage)
+  return readAppearance(storage, callback, stateFor(storage))
+}
+
+// A screen reads a fresh disk snapshot. Its wrapper and callback must not
+// enter the app-long writer registry, even on engines without WeakMap.
+function readPageAppearance(storage, callback) {
+  return readAppearance(storage, callback, storage && typeof storage === 'object' ? appearanceState() : null)
+}
+
+function readAppearance(storage, callback, state) {
   if (!state) { callback(null); return }
   if (state.stored !== undefined) { reportAppearance(state, callback); return }
   const readers = state.readers
@@ -130,4 +143,4 @@ function rememberWearAppearance(storage, snapshot) {
   else saveAppearance(storage, state)
 }
 
-module.exports = { readWearAppearance, rememberWearAppearance, scheduleColor, validAppearance }
+module.exports = { readWearAppearance, readPageAppearance, rememberWearAppearance, scheduleColor, validAppearance }

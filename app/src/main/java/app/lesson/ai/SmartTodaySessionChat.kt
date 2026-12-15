@@ -231,13 +231,7 @@ internal fun SmartTodaySessionChat(
                             "Marchează întreaga temă ca finalizată"))
                     }
                 }
-                if (aiState.busy) Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SmartDetail(words.t("Preparing a suggestion…", "Готовим предложение…", "Pregătim o sugestie…"))
-                    LessonTextButton(onClick = { ai.cancelChatReply(tutor.chatId) }) { Text(words.cancel) }
-                }
+                if (aiState.busy) SmartSuggestionProgress { ai.cancelChatReply(tutor.chatId) }
                 if (!aiState.busy && aiState.problem != null) {
                     Text(words.t("AI suggestion unavailable. Check the provider and retry.",
                         "Предложение ИИ недоступно. Проверь провайдера и повтори запрос.",
@@ -350,6 +344,21 @@ internal fun SmartTodaySessionChat(
                 }
             },
         )
+    }
+}
+
+@Composable
+internal fun SmartSuggestionProgress(onCancel: () -> Unit) {
+    val words = LocalWords.current
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.weight(1f)) {
+            SmartDetail(words.t("Preparing a suggestion…", "Готовим предложение…", "Pregătim o sugestie…"), maxLines = 2)
+        }
+        LessonTextButton(onClick = onCancel) { Text(words.cancel) }
     }
 }
 

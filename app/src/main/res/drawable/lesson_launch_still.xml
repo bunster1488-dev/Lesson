@@ -1,0 +1,13 @@
+<!-- Frame zero of the mark in the platform's 288 dp, no-background icon viewport. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="288" android:viewportHeight="288">
+    <group android:translateX="97.5" android:translateY="105.27"
+        android:scaleX="0.86111" android:scaleY="0.86111">
+        <path android:fillColor="@color/lesson_launcher_background"
+            android:strokeColor="#34412A" android:strokeWidth="1"
+            android:pathData="M23.5,0.5H84.5A23,23 0,0 1,107.5 23.5V84.5A23,23 0,0 1,84.5 107.5H23.5A23,23 0,0 1,0.5 84.5V23.5A23,23 0,0 1,23.5 0.5Z"/>
+        <path android:fillColor="@color/lesson_launcher_foreground" android:fillAlpha="0.72"
+            android:pathData="M31,25H40.5Q42.5,25 42.5,27V38.4H29V27Q29,25 31,25Z"/>
+    </group>
+</vector>

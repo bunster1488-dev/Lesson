@@ -15,6 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.security.MessageDigest
 
 /** Real Room transactions plus real recovery files; no fake persistence implementation. */
 @RunWith(RobolectricTestRunner::class)
@@ -271,5 +272,98 @@ class BackupRecoveryTest {
         assertEquals(latest, state())
         assertTrue(repository.hasRecoverySnapshot())
         assertEquals(latest, LessonRepository.parseBackup(snapshot.readText()))
+    }
+
+    @Test fun failedUndoKeepsOriginalGenerationForRetryAndRedo() = runBlocking {
+        populate()
+        val older = repository.exportJson()
+        val olderState = state()
+        latestChanges()
+        val latest = state()
+        repository.importJson(older)
+        val original = snapshot.readBytes()
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER reject_undo BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'undo failed'); END")
+        try {
+            mustFail { repository.restorePrevious() }
+            assertEquals(olderState, state())
+            assertArrayEquals(original, snapshot.readBytes())
+            assertFalse(File(snapshot.path + ".staging").exists())
+            assertFalse(File(snapshot.path + ".pending").exists())
+        } finally {
+            sql.execSQL("DROP TRIGGER reject_undo")
+        }
+        val reopened = LessonRepository(database, recovery)
+        reopened.restorePrevious()
+        assertEquals(latest, state())
+        reopened.restorePrevious()
+        assertEquals(olderState, state())
+    }
+
+    @Test fun interruptedBeforeCommitRetainsTheExistingUndoTarget() = runBlocking {
+        populate()
+        val older = repository.exportJson()
+        latestChanges()
+        val latest = state()
+        repository.importJson(older)
+        // SQL rolled back: the pending pre-operation snapshot still matches the live records.
+        val pending = File(snapshot.path + ".pending")
+        pending.writeText(JSONObject(older).put("createdAt", 1).toString())
+        LessonRepository(database, recovery).restorePrevious()
+        assertEquals(latest, state())
+        assertFalse(pending.exists())
+    }
+
+    @Test fun interruptedAfterCommitUsesTheVerifiedPendingGeneration() = runBlocking {
+        populate()
+        val older = repository.exportJson()
+        val olderState = state()
+        latestChanges()
+        val latest = state()
+        repository.importJson(older)
+        // SQL committed, but publication has not yet replaced the old recovery file.
+        val pending = File(snapshot.path + ".pending")
+        assertTrue(snapshot.renameTo(pending))
+        snapshot.writeText(older)
+        LessonRepository(database, recovery).restorePrevious()
+        assertEquals(latest, state())
+        assertEquals(olderState, LessonRepository.parseBackup(snapshot.readText()))
+        assertFalse(pending.exists())
+    }
+
+    @Test fun interruptedSecondImportRecognizesTheCommittedThirdState() = runBlocking {
+        populate()
+        val before = repository.exportJson()
+        val beforeState = state()
+        latestChanges()
+        repository.importJson(before)
+        dao.upsertNote(NoteEntity(1, "Another import", "New text", 34567))
+        val imported = state()
+        val pending = File(snapshot.path + ".pending")
+        val target = File(snapshot.path + ".target")
+        pending.writeText(before)
+        val canonical = JSONObject(repository.exportJson()).put("createdAt", 0L).toString()
+        target.writeBytes(MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()))
+        LessonRepository(database, recovery).restorePrevious()
+        assertEquals(beforeState, state())
+        assertEquals(imported, LessonRepository.parseBackup(snapshot.readText()))
+        assertFalse(pending.exists())
+        assertFalse(target.exists())
+    }
+
+    @Test fun editsAfterInterruptedUndoDoNotSilentlyOverwriteEitherGeneration() = runBlocking {
+        populate()
+        val before = repository.exportJson()
+        latestChanges()
+        repository.importJson(before)
+        val original = snapshot.readBytes()
+        val pending = File(snapshot.path + ".pending")
+        pending.writeText(before)
+        dao.upsertNote(NoteEntity(1, "After interruption", "Do not discard", 34567))
+        val edited = state()
+        mustFail { LessonRepository(database, recovery).restorePrevious() }
+        assertEquals(edited, state())
+        assertArrayEquals(original, snapshot.readBytes())
+        assertEquals(before, pending.readText())
     }
 }

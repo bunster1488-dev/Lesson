@@ -8,6 +8,7 @@ private const val cyrillicSingleWords = "авикосуя"
 
 /** Some PDF fonts expose Windows-1251 letters as Latin-1; other fonts on the page may be correct. */
 internal fun repairPdfCyrillic(text: String): String {
+    if (!text.hasRepairCandidate()) return text
     val words = westernWord.findAll(text).toList()
     val decoded = words.map { it.value.toByteArray(Charsets.ISO_8859_1).toString(windows1251) }
     val likelyGarbled = decoded.map { it.looksLikeCyrillicWord() }
@@ -31,6 +32,18 @@ internal fun repairPdfCyrillic(text: String): String {
         }
         append(text, previousEnd, text.length)
     }
+}
+
+// A repair needs at least one three-letter word. This superset of westernWord
+// includes × (Ч) and both forms of Ё; shorter words alone never trigger repair.
+private fun String.hasRepairCandidate(): Boolean {
+    var run = 0
+    for (char in this) {
+        if (char in 'À'..'ÿ' || char == '¨' || char == '¸') {
+            if (++run == 3) return true
+        } else run = 0
+    }
+    return false
 }
 
 private fun String.sameLineNeighbors(left: IntRange, right: IntRange): Boolean =

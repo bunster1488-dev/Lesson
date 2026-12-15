@@ -1,98 +1,105 @@
 <template>
   <div class="screen" style="background-color: {{ theme.background }}">
-    <text class="title" style="color: {{ theme.text }}">{{ labels[view] || labels.title }}</text>
-    <scroll class="content" scroll-y="true">
-      <text class="hint" if="{{ feedback }}" style="color: {{ theme.accent }}">{{ feedback }}</text>
-      <div class="panel" if="{{ view === 'menu' }}">
-        <text class="subject" style="color: {{ theme.text }}">{{ subject }}</text>
-        <text class="hint" style="color: {{ theme.muted }}">{{ lessonSlot }}</text>
-        <div class="button" style="background-color: {{ theme.surface }}" onclick="startDetails">
-          <text class="text" style="color: {{ theme.text }}">{{ labels.details }}</text>
-        </div>
-        <div class="button" style="background-color: {{ theme.surface }}" if="{{ choices.length }}" onclick="showPositions">
-          <text class="text" style="color: {{ theme.text }}">{{ labels.positions }}</text>
-        </div>
-        <div class="button" style="background-color: {{ theme.surface }}" if="{{ lesson && !lesson.extra }}" onclick="showColors">
-          <text class="text" style="color: {{ theme.text }}">{{ labels.colors }}</text>
-        </div>
-        <div class="button" style="background-color: {{ theme.surface }}" onclick="remove">
-          <text class="text" style="color: {{ theme.text }}">{{ lesson && lesson.extra ? labels.removeExtra : labels.remove }}</text>
-        </div>
-      </div>
-      <div class="panel" if="{{ view === 'details' }}">
-        <div class="field" style="background-color: {{ theme.surface }}" onclick="showName">
-          <text class="hint" style="color: {{ theme.muted }}">{{ lesson && lesson.extra ? labels.extraName : labels.name }}</text>
-          <text class="text" style="color: {{ theme.text }}">{{ subject || labels.enterName }}</text>
-        </div>
-        <div class="keys">
-          <div class="field time-field" style="background-color: {{ theme.surface }}" onclick="showTime('start')">
-            <text class="hint" style="color: {{ theme.muted }}">{{ labels.start }}</text>
-            <text class="text" style="color: {{ theme.text }}">{{ startLabel }}</text>
+    <div class="header">
+      <text class="heading" style="color: {{ theme.text }}">{{ view === 'time' ? labels[timeField] : labels.headings[view] || labels.title }}</text>
+    </div>
+    <div class="viewport">
+      <scroll class="content" scroll-y="true">
+        <text class="meta hint" if="{{ view === 'loading' }}" style="color: {{ theme.muted }}">{{ labels.loading }}</text>
+        <text class="notice" if="{{ feedback }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ feedback }}</text>
+        <div class="panel" if="{{ view === 'menu' }}">
+          <div class="card" style="background-color: {{ theme.surface }}">
+            <text class="title" style="color: {{ theme.text }}">{{ subject }}</text>
+            <text class="meta detail" style="color: {{ theme.muted }}">{{ lessonSlot }}</text>
           </div>
-          <div class="field time-field" style="background-color: {{ theme.surface }}" onclick="showTime('end')">
-            <text class="hint" style="color: {{ theme.muted }}">{{ labels.end }}</text>
-            <text class="text" style="color: {{ theme.text }}">{{ endLabel }}</text>
+          <div class="button" style="background-color: {{ theme.accent }}" onclick="startDetails">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.details }}</text>
+          </div>
+          <div class="button" style="background-color: {{ theme.tint }}" if="{{ choices.length }}" onclick="showPositions">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.positions }}</text>
+          </div>
+          <div class="button" style="background-color: {{ theme.tint }}" if="{{ lesson && !lesson.extra }}" onclick="showColors">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.colors }}</text>
+          </div>
+          <div class="button" style="background-color: {{ theme.raised }}" onclick="remove">
+            <text class="label" style="color: {{ theme.text }}">{{ lesson && lesson.extra ? labels.removeExtra : labels.remove }}</text>
           </div>
         </div>
-        <div class="button" style="background-color: {{ theme.accent }}" onclick="review">
-          <text class="text" style="color: {{ theme.accentText }}">{{ labels.review }}</text>
-        </div>
-      </div>
-      <div class="panel" if="{{ view === 'name' }}">
-        <text class="subject" style="color: {{ theme.text }}">{{ nameInput || labels.enterName }}</text>
-        <div class="keys">
-          <div class="key" for="{{ tiles }}" tid="value" style="background-color: {{ theme.surface }}" onclick="key($item.value)">
-            <text class="text" style="color: {{ theme.text }}">{{ $item.label }}</text>
+        <div class="panel" if="{{ view === 'details' }}">
+          <div class="card" style="background-color: {{ theme.surface }}" onclick="showName">
+            <text class="meta" style="color: {{ theme.muted }}">{{ lesson && lesson.extra ? labels.extraName : labels.name }}</text>
+            <text class="title detail" style="color: {{ subject ? theme.text : theme.accent }}">{{ subject || labels.enterName }}</text>
+          </div>
+          <div class="row">
+            <div class="card time-field" style="background-color: {{ theme.surface }}" onclick="showTime('start')">
+              <text class="meta" style="color: {{ theme.muted }}">{{ labels.start }}</text>
+              <text class="title detail" style="color: {{ theme.accent }}">{{ startLabel }}</text>
+            </div>
+            <div class="card time-field" style="background-color: {{ theme.surface }}" onclick="showTime('end')">
+              <text class="meta" style="color: {{ theme.muted }}">{{ labels.end }}</text>
+              <text class="title detail" style="color: {{ theme.accent }}">{{ endLabel }}</text>
+            </div>
+          </div>
+          <div class="button" style="background-color: {{ theme.accent }}" onclick="review">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.review }}</text>
           </div>
         </div>
-        <div class="keys">
-          <div class="key" style="background-color: {{ theme.raised }}" onclick="space"><text class="text" style="color: {{ theme.text }}">{{ labels.space }}</text></div>
-          <div class="key" style="background-color: {{ theme.raised }}" onclick="erase"><text class="text" style="color: {{ theme.text }}">⌫</text></div>
-          <div class="key" style="background-color: {{ theme.raised }}" onclick="changeKeyboard"><text class="text" style="color: {{ theme.text }}">{{ keyboardLabel }}</text></div>
-          <div class="key" style="background-color: {{ upper ? theme.tint : theme.raised }}" onclick="toggleCase"><text class="text" style="color: {{ theme.text }}">Aa</text></div>
-          <div class="key" style="background-color: {{ symbols ? theme.tint : theme.raised }}" onclick="toggleSymbols"><text class="text" style="color: {{ theme.text }}">123</text></div>
-          <div class="key" style="background-color: {{ theme.accent }}" onclick="applyName"><text class="text" style="color: {{ theme.accentText }}">{{ labels.done }}</text></div>
+        <div class="panel" if="{{ view === 'name' }}">
+          <text class="input" style="color: {{ nameInput ? theme.text : theme.muted }}; background-color: {{ theme.surface }}">{{ nameInput || labels.enterName }}</text>
+          <div class="keys">
+            <div class="{{ symbols ? 'key symbol' : 'key' }}" for="{{ tiles }}" tid="value" style="background-color: {{ theme.raised }}" onclick="key($item.value)">
+              <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+            </div>
+          </div>
+          <div class="keys">
+            <div class="key" style="background-color: {{ theme.tint }}" onclick="space"><text class="label space-label" style="color: {{ theme.accent }}">{{ labels.space }}</text></div>
+            <div class="key" style="background-color: {{ theme.tint }}" onclick="erase"><text class="label" style="color: {{ theme.accent }}">⌫</text></div>
+            <div class="key" style="background-color: {{ theme.tint }}" onclick="changeKeyboard"><text class="label" style="color: {{ theme.accent }}">{{ keyboardLabel }}</text></div>
+            <div class="key" style="background-color: {{ upper ? theme.accent : theme.tint }}" onclick="toggleCase"><text class="label" style="color: {{ upper ? theme.accentText : theme.accent }}">Aa</text></div>
+            <div class="key" style="background-color: {{ symbols ? theme.accent : theme.tint }}" onclick="toggleSymbols"><text class="label" style="color: {{ symbols ? theme.accentText : theme.accent }}">123</text></div>
+            <div class="key" style="background-color: {{ theme.accent }}" onclick="applyName"><text class="label" style="color: {{ theme.accentText }}">{{ labels.done }}</text></div>
+          </div>
         </div>
-      </div>
-      <div class="panel" if="{{ view === 'time' }}">
-        <text class="subject" style="color: {{ theme.text }}">{{ labels[timeField] }} · {{ timeLabel }}</text>
-        <div class="keys">
-          <div class="key" style="background-color: {{ theme.raised }}" onclick="minus"><text class="text" style="color: {{ theme.text }}">−</text></div>
-          <div class="key" style="background-color: {{ theme.surface }}" onclick="toggleStep"><text class="text" style="color: {{ theme.text }}">{{ step }} {{ labels.minute }}</text></div>
-          <div class="key" style="background-color: {{ theme.raised }}" onclick="plus"><text class="text" style="color: {{ theme.text }}">+</text></div>
+        <div class="panel" if="{{ view === 'time' }}">
+          <text class="time" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ timeLabel }}</text>
+          <div class="row">
+            <div class="key step" style="background-color: {{ theme.tint }}" onclick="minus"><text class="step-label" style="color: {{ theme.accent }}">−</text></div>
+            <div class="key step" style="background-color: {{ theme.raised }}" onclick="toggleStep"><text class="label" style="color: {{ theme.text }}">{{ step }} {{ labels.minute }}</text></div>
+            <div class="key step" style="background-color: {{ theme.tint }}" onclick="plus"><text class="step-label" style="color: {{ theme.accent }}">+</text></div>
+          </div>
+          <div class="button" style="background-color: {{ theme.accent }}" onclick="applyTime">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.done }}</text>
+          </div>
         </div>
-        <div class="button" style="background-color: {{ theme.accent }}" onclick="applyTime">
-          <text class="text" style="color: {{ theme.accentText }}">{{ labels.done }}</text>
+        <div class="panel" if="{{ view === 'positions' }}">
+          <text class="meta hint" style="color: {{ theme.muted }}">{{ choices.length ? labels.positionHint : labels.noPositions }}</text>
+          <div class="card" for="{{ choices }}" tid="editId" style="background-color: {{ theme.surface }}" onclick="move($item.editId)">
+            <text class="title" style="color: {{ theme.accent }}">{{ $item.slot }}</text>
+            <text class="body detail" style="color: {{ theme.text }}">{{ $item.subject }}</text>
+          </div>
         </div>
-      </div>
-      <div class="panel" if="{{ view === 'positions' }}">
-        <text class="hint" style="color: {{ theme.muted }}">{{ choices.length ? labels.positionHint : labels.noPositions }}</text>
-        <div class="field" for="{{ choices }}" tid="editId" style="background-color: {{ theme.surface }}" onclick="move($item.editId)">
-          <text class="text" style="color: {{ theme.text }}">{{ $item.slot }}</text>
-          <text class="hint" style="color: {{ theme.muted }}">{{ $item.subject }}</text>
-        </div>
-      </div>
-      <div class="panel" if="{{ view === 'colors' }}">
-        <text class="hint" style="color: {{ theme.muted }}">{{ labels.colorScope }}</text>
-        <div class="keys">
-          <div class="color-choice" for="{{ palette }}" tid="color" style="background-color: {{ theme.surface }}" onclick="chooseColor($item.color)">
+        <div class="panel" if="{{ view === 'colors' }}">
+          <text class="meta hint" style="color: {{ theme.muted }}">{{ labels.colorScope }}</text>
+          <div class="color-choice" for="{{ palette }}" tid="color" style="background-color: {{ $item.current ? theme.tint : theme.surface }}" onclick="chooseColor($item.color)">
             <div class="swatch" style="background-color: {{ $item.color }}"></div>
-            <text class="color-name" style="color: {{ theme.text }}">{{ $item.label }}{{ $item.current ? ' ✓' : '' }}</text>
+            <text class="color-name" style="color: {{ $item.current ? theme.accent : theme.text }}">{{ $item.label }}{{ $item.current ? ' ✓' : '' }}</text>
           </div>
         </div>
-      </div>
-      <div class="panel" if="{{ view === 'confirm' }}">
-        <text class="subject" style="color: {{ theme.text }}">{{ confirmationTitle }}</text>
-        <text class="hint" style="color: {{ theme.muted }}">{{ confirmationLabel }}</text>
-        <text class="hint" style="color: {{ theme.muted }}">{{ repeatLabel }}</text>
-        <div class="button" style="background-color: {{ theme.accent }}" onclick="send">
-          <text class="text" style="color: {{ theme.accentText }}">{{ confirmation && (confirmation.action === 'DELETE' || confirmation.action === 'DELETE_EXTRA') ? labels.deleteConfirm : labels.save }}</text>
+        <div class="panel" if="{{ view === 'confirm' }}">
+          <div class="card" style="background-color: {{ theme.surface }}">
+            <text class="title" style="color: {{ theme.text }}">{{ confirmationTitle }}</text>
+            <text class="body detail" style="color: {{ theme.accent }}">{{ confirmationLabel }}</text>
+            <text class="meta detail" if="{{ repeatLabel }}" style="color: {{ theme.muted }}">{{ repeatLabel }}</text>
+          </div>
+          <div class="button" style="background-color: {{ theme.accent }}" onclick="send">
+            <text class="label" style="color: {{ theme.accentText }}">{{ confirmation && (confirmation.action === 'DELETE' || confirmation.action === 'DELETE_EXTRA') ? labels.deleteConfirm : labels.save }}</text>
+          </div>
         </div>
-      </div>
-    </scroll>
+      </scroll>
+    </div>
     <div class="footer" style="background-color: {{ theme.background }}">
-      <div class="button" style="background-color: {{ theme.raised }}" onclick="back">
-        <text class="text" style="color: {{ theme.text }}">{{ labels.back }}</text>
+      <div class="button foot-button" style="background-color: {{ theme.raised }}" onclick="back">
+        <text class="label" style="color: {{ pending ? theme.muted : theme.text }}">{{ labels.back }}</text>
       </div>
     </div>
   </div>
@@ -102,19 +109,26 @@
 import router from '@system.router'
 import storage from '@system.storage'
 import { keyboardTiles, nextLanguage } from '../../common/chat-keyboard'
-import { openScheduleLink, readSavedSchedule } from '../../common/schedule-link'
-import { SUBJECT_COLORS, canEditExtras, createEdit, newEditId, decodeEditResult, extraEditRef, schoolPositions, editLock, suggestedTime } from '../../common/schedule-edit'
+import { coversScheduleDate, dateKey } from '../../common/schedule'
+import { SUBJECT_COLORS, canEditExtras, createEdit, newEditId, extraEditRef, schoolPositions, editLock, suggestedTime } from '../../common/schedule-edit'
 import { sharedInterconnect } from '../../common/interconnect-hub'
 import { resolveWearTheme, wearMinute } from '../../common/wear-theme'
 
+import { unchangedEdit, wearOutbox } from '../../common/wear-outbox'
+import { openWearRetry } from '../../common/wear-retry'
+
 const words = {
-  ru: { title: 'Правка расписания', details: 'Название и время', name: 'Предмет', time: 'Время', positions: 'Изменить порядок',
+  ru: { title: 'Расписание', loading: 'Загрузка…', headings: { details: 'Детали', name: 'Название', positions: 'Порядок', colors: 'Цвет', confirm: 'Проверка' },
+    details: 'Название и время', name: 'Предмет', time: 'Время', positions: 'Изменить порядок',
     extraName: 'Название', extraOnce: 'Разовое допзанятие.', extraRepeat: 'Время изменится для этого дня недели. Название — для всей серии.',
     colors: 'Цвет предмета', colorScope: 'Цвет изменится во всех уроках этого предмета.',
     colorNames: ['Исходный', 'Зелёный', 'Голубой', 'Персиковый', 'Лиловый', 'Розовый', 'Бирюзовый'],
     enterName: 'Введите название', space: 'Пробел', start: 'Начало', end: 'Конец', minute: 'мин', done: 'Готово',
-    review: 'Проверить правку', remove: 'Удалить урок', confirm: 'Подтверждение', save: 'Сохранить в Lesson', back: 'Назад',
-    waiting: 'Сохраняем в Lesson…', saved: 'Сохранено в Lesson', stale: 'Расписание изменилось. Откройте его заново.',
+    review: 'Проверить правку', remove: 'Удалить урок', confirm: 'Подтверждение', save: 'Сохранить', back: 'Назад',
+    queued: 'В очереди. На браслете видна правка выбранного дня. Для синхронизации откройте Lesson при подключённом телефоне.',
+    occupied: 'Сначала проверьте предыдущую правку в расписании.', error: 'Не удалось сохранить на браслете.',
+    unchanged: 'Изменений нет.',
+    waiting: 'Сохраняем на браслете…', saved: 'Сохранено в Lesson', stale: 'Расписание изменилось. Откройте его заново.',
     conflict: 'Это время или место занято в повторяющемся расписании.',
     failed: 'Нет подтверждения. Проверьте расписание перед новой попыткой.',
     disabled: 'Включите правки в LessWear на телефоне.', protected: 'Этот день защищён. Правки доступны на телефоне.',
@@ -123,13 +137,17 @@ const words = {
     removeExtra: 'Удалить допзанятие', deleteConfirm: 'Удалить',
     removeOnce: 'Удалить это допзанятие?', removeSeries: 'Удалить всю серию допзанятий?', updatePhone: 'Обновите Lesson на телефоне, затем синхронизируйте расписание.',
     repeats: { WEEKLY: 'Каждую неделю', WEEK_A: 'Неделя A', WEEK_B: 'Неделя B' }, recurring: 'Меняется повторяющееся расписание.' },
-  en: { title: 'Edit timetable', details: 'Name and time', name: 'Subject', time: 'Time', positions: 'Change order',
+  en: { title: 'Timetable', loading: 'Loading…', headings: { details: 'Details', name: 'Name', positions: 'Order', colors: 'Color', confirm: 'Review' },
+    details: 'Name and time', name: 'Subject', time: 'Time', positions: 'Change order',
     extraName: 'Name', extraOnce: 'One-time extra class.', extraRepeat: 'Time changes for this weekday. Name changes for the whole series.',
     colors: 'Subject color', colorScope: 'The color changes for every lesson of this subject.',
     colorNames: ['Default', 'Green', 'Blue', 'Peach', 'Lavender', 'Pink', 'Teal'],
     enterName: 'Enter a name', space: 'Space', start: 'Start', end: 'End', minute: 'min', done: 'Done',
-    review: 'Review change', remove: 'Delete lesson', confirm: 'Confirm change', save: 'Save to Lesson', back: 'Back',
-    waiting: 'Saving in Lesson…', saved: 'Saved in Lesson', stale: 'The timetable changed. Open it again.',
+    review: 'Review change', remove: 'Delete lesson', confirm: 'Confirm change', save: 'Save', back: 'Back',
+    queued: 'Queued. The selected day is updated locally. Open Lesson while connected to sync.',
+    occupied: 'Review the previous change in your timetable first.', error: 'Could not save on the band.',
+    unchanged: 'No changes.',
+    waiting: 'Saving on the band…', saved: 'Saved in Lesson', stale: 'The timetable changed. Open it again.',
     conflict: 'This time or position clashes with the recurring timetable.',
     failed: 'No confirmation. Check the timetable before trying again.',
     disabled: 'Enable editing in LessWear on your phone.', protected: 'This day is protected. Edit on your phone.',
@@ -138,13 +156,17 @@ const words = {
     removeExtra: 'Delete extra class', deleteConfirm: 'Delete',
     removeOnce: 'Delete this extra class?', removeSeries: 'Delete the entire extra class series?', updatePhone: 'Update Lesson on your phone, then sync the timetable.',
     repeats: { WEEKLY: 'Every week', WEEK_A: 'Week A', WEEK_B: 'Week B' }, recurring: 'Changes the recurring timetable.' },
-  ro: { title: 'Editează orarul', details: 'Nume și oră', name: 'Materie', time: 'Oră', positions: 'Schimbă ordinea',
+  ro: { title: 'Orar', loading: 'Se încarcă…', headings: { details: 'Detalii', name: 'Nume', positions: 'Ordine', colors: 'Culoare', confirm: 'Verifică' },
+    details: 'Nume și oră', name: 'Materie', time: 'Oră', positions: 'Schimbă ordinea',
     extraName: 'Nume', extraOnce: 'Lecție suplimentară unică.', extraRepeat: 'Ora se schimbă pentru această zi. Numele se schimbă în toată seria.',
     colors: 'Culoarea materiei', colorScope: 'Culoarea se schimbă pentru toate lecțiile acestei materii.',
     colorNames: ['Implicită', 'Verde', 'Albastru', 'Piersică', 'Liliachiu', 'Roz', 'Turcoaz'],
     enterName: 'Introdu numele', space: 'Spațiu', start: 'Început', end: 'Sfârșit', minute: 'min', done: 'Gata',
-    review: 'Verifică', remove: 'Șterge lecția', confirm: 'Confirmă', save: 'Salvează în Lesson', back: 'Înapoi',
-    waiting: 'Se salvează în Lesson…', saved: 'Salvat în Lesson', stale: 'Orarul s-a schimbat. Redeschide-l.',
+    review: 'Verifică', remove: 'Șterge lecția', confirm: 'Confirmă', save: 'Salvează', back: 'Înapoi',
+    queued: 'În așteptare. Ziua aleasă este modificată local. Deschide Lesson cu telefonul conectat pentru sincronizare.',
+    occupied: 'Verifică mai întâi schimbarea anterioară din orar.', error: 'Nu s-a salvat pe brățară.',
+    unchanged: 'Nicio modificare.',
+    waiting: 'Se salvează pe brățară…', saved: 'Salvat în Lesson', stale: 'Orarul s-a schimbat. Redeschide-l.',
     conflict: 'Ora sau poziția se suprapune cu orarul recurent.',
     failed: 'Lipsește confirmarea. Verifică orarul înainte să încerci din nou.',
     disabled: 'Permite editarea în LessWear pe telefon.', protected: 'Această zi este protejată. Editează pe telefon.',
@@ -167,12 +189,20 @@ export default {
     nameInput: '', keyboard: 'ru', keyboardLabel: 'RU', group: '', tiles: [], upper: false, symbols: false,
     timeField: 'start', timeInput: 480, timeLabel: '', step: 5,
     confirmation: null, confirmationTitle: '', confirmationLabel: '', repeatLabel: '', returnView: '',
-    pending: null, feedback: '', connection: null, scheduleLink: null, timer: null, generation: 0
+    pending: null, queuedId: '', feedback: '', retry: null, latest: null, scheduleLink: null, generation: 0
   },
   onShow() {
+    if (this.scheduleLink) return
     const generation = ++this.generation
+    const { openScheduleLink, readSavedSchedule } = this.$app.$def.wearLinks()
     const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
-    this.scheduleLink = openScheduleLink(storage, load, () => {})
+    const refresh = snapshot => {
+      if (!snapshot || generation !== this.generation) return
+      if (!this.latest || snapshot.revision >= this.latest.revision) this.latest = snapshot
+      if (this.retry) this.retry.refresh()
+      else if (this.queuedId) this.resumeQueued()
+    }
+    this.scheduleLink = openScheduleLink(storage, load, refresh, false, refresh)
     if (this.view !== 'loading') return
     readSavedSchedule(storage, snapshot => {
       if (generation !== this.generation || this.view !== 'loading') return
@@ -181,7 +211,7 @@ export default {
       this.labels = words[this.theme.language]
       this.keyboard = this.theme.language
       this.day = snapshot && snapshot.value.days.find(day => day.date === this.date)
-      if (!this.day) { this.showResult('stale'); return }
+      if (!this.day || !coversScheduleDate(snapshot, dateKey(new Date()))) { this.showResult('stale'); return }
       const extra = this.kind === 'extra'
       if (!(extra ? canEditExtras(this.day) : this.day.editable)) {
         this.showResult(editLock(this.day) === 'permission' ? 'disabled' : 'protected')
@@ -223,17 +253,12 @@ export default {
     this.generation++
     if (this.scheduleLink) this.scheduleLink.stop()
     this.scheduleLink = null
-    this.closeRequest()
+    if (this.retry) this.retry.stop()
+    this.retry = null
     if (this.pending) {
       this.pending = null
       this.showResult('failed')
     }
-  },
-  closeRequest() {
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = null
-    if (this.connection) this.connection.onmessage = null
-    this.connection = null
   },
   show(view) {
     this.feedback = ''
@@ -346,6 +371,7 @@ export default {
   prepare(action, title, label, fields) {
     const request = createEdit(this.snapshot, this.day, action, { ...fields, row: this.row }, newEditId())
     if (!request) { this.feedback = this.labels.invalid; return }
+    if (unchangedEdit(this.lesson, request)) { this.feedback = this.labels.unchanged; return }
     this.returnView = this.view
     this.confirmation = request
     this.confirmationTitle = title
@@ -357,29 +383,52 @@ export default {
   },
   send() {
     if (!this.confirmation || this.pending) return
+    if (!coversScheduleDate(this.latest || this.snapshot, dateKey(new Date())) ||
+        (this.latest && (this.latest.revision !== this.snapshot.revision || this.latest.checksum !== this.snapshot.checksum))) {
+      this.confirmation = null
+      this.showResult('stale')
+      return
+    }
     const request = this.confirmation
     this.pending = request.messageId
     this.confirmation = null
     this.showResult('waiting')
     const generation = this.generation
-    const finish = status => {
-      if (generation !== this.generation || this.pending !== request.messageId) return
-      this.closeRequest()
-      this.pending = null
-      const result = status.toLowerCase()
-      if (result === 'conflict') this.view = this.returnView
-      this.feedback = this.labels[result] || this.labels.failed
-    }
-    try {
-      this.connection = sharedInterconnect(() => require('@system.interconnect'), this.$app).instance()
-      if (!this.connection) { finish('FAILED'); return }
-      this.connection.onmessage = event => {
-        const result = decodeEditResult(event && event.data, request.messageId)
-        if (result) finish(result)
-      }
-      this.timer = setTimeout(() => finish('FAILED'), 17000)
-      this.connection.send({ data: JSON.stringify(request), fail: () => finish('FAILED') })
-    } catch (_) { finish('FAILED') }
+    const current = () => generation === this.generation
+    const box = wearOutbox(storage, this.$app)
+    box.whenReady(() => {
+      if (!current()) return
+      box.saveEdit(this.snapshot, request, status => {
+        if (!current()) return
+        this.pending = null
+        if (status !== 'ok') {
+          this.view = this.returnView
+          this.feedback = this.labels[status] || this.labels.error
+          return
+        }
+        this.queuedId = request.messageId
+        this.showResult('queued')
+        this.resumeQueued()
+      })
+    })
+  },
+  resumeQueued() {
+    const id = this.queuedId
+    if (!id || this.retry || this.view !== 'result') return
+    const generation = this.generation
+    const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
+    // Only the committed confirmation belongs to this page. A different slot
+    // after screen-off is neither permission to send it nor an ACK for ours.
+    let owned = false
+    const snapshot = () => owned && this.generation === generation ? this.latest || this.snapshot : null
+    this.retry = openWearRetry(wearOutbox(storage, this.$app), load, snapshot, state => {
+      if (this.generation !== generation) return
+      const edit = state && state.edit
+      owned = !!edit && edit.frame.messageId === id
+      if (owned) this.showResult(edit.state.toLowerCase())
+      else if (this.queuedId === id) this.showResult('failed')
+      if (!owned || edit.state !== 'QUEUED') this.queuedId = ''
+    }, ['edit'])
   },
   back() {
     if (this.pending) return
@@ -395,20 +444,34 @@ export default {
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
-.title { width: 100%; font-size: 14px; font-weight: bold; margin-bottom: 5px; flex-shrink: 0; }
-.content { flex: 1; width: 100%; height: 0px; flex-direction: column; }
+.screen { width: 100%; height: 100%; padding: 0 10px; flex-direction: column; }
+.header { width: 100%; min-height: 32px; padding: 6px 0 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; }
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
 .panel { width: 100%; flex-direction: column; flex-shrink: 0; }
-.subject { width: 100%; font-size: 13px; font-weight: bold; margin-bottom: 4px; flex-shrink: 0; }
-.hint { width: 100%; font-size: 10px; margin-bottom: 4px; flex-shrink: 0; }
-.button { width: 100%; min-height: 34px; padding: 4px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
-.field { width: 100%; min-height: 36px; padding: 5px 7px; margin-bottom: 4px; border-radius: 8px; flex-direction: column; justify-content: center; flex-shrink: 0; }
-.time-field { width: 48%; }
+.row { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .keys { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
-.key { width: 32%; height: 34px; margin-bottom: 4px; border-radius: 7px; align-items: center; justify-content: center; flex-shrink: 0; }
-.color-choice { width: 48%; min-height: 34px; padding: 4px; margin-bottom: 4px; border-radius: 7px; align-items: center; flex-shrink: 0; }
-.swatch { width: 13px; height: 13px; margin-right: 3px; border-radius: 6px; flex-shrink: 0; }
-.color-name { flex: 1; min-width: 0px; font-size: 10px; }
-.text { font-size: 12px; }
-.footer { width: 100%; padding-top: 4px; flex-direction: column; flex-shrink: 0; }
+.card { width: 100%; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; flex-direction: column; flex-shrink: 0; }
+.title { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; flex-shrink: 0; }
+.meta { width: 100%; font-size: 10px; line-height: 13px; flex-shrink: 0; }
+.notice { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 11px; line-height: 14px; flex-shrink: 0; }
+.button { width: 100%; min-height: 30px; padding: 4px; margin-bottom: 4px; border-radius: 10px; align-items: center; justify-content: center; flex-shrink: 0; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; }
+.key { width: 31%; height: 28px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
+.symbol { width: 23%; }
+.space-label { font-size: 10px; line-height: 13px; }
+.footer { width: 100%; height: 42px; padding: 6px 0; flex-direction: row; flex-shrink: 0; }
+.foot-button { flex: 1; width: 0px; min-width: 0px; height: 30px; padding: 0; margin: 0; }
+.detail { margin-top: 3px; }
+.hint { margin-bottom: 6px; }
+.body { width: 100%; font-size: 12px; line-height: 15px; flex-shrink: 0; }
+.input { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 12px; line-height: 15px; flex-shrink: 0; }
+.time-field { width: 48%; }
+.time { width: 100%; font-size: 28px; line-height: 34px; font-weight: bold; text-align: center; border-radius: 12px; margin-bottom: 6px; padding: 8px; flex-shrink: 0; }
+.step { height: 32px; margin-bottom: 6px; }
+.step-label { font-size: 17px; line-height: 21px; font-weight: bold; }
+.color-choice { width: 100%; min-height: 32px; padding: 6px 8px; margin-bottom: 4px; border-radius: 10px; align-items: center; flex-shrink: 0; }
+.swatch { width: 16px; height: 16px; margin-right: 8px; border-radius: 8px; flex-shrink: 0; }
+.color-name { flex: 1; min-width: 0px; font-size: 12px; line-height: 15px; font-weight: bold; }
 </style>

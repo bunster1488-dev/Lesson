@@ -52,11 +52,29 @@ internal fun accentAgainst(accent: Color, background: Color, minimumContrast: Fl
     return shade(high)
 }
 
+private val lightLessonAccents = listOf(
+    Color(0xFF262628), Color(0xFF385F22), Color(0xFF315BA8), Color(0xFFAA4318),
+    Color(0xFF7642AD), Color(0xFF9E3858), Color(0xFF006C60),
+)
+
+// A subject marker and an interface accent are different roles, even for the same preset index.
+internal fun lessonAccentSeed(index: Int, dark: Boolean): Color {
+    val palette = if (dark) SubjectColors else lightLessonAccents
+    return when {
+        index == 0 -> palette.first()
+        dark && index == 3 -> Color(0xFFFFAE7A)
+        else -> palette[index.coerceIn(1, palette.lastIndex)]
+    }
+}
+
+internal fun lessonPrimaryAccent(accent: Color, dark: Boolean): Color {
+    val backdrop = if (dark) Color(0xFF36312D) else Color(0xFFE2D9CF)
+    return accentAgainst(accent, backdrop, 4.5f)
+}
+
 // Warm graphite and paper are the shared surfaces for Lesson's controls and panels.
 @Composable fun LessonTheme(preferences: Preferences, content:@Composable ()->Unit) {
     val dark = preferences.theme=="amoled" || preferences.theme=="system" && isSystemInDarkTheme()
-    val lightAccents = listOf(Color(0xFF262628),Color(0xFF385F22),Color(0xFF315BA8),Color(0xFFAA4318),Color(0xFF7642AD),Color(0xFF9E3858),Color(0xFF006C60))
-    val accents = if (dark) SubjectColors else lightAccents
     val context = LocalContext.current
     val systemScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -64,12 +82,9 @@ internal fun accentAgainst(accent: Color, background: Color, minimumContrast: Fl
     // Auto follows Android's wallpaper palette; a custom swatch overrides the preset row.
     val customAccent = preferences.customAccentColor?.let { Color(it).copy(alpha = 1f) }
     val usesSystemAccent = customAccent == null && preferences.accent == 0
-    val accent = customAccent ?: if (usesSystemAccent) systemScheme?.primary ?: accents.first()
-        else if (dark && preferences.accent == 3) Color(0xFFFFAE7A)
-        else accents[preferences.accent.coerceIn(1, accents.lastIndex)]
-    // Primary is used on buttons, links, and icons over all of Lesson's neutral surfaces.
-    val accentBackdrop = if (dark) Color(0xFF36312D) else Color(0xFFE2D9CF)
-    val primary = accentAgainst(accent, accentBackdrop, 4.5f)
+    val accent = customAccent ?: (if (usesSystemAccent) systemScheme?.primary else null)
+        ?: lessonAccentSeed(preferences.accent, dark)
+    val primary = lessonPrimaryAccent(accent, dark)
     val accentOnPrimary = contrastingAccentText(primary)
     val inverseSurface = if (dark) Color(0xFFEAE1D8) else Color(0xFF302B27)
     val inverseAccent = accentAgainst(

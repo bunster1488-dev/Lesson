@@ -7,7 +7,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
 import app.lesson.ui.Preferences
-import app.lesson.ui.SubjectColors
+import app.lesson.ui.lessonAccentSeed
+import app.lesson.ui.lessonPrimaryAccent
 import androidx.room.withTransaction
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonTimetable
@@ -183,9 +184,7 @@ object WearScheduleSync {
         if (prefs.accent == 0 && Build.VERSION.SDK_INT >= 31) {
             return (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary.toArgb()
         }
-        if (dark) return SubjectColors[prefs.accent.coerceIn(0, SubjectColors.lastIndex)].toArgb()
-        val light = intArrayOf(0xFF262628.toInt(), 0xFF385F22.toInt(), 0xFF315BA8.toInt(), 0xFF855000.toInt(),
-            0xFF7642AD.toInt(), 0xFF9E3858.toInt(), 0xFF006C60.toInt())
-        return light[prefs.accent.coerceIn(light.indices)]
+        // Presets follow the phone's rendered primary; LessWear still checks its own surfaces.
+        return lessonPrimaryAccent(lessonAccentSeed(prefs.accent, dark), dark).toArgb()
     }
 }

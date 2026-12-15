@@ -26,11 +26,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import app.lesson.ai.sectionTitle
 import kotlinx.coroutines.launch
 import app.lesson.data.BookEntity
 import app.lesson.library.DocumentTextExtraction
 import app.lesson.library.LocalDocumentText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
@@ -41,6 +43,8 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
     val pageCount = renderer.pageCount
     override fun close() = renderer.close()
 }
+
+private enum class PdfProblem { OPEN_FAILED, PAGE_UNAVAILABLE }
 
 /** A real offline PDF reader. Only one rendered page is retained; zoom is a GPU transform. */
 @Composable internal fun DocumentReader(
@@ -57,60 +61,131 @@ private class PdfSession(val renderer: PdfRenderer) : Closeable {
         return
     }
     val w=LocalWords.current;val context=LocalContext.current
-    var page by rememberSaveable(book.uri){mutableIntStateOf(initialPage)}
-    var session by remember(book.uri){mutableStateOf<PdfSession?>(null)}
-    var bitmap by remember(book.uri, page){mutableStateOf<Bitmap?>(null)}
-    var problem by remember(book.uri){mutableStateOf(false)}
-    var loading by remember(book.uri){mutableStateOf(true)}
+    var page by rememberSaveable(book.uri){mutableIntStateOf(initialPage.coerceAtLeast(0))}
+    var attempt by remember(book.uri) { mutableIntStateOf(0) }
+    var session by remember(book.uri, attempt) { mutableStateOf<PdfSession?>(null) }
+    var bitmap by remember(book.uri, attempt, page) { mutableStateOf<Bitmap?>(null) }
+    var problem by remember(book.uri, attempt, page) { mutableStateOf<PdfProblem?>(null) }
+    val loading = bitmap == null && problem == null
     var zoom by remember(page){mutableFloatStateOf(1f)};var panX by remember(page){mutableFloatStateOf(0f)};var panY by remember(page){mutableFloatStateOf(0f)}
     BackHandler(enabled = handleBack, onBack=onBack)
-    LaunchedEffect(book.uri) {
-        var opened:PdfSession?=null
+    LaunchedEffect(book.uri, attempt) {
+        var opened: PdfSession? = null
         try {
             withContext(Dispatchers.IO) {
                 opened = PdfSession(LocalDocumentText.openPdfRenderer(context, Uri.parse(book.uri)))
             }
-            session=opened;page=page.coerceIn(0,(opened!!.pageCount-1).coerceAtLeast(0))
+            val current = checkNotNull(opened)
+            check(current.pageCount > 0)
+            // A provider may return a shorter file at the same URI. Keep the requested
+            // index for Retry and let finally close this renderer without publishing it.
+            if (page !in 0 until current.pageCount) {
+                problem = PdfProblem.PAGE_UNAVAILABLE
+                return@LaunchedEffect
+            }
+            session = current
             awaitCancellation()
-        }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true;loading=false}
-        finally{withContext(NonCancellable+Dispatchers.IO){opened?.let{current->synchronized(current){current.close()}}}}
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            problem = PdfProblem.OPEN_FAILED
+        } catch (_: OutOfMemoryError) {
+            problem = PdfProblem.OPEN_FAILED
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                opened?.let { current -> synchronized(current) { current.close() } }
+            }
+        }
     }
     LaunchedEffect(session, page) {
-        if (session != null) saveLastReadPage(context, book, page)
-    }
-    LaunchedEffect(session,page) {
-        val current=session?:return@LaunchedEffect
-        loading=true;problem=false
+        val current = session ?: return@LaunchedEffect
+        val requestedPage = page
         try {
             val rendered=withContext(Dispatchers.IO){synchronized(current){
-                current.renderer.openPage(page).use{pdfPage->
+                current.renderer.openPage(requestedPage).use{pdfPage->
                     val scale=minOf(1440f/pdfPage.width,4096f/pdfPage.height);val width=(pdfPage.width*scale).toInt().coerceAtLeast(1);val height=(pdfPage.height*scale).toInt().coerceAtLeast(1)
                     Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also{it.eraseColor(android.graphics.Color.WHITE);pdfPage.render(it,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)}
                 }
             }}
-            bitmap=rendered
-        }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){problem=true}catch(e:OutOfMemoryError){problem=true}finally{loading=false}
+            if (page != requestedPage || session !== current) return@LaunchedEffect
+            bitmap = rendered
+            saveLastReadPage(context, book, requestedPage)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            problem = PdfProblem.OPEN_FAILED
+        } catch (_: OutOfMemoryError) {
+            problem = PdfProblem.OPEN_FAILED
+        }
     }
+    val pages = session?.pageCount ?: 0
+    val ready = bitmap != null && problem == null
     Column(Modifier.fillMaxSize()) {
-        ReaderHeader(book.title, onBack, onStudyPack?.let { open -> { open((page + 1).takeIf { session != null && !problem }) } })
+        ReaderHeader(book.title, onBack, onStudyPack?.let { open -> { open(page + 1) } }, studyPackEnabled = ready)
         Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
-            if(problem)Column(Modifier.padding(24.dp)){Text(w.t("This PDF could not be opened. Check file access, encryption and available memory.","Не удалось открыть PDF. Проверьте доступ к файлу, защиту паролем и свободную память.","PDF-ul nu a putut fi deschis. Verifică accesul, criptarea și memoria disponibilă."));LessonTextButton(onClick=onBack){Text(w.library)}}
+            if (problem != null) Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
+                val missingPage = problem == PdfProblem.PAGE_UNAVAILABLE
+                val number = page.toLong() + 1
+                Text(if (missingPage) w.t(
+                    "Page $number is unavailable in this PDF. Restore the original file and try again.",
+                    "В этом PDF нет страницы $number. Верните исходный файл и нажмите «Повторить».",
+                    "Pagina $number nu este disponibilă în acest PDF. Restabilește fișierul original și încearcă din nou."
+                ) else w.t(
+                    "This PDF could not be opened. Check file access, encryption and available memory.",
+                    "Не удалось открыть PDF. Проверьте доступ к файлу, защиту паролем и свободную память.",
+                    "PDF-ul nu a putut fi deschis. Verifică accesul, criptarea și memoria disponibilă."
+                ))
+                LessonTextButton(onClick = { attempt++ }) { Text(w.t("Try again", "Повторить", "Încearcă din nou")) }
+                if (missingPage) LessonTextButton(onClick = { page = 0; attempt++ }) {
+                    Text(w.t("Open first page", "Открыть первую страницу", "Deschide prima pagină"))
+                }
+                LessonTextButton(onClick = onBack) { Text(w.library) }
+            }
             else bitmap?.let{image->Image(image.asImageBitmap(),w.t("Page","Страница","Pagina")+" ${page+1}",modifier=Modifier.fillMaxSize().pointerInput(page){detectTransformGestures{_,pan,scale,_->zoom=(zoom*scale).coerceIn(1f,4f);panX=if(zoom>1) (panX+pan.x).coerceIn(-size.width*(zoom-1)/2,size.width*(zoom-1)/2)else 0f;panY=if(zoom>1)(panY+pan.y).coerceIn(-size.height*(zoom-1)/2,size.height*(zoom-1)/2)else 0f}}.graphicsLayer{scaleX=zoom;scaleY=zoom;translationX=panX;translationY=panY})}
             if(loading)CircularProgressIndicator()
         }
-        if (session != null && !problem) {
+        if (ready) {
             homeworkPosition?.let { marker ->
-                val target = marker.page?.minus(1)?.takeIf { it in 0 until (session?.pageCount ?: 0) }
+                val target = marker.page?.minus(1)?.takeIf { it in 0 until pages }
                 if (target != null) HomeworkStudyPositionButton(marker, { page = target }, onAskAtPosition?.let { { it(marker) } })
             }
             StudyPositionButton(book, page + 1, onAskAtPosition)
         }
-        val pages=session?.pageCount?:0
-        Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            LessonIconButton(enabled=page>0&&!loading,onClick={page--}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,w.t("Previous page","Предыдущая страница","Pagina precedentă"))}
-            Text(if(pages==0)"—"else "PDF · ${page+1} / $pages",modifier=Modifier.semantics{contentDescription=w.t("Page","Страница","Pagina")+" ${page+1} / $pages"})
-            LessonTextButton(enabled=zoom!=1f,onClick={zoom=1f;panX=0f;panY=0f}){Text("100%")}
-            LessonIconButton(enabled=page+1<pages&&!loading,onClick={page++}){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,w.t("Next page","Следующая страница","Pagina următoare"))}
+        PdfReaderControls(
+            page = page, pages = pages, loading = loading, canResetZoom = zoom != 1f,
+            onPrevious = { page-- },
+            onResetZoom = { zoom = 1f; panX = 0f; panY = 0f },
+            onNext = { page++ },
+        )
+    }
+}
+
+@Composable
+internal fun PdfReaderControls(
+    page: Int,
+    pages: Int,
+    loading: Boolean,
+    canResetZoom: Boolean,
+    onPrevious: () -> Unit,
+    onResetZoom: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val w = LocalWords.current
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LessonIconButton(onPrevious, Modifier.size(48.dp), enabled = pages > 0 && page > 0 && !loading) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, w.t("Previous page", "Предыдущая страница", "Pagina precedentă"))
+        }
+        // Measure both arrows and the zoom reset before wrapping the page counter.
+        Text(
+            if (pages == 0) "—" else "PDF · ${page + 1} / $pages",
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f).semantics {
+                if (pages > 0) contentDescription = w.t("Page", "Страница", "Pagina") + " ${page + 1} / $pages"
+            },
+        )
+        LessonTextButton(enabled = canResetZoom, onClick = onResetZoom) { Text("100%") }
+        LessonIconButton(onNext, Modifier.size(48.dp), enabled = page < pages - 1 && !loading) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, w.t("Next page", "Следующая страница", "Pagina următoare"))
         }
     }
 }
@@ -172,12 +247,12 @@ private fun TextDocumentReader(
 }
 
 @Composable
-private fun ReaderHeader(title: String, onBack: () -> Unit, onStudyPack: (() -> Unit)?) {
+private fun ReaderHeader(title: String, onBack: () -> Unit, onStudyPack: (() -> Unit)?, studyPackEnabled: Boolean = true) {
     val words = LocalWords.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         LessonIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, words.library) }
         Text(title, modifier = Modifier.weight(1f), maxLines = 2)
-        if (onStudyPack != null) LessonIconButton(onClick = onStudyPack) {
+        if (onStudyPack != null) LessonIconButton(enabled = studyPackEnabled, onClick = onStudyPack) {
             Icon(Icons.Outlined.FolderOpen, words.t("Study Pack", "Учебный набор", "Pachet de studiu"))
         }
     }

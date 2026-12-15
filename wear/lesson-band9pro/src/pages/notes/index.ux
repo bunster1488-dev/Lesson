@@ -1,65 +1,85 @@
 <template>
-  <div class="page" style="background-color: {{ theme.background }}">
-    <scroll class="content" scroll-y="true">
-      <text class="heading" style="color: {{ theme.text }}">{{ labels.title }}</text>
-      <text class="meta" if="{{ message }}" style="color: {{ theme.accent }}">{{ message }}</text>
-      <div class="panel" if="{{ mode === 'list' }}">
-        <div class="button primary" if="{{ ready }}" onclick="create" style="background-color: {{ theme.accent }}">
-          <text class="label" style="color: {{ theme.accentText }}">{{ labels.create }}</text>
-        </div>
-        <div class="button" if="{{ ready && notes.length }}" onclick="search" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ query ? labels.search + ' · ' + query : labels.search }}</text>
-        </div>
-        <div class="note" for="{{ visibleNotes }}" tid="id" onclick="open($item.id)" style="background-color: {{ theme.surface }}">
-          <text class="note-title" style="color: {{ theme.text }}">{{ $item.title }}</text>
-          <text class="meta" if="{{ $item.meta }}" style="color: {{ $item.status === 'saved' ? theme.muted : theme.accent }}">{{ $item.meta }}</text>
-        </div>
+  <div class="screen" style="background-color: {{ theme.background }}">
+    <div class="header" if="{{ mode !== 'edit' }}">
+      <text class="heading" style="color: {{ theme.text }}">{{ mode === 'search' ? labels.search : labels.title }}</text>
+    </div>
+    <div class="row tabs" if="{{ mode === 'edit' }}">
+      <div class="button foot-button" onclick="field('title')" style="background-color: {{ fieldName === 'title' ? theme.accent : theme.raised }}">
+        <text class="label" style="color: {{ fieldName === 'title' ? theme.accentText : theme.text }}">{{ labels.name }}</text>
       </div>
-      <div class="panel" if="{{ mode === 'detail' || mode === 'remove' }}">
-        <text class="note-title" style="color: {{ theme.text }}">{{ title }}</text>
-        <text class="body" style="color: {{ theme.text }}">{{ text }}</text>
-        <div class="button" if="{{ mode === 'detail' }}" onclick="edit" style="background-color: {{ theme.accent }}">
-          <text class="label" style="color: {{ theme.accentText }}">{{ labels.edit }}</text>
-        </div>
-        <div class="button" if="{{ mode === 'detail' && conflict }}" onclick="copy" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.copy }}</text>
-        </div>
-        <div class="button" if="{{ mode === 'detail' }}" onclick="confirmRemove" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.remove }}</text>
-        </div>
-        <div class="button" if="{{ mode === 'remove' }}" onclick="remove" style="background-color: {{ theme.accent }}">
-          <text class="label" style="color: {{ theme.accentText }}">{{ labels.confirm }}</text>
-        </div>
+      <div class="button foot-button primary" onclick="field('text')" style="background-color: {{ fieldName === 'text' ? theme.accent : theme.raised }}">
+        <text class="label" style="color: {{ fieldName === 'text' ? theme.accentText : theme.text }}">{{ labels.body }}</text>
       </div>
-      <div class="panel" if="{{ mode === 'edit' || mode === 'search' }}">
-        <div class="row" if="{{ mode === 'edit' }}">
-          <div class="key key-wide" onclick="field('title')" style="background-color: {{ fieldName === 'title' ? theme.accent : theme.raised }}">
-            <text class="label" style="color: {{ fieldName === 'title' ? theme.accentText : theme.text }}">{{ labels.name }}</text>
+    </div>
+    <div class="viewport">
+      <scroll class="content" scroll-y="true">
+        <text class="body empty" if="{{ !ready && !message }}" style="color: {{ theme.muted }}">{{ labels.loading }}</text>
+        <text class="notice" if="{{ message }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ message }}</text>
+        <div class="panel" if="{{ mode === 'list' }}">
+          <div class="row actions" if="{{ ready }}">
+            <div class="button foot-button" onclick="create" style="background-color: {{ theme.accent }}">
+              <text class="label" style="color: {{ theme.accentText }}">{{ labels.create }}</text>
+            </div>
+            <div class="button foot-button primary" if="{{ notes.length || query }}" onclick="search" style="background-color: {{ theme.tint }}">
+              <text class="label" style="color: {{ theme.accent }}">{{ labels.search }}</text>
+            </div>
           </div>
-          <div class="key key-wide" onclick="field('text')" style="background-color: {{ fieldName === 'text' ? theme.accent : theme.raised }}">
-            <text class="label" style="color: {{ fieldName === 'text' ? theme.accentText : theme.text }}">{{ labels.body }}</text>
+          <div class="button" if="{{ recovery }}" onclick="resumeDraft" style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.draft }}</text>
           </div>
-        </div>
-        <text class="body input" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ preview || labels[fieldName === 'title' ? 'name' : fieldName === 'text' ? 'body' : 'search'] }}</text>
-        <div class="row">
-          <div class="key" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
-            <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          <div class="row actions" if="{{ query }}">
+            <text class="query" style="color: {{ theme.text }}">{{ query }}</text>
+            <div class="button clear" onclick="clearSearch" style="background-color: {{ theme.raised }}">
+              <text class="label" style="color: {{ theme.text }}">×</text>
+            </div>
+          </div>
+          <text class="body empty" if="{{ ready && !visibleNotes.length && !message }}" style="color: {{ theme.muted }}">{{ query ? labels.noMatches : labels.empty }}</text>
+          <div class="card" for="{{ visibleNotes }}" tid="id" onclick="open($item.id)" style="background-color: {{ theme.surface }}">
+            <text class="title list-title" style="color: {{ theme.text }}">{{ $item.title || labels.draft }}</text>
+            <text class="meta stamp" if="{{ $item.meta }}" style="color: {{ $item.status === 'saved' ? theme.muted : theme.accent }}">{{ $item.meta }}</text>
           </div>
         </div>
-        <div class="row">
-          <div class="key" onclick="space" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.text }}">_</text></div>
-          <div class="key" onclick="erase" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.text }}">&lt;=</text></div>
-          <div class="key" onclick="changeLanguage" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text></div>
-          <div class="key" onclick="changeCase" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.text }}">{{ upper ? 'ABC' : 'abc' }}</text></div>
-          <div class="key" onclick="toggleSymbols" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.text }}">123</text></div>
+        <div class="panel" if="{{ mode === 'detail' || mode === 'remove' }}">
+          <div class="card" style="background-color: {{ theme.surface }}">
+            <text class="title" style="color: {{ theme.text }}">{{ title || labels.draft }}</text>
+            <text class="body detail" if="{{ mode === 'detail' }}" style="color: {{ theme.text }}">{{ text }}</text>
+            <text class="body detail" if="{{ mode === 'remove' }}" style="color: {{ theme.accent }}">{{ labels.confirm }}</text>
+          </div>
+          <div class="button" if="{{ mode === 'detail' }}" onclick="edit" style="background-color: {{ conflict ? theme.raised : theme.accent }}">
+            <text class="label" style="color: {{ conflict ? theme.text : theme.accentText }}">{{ labels.edit }}</text>
+          </div>
+          <div class="button" if="{{ mode === 'detail' && conflict }}" onclick="copy" style="background-color: {{ theme.accent }}">
+            <text class="label" style="color: {{ theme.accentText }}">{{ labels.copy }}</text>
+          </div>
+          <div class="button" if="{{ mode === 'detail' }}" onclick="confirmRemove" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ labels.remove }}</text>
+          </div>
+          <div class="button" if="{{ mode === 'remove' }}" onclick="remove" style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.remove }}</text>
+          </div>
         </div>
-      </div>
-    </scroll>
-    <div class="footer">
+        <div class="panel" if="{{ mode === 'edit' || mode === 'search' }}">
+          <text class="body input" style="color: {{ preview ? theme.text : theme.muted }}; background-color: {{ theme.surface }}">{{ preview || labels[fieldName === 'title' ? 'name' : fieldName === 'text' ? 'body' : 'search'] }}</text>
+          <div class="keys">
+            <div class="{{ symbols ? 'key symbol' : 'key' }}" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
+              <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+            </div>
+          </div>
+          <div class="keys">
+            <div class="key modifier" onclick="space" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">_</text></div>
+            <div class="key modifier" onclick="erase" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">&lt;=</text></div>
+            <div class="key modifier" onclick="changeLanguage" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">{{ languageLabel }}</text></div>
+            <div class="key modifier" onclick="changeCase" style="background-color: {{ upper ? theme.accent : theme.tint }}"><text class="label" style="color: {{ upper ? theme.accentText : theme.accent }}">{{ upper ? 'ABC' : 'abc' }}</text></div>
+            <div class="key modifier" onclick="toggleSymbols" style="background-color: {{ symbols ? theme.accent : theme.tint }}"><text class="label" style="color: {{ symbols ? theme.accentText : theme.accent }}">123</text></div>
+          </div>
+        </div>
+      </scroll>
+    </div>
+    <div class="footer" style="background-color: {{ theme.background }}">
       <div class="button foot-button" onclick="back" style="background-color: {{ theme.raised }}">
         <text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text>
       </div>
-      <div class="button foot-button" if="{{ mode === 'edit' || mode === 'search' }}" onclick="save" style="background-color: {{ theme.accent }}">
+      <div class="button foot-button primary" if="{{ mode === 'edit' || mode === 'search' }}" onclick="save" style="background-color: {{ theme.accent }}">
         <text class="label" style="color: {{ theme.accentText }}">{{ mode === 'search' ? labels.search : labels.save }}</text>
       </div>
     </div>
@@ -69,22 +89,21 @@
 <script>
 import router from '@system.router'
 import storage from '@system.storage'
-import { openQueuedChat } from '../../common/chat-link'
-import { keyboardTiles, nextLanguage } from '../../common/chat-keyboard'
 import { sharedInterconnect } from '../../common/interconnect-hub'
-import { readWearAppearance } from '../../common/wear-appearance'
-import { resolveWearTheme } from '../../common/wear-theme'
 import { openWearNotes, validText } from '../../common/wear-notes'
 
 const LABELS = {
-  en: { title: 'Notes', create: '+ Note', edit: 'Edit', remove: 'Delete', confirm: 'Delete note?', search: 'Search',
+  en: { title: 'Notes', loading: 'Loading…', empty: 'No notes yet.', noMatches: 'No matching notes.', create: '+ Note', edit: 'Edit', remove: 'Delete', confirm: 'Delete note?', search: 'Search',
     copy: 'Save as new note', name: 'Title', body: 'Text', back: 'Back', save: 'Save', full: 'Note storage is full.',
+    changed: 'The phone note changed or disappeared.', draft: 'Draft', draftInfo: 'Draft on band. Only a copy can be sent.',
     conflict: 'Versions differ. Save a copy.', pending: 'Waiting to sync', error: 'Could not save.', invalid: 'Enter a title and text.' },
-  ru: { title: 'Заметки', create: '+ Заметка', edit: 'Изменить', remove: 'Удалить', confirm: 'Удалить заметку?', search: 'Поиск',
+  ru: { title: 'Заметки', loading: 'Загрузка…', empty: 'Заметок пока нет.', noMatches: 'Ничего не найдено.', create: '+ Заметка', edit: 'Изменить', remove: 'Удалить', confirm: 'Удалить заметку?', search: 'Поиск',
     copy: 'Сохранить копию', name: 'Название', body: 'Текст', back: 'Назад', save: 'Сохранить', full: 'Хранилище заполнено.',
+    changed: 'На телефоне заметку изменили или удалили.', draft: 'Черновик', draftInfo: 'Черновик на браслете. Можно отправить только копию.',
     conflict: 'Версии различаются. Сохраните копию.', pending: 'Ждём синхронизацию', error: 'Не удалось сохранить.', invalid: 'Введите название и текст.' },
-  ro: { title: 'Notițe', create: '+ Notiță', edit: 'Editează', remove: 'Șterge', confirm: 'Ștergi notița?', search: 'Caută',
+  ro: { title: 'Notițe', loading: 'Se încarcă…', empty: 'Nu ai notițe încă.', noMatches: 'Nicio notiță găsită.', create: '+ Notiță', edit: 'Editează', remove: 'Șterge', confirm: 'Ștergi notița?', search: 'Caută',
     copy: 'Salvează o copie', name: 'Titlu', body: 'Text', back: 'Înapoi', save: 'Salvează', full: 'Spațiul este plin.',
+    changed: 'Notița de pe telefon a fost modificată sau ștearsă.', draft: 'Ciornă', draftInfo: 'Ciornă pe brățară. Poți trimite doar o copie.',
     conflict: 'Versiunile diferă. Salvează o copie.', pending: 'Se așteaptă sincronizarea', error: 'Salvarea a eșuat.', invalid: 'Introdu titlul și textul.' }
 }
 
@@ -97,12 +116,17 @@ function dateLabel(time) {
 
 export default {
   private: {
-    theme: resolveWearTheme(null), labels: LABELS.ru, notes: [], visibleNotes: [], ready: false, mode: 'list', message: '',
-    selected: '', title: '', text: '', conflict: false, query: '', searchText: '',
+    theme: {}, labels: LABELS.ru, notes: [], visibleNotes: [], ready: false, mode: 'list', message: '',
+    selected: '', baseRevision: '', title: '', text: '', conflict: false, localDraft: false, recovery: null,
+    query: '', searchText: '',
     fieldName: 'title', preview: '', group: '', upper: false, symbols: false, language: 'ru', languageLabel: 'RU', keys: [],
     notesLink: null, chatLink: null, appearance: null
   },
+  onInit() { this.theme = this.$app.$def.wearUi().resolveWearTheme(null) },
   onShow() {
+    this.stop()
+    this.ready = false
+    const { readWearAppearance, resolveWearTheme } = this.$app.$def.wearUi()
     const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
     this.appearance = readWearAppearance(storage, value => {
       this.theme = resolveWearTheme(value)
@@ -114,10 +138,13 @@ export default {
     this.notesLink = openWearNotes(storage, load, (notes, ready, error) => {
       this.notes = notes
       this.ready = ready
-      this.message = this.labels[error] || ''
+      this.message = this.labels[error] || (this.localDraft ? this.labels.draftInfo : '')
       this.filterNotes()
+      this.checkSelection()
     })
-    this.chatLink = openQueuedChat(load, storage)
+    // Some storage implementations finish the initial read before openWearNotes returns.
+    this.checkSelection()
+    this.chatLink = this.$app.$def.wearLinks().openQueuedChat(load, storage)
   },
   onHide() { this.stop() },
   onDestroy() { this.stop() },
@@ -137,42 +164,110 @@ export default {
     const note = this.notes.find(item => item.id === id)
     if (!note) return
     this.selected = note.id
+    this.baseRevision = note.revision
     this.title = note.title
     this.text = note.text
-    this.conflict = note.status === 'conflict'
-    this.message = this.labels[note.status] || ''
+    this.localDraft = note.status === 'draft'
+    this.conflict = this.localDraft || note.status === 'conflict'
+    this.message = this.localDraft ? this.labels.draftInfo : this.labels[note.status] || ''
     this.mode = 'detail'
   },
+  list() {
+    this.selected = this.baseRevision = this.message = this.group = ''
+    this.localDraft = this.conflict = this.symbols = false
+    this.mode = 'list'
+  },
+  checkSelection() {
+    if (!this.selected || !this.ready || !this.notesLink) return true
+    const latest = this.notes.find(item => item.id === this.selected)
+    if (latest && latest.revision === this.baseRevision) return true
+    if (this.mode === 'edit') {
+      this.keepDraft()
+    } else {
+      // A deletion confirmation belongs to the displayed revision only.
+      if (latest) this.open(latest.id)
+      else this.list()
+      this.message = this.labels.changed
+    }
+    return false
+  },
+  resumeDraft() {
+    if (!this.recovery) return
+    this.selected = this.baseRevision = this.group = ''
+    this.symbols = false
+    this.localDraft = this.conflict = true
+    this.title = this.recovery.title
+    this.text = this.recovery.text
+    this.message = this.labels.changed
+    this.mode = 'detail'
+  },
+  keepDraft() {
+    // Detach first: persistence reports its new list before running the save callback.
+    // If storage is full, keep a reachable in-memory draft rather than dropping the input.
+    this.recovery = { title: this.title, text: this.text }
+    this.resumeDraft()
+    this.notesLink.save('', this.title, this.text, note => {
+      this.recovery = null
+      if (this.localDraft && !this.selected && this.mode === 'detail') this.open(note.id)
+    }, { draft: true })
+  },
   create() {
-    this.selected = this.title = this.text = this.message = ''
+    this.list()
+    this.title = this.text = ''
     this.edit()
   },
-  edit() { this.mode = 'edit'; this.field('title') },
-  copy() { this.selected = ''; this.edit() },
+  edit() {
+    if (!this.checkSelection()) return
+    this.mode = 'edit'
+    this.field('title')
+  },
+  copy() {
+    if (this.mode !== 'detail' || !this.conflict || !this.notesLink || !this.checkSelection()) return
+    if (this.localDraft) {
+      this.notesLink.save(this.selected, this.title, this.text, () => {
+        if (!this.selected) this.recovery = null
+        this.list()
+      }, { base: '', copy: true })
+    } else {
+      this.list()
+      this.edit()
+    }
+  },
   search() { this.searchText = this.query; this.mode = 'search'; this.field('searchText') },
-  confirmRemove() { this.mode = 'remove' },
-  remove() { if (this.notesLink) this.notesLink.remove(this.selected, () => { this.mode = 'list' }) },
+  clearSearch() { this.query = this.searchText = ''; this.filterNotes() },
+  confirmRemove() {
+    if (this.mode === 'detail' && this.checkSelection()) this.mode = 'remove'
+  },
+  remove() {
+    if (this.mode !== 'remove' || !this.notesLink || !this.checkSelection()) return
+    if (!this.selected && this.localDraft) { this.recovery = null; this.list(); return }
+    this.notesLink.remove(this.selected, () => this.list(), this.baseRevision)
+  },
   save() {
     if (this.mode === 'search') {
       this.query = this.searchText.trim()
-      this.mode = 'list'
+      this.list()
       this.filterNotes()
-    } else if (this.notesLink) {
-      this.notesLink.save(this.selected, this.title, this.text, () => { this.mode = 'list' })
+    } else if (this.mode === 'edit' && this.notesLink && this.checkSelection()) {
+      if (this.conflict && (!this.localDraft || !this.selected)) { this.keepDraft(); return }
+      this.notesLink.save(this.selected, this.title, this.text, note => {
+        if (this.localDraft) this.open(note.id)
+        else this.list()
+      }, { base: this.baseRevision, draft: this.localDraft })
     }
   },
   back() {
     if (this.group || this.symbols) { this.group = ''; this.symbols = false; this.refreshKeys(); return }
     if (this.mode === 'remove') this.mode = 'detail'
-    else if (this.mode === 'edit' && this.selected) this.open(this.selected)
-    else if (this.mode !== 'list') this.mode = 'list'
+    else if (this.mode === 'edit' && this.selected && this.notes.some(note => note.id === this.selected)) this.open(this.selected)
+    else if (this.mode !== 'list') this.list()
     else router.back()
   },
   field(name) { this.fieldName = name; this.group = ''; this.refreshKeys() },
   refreshKeys() {
     this.languageLabel = this.language.toUpperCase()
-    this.keys = keyboardTiles(this.language, this.symbols, this.upper, this.group)
-    this.preview = Array.from(this[this.fieldName] || '').slice(-92).join('')
+    this.keys = this.$app.$def.wearUi().keyboardTiles(this.language, this.symbols, this.upper, this.group)
+    this.preview = this[this.fieldName] || ''
   },
   type(value) {
     if (!this.symbols && !this.group) { this.group = value; this.refreshKeys() }
@@ -193,27 +288,41 @@ export default {
     this.refreshKeys()
   },
   space() { this.insert(' ') },
-  changeLanguage() { this.language = nextLanguage(this.language); this.group = ''; this.symbols = false; this.refreshKeys() },
+  changeLanguage() { this.language = this.$app.$def.wearUi().nextLanguage(this.language); this.group = ''; this.symbols = false; this.refreshKeys() },
   changeCase() { this.upper = !this.upper; this.refreshKeys() },
   toggleSymbols() { this.symbols = !this.symbols; this.group = ''; this.refreshKeys() }
 }
 </script>
 
 <style>
-.page { width: 100%; height: 100%; flex-direction: column; padding: 8px 10px; }
-.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
-.panel { width: 100%; flex-shrink: 0; flex-direction: column; }
-.heading { font-size: 21px; font-weight: bold; margin-bottom: 5px; }
-.note { width: 100%; padding: 7px; margin-bottom: 4px; border-radius: 9px; flex-direction: column; }
-.note-title { width: 100%; font-size: 15px; font-weight: bold; }
-.meta { width: 100%; font-size: 10px; }
-.body { width: 100%; font-size: 12px; margin: 4px 0; }
-.input { padding: 6px; border-radius: 7px; }
-.button { width: 100%; height: 30px; border-radius: 8px; margin: 3px 0; justify-content: center; align-items: center; }
-.label { font-size: 11px; font-weight: bold; lines: 1; }
-.row { width: 100%; flex-wrap: wrap; }
-.key { width: 27px; height: 26px; margin: 2px 2px 2px 0; border-radius: 7px; align-items: center; justify-content: center; }
-.key-wide { width: 69px; }
-.footer { width: 100%; flex-shrink: 0; }
-.foot-button { flex: 1; margin-right: 3px; }
+.screen { width: 100%; height: 100%; padding: 0 10px; flex-direction: column; }
+.header { width: 100%; min-height: 32px; padding: 6px 0 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; }
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
+.panel { width: 100%; flex-direction: column; flex-shrink: 0; }
+.row { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.keys { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.card { width: 100%; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; flex-direction: column; flex-shrink: 0; }
+.title { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; flex-shrink: 0; }
+.meta { width: 100%; font-size: 10px; line-height: 13px; flex-shrink: 0; }
+.notice { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 11px; line-height: 14px; flex-shrink: 0; }
+.button { width: 100%; min-height: 30px; padding: 4px; margin-bottom: 4px; border-radius: 10px; align-items: center; justify-content: center; flex-shrink: 0; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; }
+.key { width: 31%; height: 28px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
+.symbol { width: 23%; }
+.footer { width: 100%; height: 42px; padding: 6px 0; flex-direction: row; flex-shrink: 0; }
+.foot-button { flex: 1; width: 0px; min-width: 0px; height: 30px; padding: 0; margin: 0; }
+.primary { margin-left: 4px; }
+.tabs { padding: 6px 0; }
+.actions { margin-bottom: 6px; }
+.query { flex: 1; min-width: 0px; font-size: 12px; line-height: 15px; }
+.clear { width: 30px; height: 30px; margin: 0 0 0 4px; }
+.list-title { lines: 2; text-overflow: ellipsis; }
+.stamp { margin-top: 3px; }
+.body { width: 100%; font-size: 12px; line-height: 15px; flex-shrink: 0; }
+.empty { padding: 8px; text-align: center; }
+.detail { margin-top: 6px; }
+.input { padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; }
+.modifier { width: 18%; }
 </style>

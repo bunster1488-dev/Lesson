@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,6 +66,7 @@ internal fun CalculatorScreen(
     val colors = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     var expression by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var result by rememberSaveable { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
@@ -95,6 +97,7 @@ internal fun CalculatorScreen(
         }
         invalid = result.isEmpty()
         if (!invalid) onCalculation("${expression.text} = $result")
+        view.lessonOutcomeHaptic(enabled = prefs.haptics, succeeded = !invalid)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -330,7 +333,7 @@ private fun CalculatorKey(key: String, modifier: Modifier, onClick: () -> Unit) 
     }
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 56.dp).lessonPressFeedback(source, motion).semantics {
+        modifier = modifier.heightIn(min = 56.dp).lessonPressFeedback(source, motion, hapticOnPress = key != "=").semantics {
             contentDescription = if (key == "AC") w.t("Clear", "Очистить", "Șterge tot") else key
         },
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),

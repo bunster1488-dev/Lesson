@@ -1,9 +1,8 @@
 const { sharedInterconnect } = require('./interconnect-hub')
-const { openScheduleLink } = require('./schedule-link')
-const { openQueuedChat } = require('./chat-link')
 const { openWearAlerts } = require('./wear-alerts')
 
 function openClockPhone(storage, loadNative, reportSchedule, reportAlarms, vibrate, app) {
+  const { openScheduleLink, openQueuedChat } = app.$def.wearLinks()
   const load = () => sharedInterconnect(loadNative, app)
   let active = true
   let schedule

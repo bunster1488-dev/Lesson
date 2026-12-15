@@ -1,17 +1,18 @@
-const { scheduleColor } = require('./schedule-link')
+const { scheduleColor } = require('./wear-appearance')
 
+// Keep the three surface levels neutral; the phone owns the accent.
 const PALETTES = {
   light: {
-    background: '#F5F4F0', surface: '#FFFFFF', raised: '#E9E8E2', line: '#D6D7D0',
-    text: '#151A17', muted: '#505A53', defaultAccent: '#2B674E'
+    background: '#F4F2ED', surface: '#FFFFFF', raised: '#E8E5DE', line: '#CCC9C0',
+    text: '#19191B', muted: '#525256', defaultAccent: '#2B674E'
   },
   dark: {
-    background: '#151A1D', surface: '#20282C', raised: '#2A353A', line: '#424F55',
-    text: '#F3F6F4', muted: '#BAC6C0', defaultAccent: '#A0DCC4'
+    background: '#161719', surface: '#232427', raised: '#303236', line: '#4C4F54',
+    text: '#F8F8F6', muted: '#C1C3C7', defaultAccent: '#A0DCC4'
   },
   amoled: {
-    background: '#000000', surface: '#111816', raised: '#1B2621', line: '#34463E',
-    text: '#F3F6F4', muted: '#B4C3BA', defaultAccent: '#A0DCC4'
+    background: '#000000', surface: '#151618', raised: '#242629', line: '#404347',
+    text: '#F8F8F6', muted: '#C1C3C7', defaultAccent: '#A0DCC4'
   }
 }
 
@@ -43,6 +44,9 @@ function resolveWearTheme(value, fallbackLanguage = 'ru') {
   const appearance = value && value.appearance
   const mode = appearance && ['light', 'dark', 'amoled'].includes(appearance.theme) ? appearance.theme : 'amoled'
   const palette = PALETTES[mode]
+  // Firmware may report zh-CN or a region-qualified locale, not a label-table key.
+  const locale = typeof fallbackLanguage === 'string' ? fallbackLanguage.split(/[-_]/)[0].toLowerCase() : ''
+  const fallback = ['ru', 'ro', 'en'].includes(locale) ? locale : 'ru'
   const color = scheduleColor(value && value.accent, palette.defaultAccent)
   const contrastTarget = mode === 'light' ? '#000000' : '#FFFFFF'
   const tintMix = mode === 'light' ? 0.91 : 0.86
@@ -56,7 +60,7 @@ function resolveWearTheme(value, fallbackLanguage = 'ru') {
   return {
     ...palette,
     mode,
-    language: appearance && ['ru', 'ro', 'en'].includes(appearance.language) ? appearance.language : fallbackLanguage,
+    language: appearance && ['ru', 'ro', 'en'].includes(appearance.language) ? appearance.language : fallback,
     reducedMotion: !!(appearance && appearance.reducedMotion),
     accent, accentText, tint,
     progressTrack: contrast(accent, palette.line) >= 3 ? palette.line : tint

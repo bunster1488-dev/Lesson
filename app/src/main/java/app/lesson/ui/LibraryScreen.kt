@@ -43,12 +43,16 @@ import java.io.File
     onIndex: (BookEntity) -> Unit, onAssign: (BookEntity, Long?) -> Unit,
     search: suspend (String, Long?) -> List<BookTextMatch>, onAi: () -> Unit, onGradeForecast: (() -> Unit)? = null,
     onBookStudyPack: ((BookEntity) -> Unit)? = null,
+    onNoteAssignment: ((EditRequest) -> Unit)? = null,
 ) {
     val w = LocalWords.current
     val exportPdf = rememberNotePdfExport()
     var filter by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = filter?.takeIf { id -> subjects.any { it.id == id } }
     val visibleBooks = books.filter { selected == null || it.subjectId == selected }
+    val visibleNotes = remember(notes, query) {
+        if (query.isEmpty()) notes else notes.filter { (it.title + it.text).contains(query, ignoreCase = true) }
+    }
     var choice by rememberSaveable { mutableStateOf<String?>(null) }
     var choiceBook by rememberSaveable { mutableStateOf<Long?>(null) }
     var matches by remember { mutableStateOf(emptyList<BookTextMatch>()) }
@@ -98,7 +102,11 @@ import java.io.File
         )
     }
     val colors = MaterialTheme.colorScheme
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp)) {
+    val dockClearance = lessonDockClearance() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = maxOf(96.dp, dockClearance)),
+    ) {
         item {
             LessonTextField(query, onQuery, Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true,
                 label = { Text(w.search) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = lessonTabShape(20.dp))
@@ -221,9 +229,12 @@ import java.io.File
                 Spacer(Modifier.width(6.dp))
                 Text(w.t("Write a note", "Написать конспект", "Scrie o notiță"))
             }
-            if(query.isNotBlank()&&notes.none{(it.title+it.text).contains(query,true)}&&visibleBooks.none{it.title.contains(query,true)}&&matches.isEmpty())Text(w.t("No matching files or notes","Ничего не найдено","Niciun rezultat"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isNotBlank() && visibleNotes.isEmpty() &&
+                visibleBooks.none { it.title.contains(query, ignoreCase = true) } && matches.isEmpty()
+            ) Text(w.t("No matching files or notes", "Ничего не найдено", "Niciun rezultat"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(notes.filter{(it.title+it.text).contains(query,true)},key={"note-${it.id}"}){note->
+        items(visibleNotes, key = { "note-${it.id}" }) { note ->
             Surface(
                 onClick = { onEdit(note) },
                 modifier = Modifier.fillMaxWidth().graphiteScrollReveal().padding(vertical = 6.dp),
@@ -233,7 +244,10 @@ import java.io.File
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(note.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        NoteMenu({onEdit(note)},{onDelete(note)},{exportPdf(note)})
+                        NoteMenu(
+                            note, onEdit = { onEdit(note) }, onDelete = { onDelete(note) },
+                            onExport = { exportPdf(note) }, onAssignment = onNoteAssignment,
+                        )
                     }
                     if (note.imageUri != null) NotePhotoPreview(note.imageUri, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 200.dp))
                     if (note.text.isNotBlank()) Text(note.text, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -264,16 +278,64 @@ private fun LibraryBookMark(color: Color, modifier: Modifier = Modifier) {
     })
 }
 
+private const val NOTE_ASSIGNMENT_LIMIT = 20_000
+
+/** A null result means copying only an excerpt requires permission first. */
+internal fun NoteEntity.assignmentDraft(allowExcerpt: Boolean = false): EditRequest? {
+    val body = text.trim()
+    val combined = if (body.isEmpty()) title.trim() else title.trim() + "\n" + body
+    if (combined.length > NOTE_ASSIGNMENT_LIMIT && !allowExcerpt) return null
+    val excerpt = combined.take(NOTE_ASSIGNMENT_LIMIT).dropLastWhile { it.isHighSurrogate() }
+    return EditRequest(
+        "homework", initialSubjectId = 0L, initialDueDay = NO_HOMEWORK_DEADLINE,
+        initialHomeworkText = excerpt,
+    )
+}
+
 @Composable
-private fun NoteMenu(onEdit: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit) {
+private fun NoteMenu(
+    note: NoteEntity, onEdit: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit,
+    onAssignment: ((EditRequest) -> Unit)?,
+) {
     val w = LocalWords.current
     var open by remember { mutableStateOf(false) }
+    var confirmExcerpt by rememberSaveable(note.id, note.updatedAt) { mutableStateOf(false) }
+    if (confirmExcerpt && onAssignment != null) LessonDialog(
+        onDismissRequest = { confirmExcerpt = false },
+        title = { Text(w.t("Copy the beginning?", "Скопировать начало?", "Copiezi începutul?")) },
+        text = {
+            Text(w.t(
+                "Assignments fit up to 20,000 characters. The draft will contain the title and the start of the note. The full note stays in your library.",
+                "В задание помещается до 20 000 знаков. В черновик попадут заголовок и начало текста. Полный конспект останется в библиотеке.",
+                "O temă poate avea cel mult 20 000 de caractere. Ciorna va conține titlul și începutul textului. Notița completă rămâne în bibliotecă.",
+            ))
+        },
+        confirmButton = {
+            LessonTextButton(onClick = {
+                if (confirmExcerpt) {
+                    confirmExcerpt = false
+                    note.assignmentDraft(allowExcerpt = true)?.let(onAssignment)
+                }
+            }) { Text(w.t("Copy beginning", "Скопировать начало", "Copiază începutul")) }
+        },
+        dismissButton = { LessonTextButton(onClick = { confirmExcerpt = false }) { Text(w.cancel) } },
+    )
     Box {
         LessonIconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreHoriz, w.t("More actions", "Действия", "Mai multe acțiuni"))
         }
         LessonOverflowMenu(expanded = open, onDismissRequest = { open = false }) {
             LessonDropdownMenuItem(text = { Text(w.edit) }, onClick = { open = false; onEdit() })
+            if (onAssignment != null) LessonDropdownMenuItem(
+                text = { Text(w.t("Create assignment", "В задание", "Creează o temă")) },
+                onClick = {
+                    if (open) {
+                        open = false
+                        val draft = note.assignmentDraft()
+                        if (draft == null) confirmExcerpt = true else onAssignment(draft)
+                    }
+                },
+            )
             LessonDropdownMenuItem(
                 text = { Text(w.t("Export as PDF", "Экспорт в PDF", "Exportă ca PDF")) },
                 onClick = { open = false; onExport() }

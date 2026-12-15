@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +41,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.lesson.system.WearConnection
 import app.lesson.system.WearPresence
 import app.lesson.system.WearProbeOutcome
@@ -47,12 +52,39 @@ import app.lesson.system.WearScheduleWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.Locale
 
 internal const val WEAR_CONNECT_LANGUAGE = "app.lesson.ui.WEAR_CONNECT_LANGUAGE"
+
+internal suspend fun observeWearScheduleStatus(
+    lifecycle: Lifecycle,
+    enabled: Flow<Boolean>,
+    refresh: suspend () -> Unit,
+) = lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    // Band authorization is shown even with timetable sharing off. Read it once on return.
+    var firstSnapshot = true
+    enabled.collectLatest { sharing ->
+        if (!sharing && !firstSnapshot) return@collectLatest
+        refresh()
+        firstSnapshot = false
+        while (sharing) {
+            delay(2_000L)
+            refresh()
+        }
+    }
+}
+
+internal fun wearScheduleDisplayState(enabled: Boolean, lastReport: String?): String? = when {
+    !enabled -> "disabled"
+    // A recent matching digest can leave the worker's previous "disabled" report intact.
+    lastReport == "disabled" -> "enabled"
+    else -> lastReport
+}
 
 @Composable
 internal fun WearScheduleSettings(
@@ -64,7 +96,8 @@ internal fun WearScheduleSettings(
     val w = LocalWords.current
     if (showChat) WearChatSettings()
     val scope = rememberCoroutineScope()
-    var enabled by remember { mutableStateOf(WearConnection.enabled(app)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var enabled by remember(app) { mutableStateOf(WearConnection.enabled(app)) }
     var connectUnavailable by rememberSaveable { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var probeReport by remember { mutableStateOf("") }
@@ -72,8 +105,9 @@ internal fun WearScheduleSettings(
     var statusRead by remember { mutableStateOf(false) }
     var background by remember(app) { mutableStateOf(WearPresence.configured(app)) }
     LifecycleResumeEffect(app) {
+        enabled = WearConnection.enabled(app)
         background = WearPresence.configured(app)
-        onPauseOrDispose {}
+        onPauseOrDispose { statusRead = false }
     }
     fun openConnection() {
         val intent = Intent(context, WearConnectActivity::class.java)
@@ -87,11 +121,10 @@ internal fun WearScheduleSettings(
             true
         }
     }
-    LaunchedEffect(app, enabled) {
-        while (true) {
+    LaunchedEffect(app, lifecycle) {
+        observeWearScheduleStatus(lifecycle, snapshotFlow { enabled }) {
             status = withContext(Dispatchers.IO) { WearScheduleWorker.status(app) }
             statusRead = true
-            delay(2_000)
         }
     }
     val authorizedAt = status?.getLong("authorized-at") ?: 0L
@@ -153,6 +186,7 @@ internal fun WearScheduleSettings(
         description = w.t("Shares the next seven days via Bluetooth.", "Передаёт ближайшие семь дней по Bluetooth.",
             "Trimite următoarele șapte zile prin Bluetooth."),
     ) { allow ->
+        statusRead = false
         enabled = allow
         WearConnection.setEnabled(app, allow)
         scope.launch(Dispatchers.IO) {
@@ -188,24 +222,26 @@ internal fun WearScheduleSettings(
             else w.t("Test connection (PING)", "Проверить связь (PING)", "Testează conexiunea (PING)"))
     }
     if (probeReport.isNotBlank()) Text(probeReport, style = MaterialTheme.typography.bodySmall)
-    if (!enabled) return
-    Text(
-        w.t(
-            "On the band, turn on sync and leave Timetable open.",
-            "На браслете включите синхронизацию и оставьте «Расписание» открытым.",
-            "Pe brățară, pornește sincronizarea și lasă deschis ecranul Orar.",
-        ),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    LessonTextButton(onClick = {
-        scope.launch(Dispatchers.IO) { WearScheduleWorker.refresh(app, force = true) }
-    }) {
-        Text(w.t("Send timetable", "Отправить расписание", "Trimite orarul"))
+    if (enabled) {
+        Text(
+            w.t(
+                "On the band, turn on sync and leave Timetable open.",
+                "На браслете включите синхронизацию и оставьте «Расписание» открытым.",
+                "Pe brățară, pornește sincronizarea și lasă deschis ecranul Orar.",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        LessonTextButton(onClick = {
+            scope.launch(Dispatchers.IO) { WearScheduleWorker.refresh(app, force = true) }
+        }) {
+            Text(w.t("Send timetable", "Отправить расписание", "Trimite orarul"))
+        }
     }
-    val reported = status
-    val state = reported?.getString("state")
+    val reported = status.takeIf { enabled && statusRead }
+    val state = wearScheduleDisplayState(enabled, reported?.getString("state"))
     Text(when (state) {
         "disabled" -> w.t("Timetable sharing is off", "Передача расписания выключена", "Partajarea orarului este oprită")
+        "enabled" -> w.t("Timetable sharing is on", "Передача расписания включена", "Partajarea orarului este activată")
         "queued" -> w.t("Timetable queued for delivery", "Расписание в очереди на отправку", "Orarul este în coadă pentru trimitere")
         "connecting" -> w.t("Looking for the band…", "Ищем браслет…", "Se caută brățara…")
         "watch-unavailable", "discovery-timeout" -> w.t("Band unavailable", "Браслет недоступен", "Brățara este indisponibilă")
@@ -243,17 +279,21 @@ internal fun WearScheduleSettings(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WearConnectionOverview(title: String, status: String, backgroundAccess: Boolean) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = lessonTabShape(22.dp), color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.lessonFeatureDrawing(LessonFeature.Devices).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = colors.onSurfaceVariant)
-                Icon(Icons.Outlined.Bluetooth, contentDescription = null,
-                    tint = if (backgroundAccess) colors.primary else colors.onSurfaceVariant)
-                Icon(Icons.Outlined.Watch, contentDescription = null, tint = colors.onSurfaceVariant)
-                Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            AdaptiveSettingsPair {
+                Row(Modifier.align(Alignment.CenterVertically), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = colors.onSurfaceVariant)
+                    Icon(Icons.Outlined.Bluetooth, contentDescription = null,
+                        tint = if (backgroundAccess) colors.primary else colors.onSurfaceVariant)
+                    Icon(Icons.Outlined.Watch, contentDescription = null, tint = colors.onSurfaceVariant)
+                }
+                Text(title, modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.titleSmall)
             }
             Text(status, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }

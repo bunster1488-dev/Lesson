@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/lesson_launch_background" />
+    <item android:drawable="@drawable/lesson_launch_still" android:gravity="center"
+        android:width="288dp" android:height="288dp" />
+</layer-list>

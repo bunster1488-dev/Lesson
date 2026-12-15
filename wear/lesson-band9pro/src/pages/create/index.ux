@@ -1,36 +1,57 @@
 <template>
-  <div class="page" style="background-color: {{ theme.background }}">
-    <text class="heading" style="color: {{ theme.text }}">{{ labels[kind] }}</text>
-    <text class="hint" if="{{ status }}" style="color: {{ theme.accent }}">{{ status }}</text>
-    <scroll class="content" scroll-y="true">
-      <div class="panel" if="{{ !field }}">
-        <div class="button" for="{{ fields }}" tid="key" onclick="edit($item.key)" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ $item.value || $item.label }}</text>
-        </div>
-        <div class="row" if="{{ kind !== 'CARD_CREATE' }}">
-          <div class="button small" onclick="changeDay(-1)" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">−</text></div>
-          <text class="date" style="color: {{ theme.text }}">{{ date }}</text>
-          <div class="button small" onclick="changeDay(1)" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">+</text></div>
-        </div>
-      </div>
-      <div class="panel" if="{{ field }}">
-        <text class="value" style="background-color: {{ theme.surface }}; color: {{ theme.text }}">{{ buffer || labels[field] }}</text>
-        <div class="row">
-          <div class="button key" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
-            <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+  <div class="screen" style="background-color: {{ theme.background }}">
+    <div class="header">
+      <text class="heading" style="color: {{ theme.text }}">{{ field === 'deck' ? labels.deckTitle : labels[field || kind] }}</text>
+    </div>
+    <div class="viewport">
+      <scroll class="content" scroll-y="true">
+        <text class="notice" if="{{ status && !field }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ status }}</text>
+        <div class="panel" if="{{ !field }}">
+          <div class="card" for="{{ fields }}" tid="key" onclick="edit($item.key)" style="background-color: {{ theme.surface }}">
+            <text class="meta caption" if="{{ $item.value }}" style="color: {{ theme.muted }}">{{ $item.label }}</text>
+            <text class="title" style="color: {{ $item.value ? theme.text : theme.accent }}">{{ $item.value || $item.label }}</text>
+          </div>
+          <div class="row" if="{{ kind !== 'CARD_CREATE' && !locked }}">
+            <div class="button step" onclick="changeDay(-1)" style="background-color: {{ theme.tint }}">
+              <text class="step-label" style="color: {{ theme.accent }}">−</text>
+            </div>
+            <text class="date" style="color: {{ theme.text }}">{{ date }}</text>
+            <div class="button step" onclick="changeDay(1)" style="background-color: {{ theme.tint }}">
+              <text class="step-label" style="color: {{ theme.accent }}">+</text>
+            </div>
+          </div>
+          <text class="meta caption" if="{{ locked }}" style="color: {{ theme.muted }}">{{ date }}</text>
+          <div class="button" if="{{ localState && localState !== 'SENT' }}" onclick="clearAlarm" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ removeArmed ? labels.clearConfirm : labels.clearLocal }}</text>
           </div>
         </div>
-        <div class="row">
-          <div class="button key" if="{{ field !== 'time' }}" onclick="append(' ')" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">_</text></div>
-          <div class="button key" onclick="erase" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">⌫</text></div>
-          <div class="button key" if="{{ field !== 'time' }}" onclick="switchLanguage" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">{{ keyboardLabel }}</text></div>
-          <div class="button key" if="{{ field !== 'time' }}" onclick="switchSymbols" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">123</text></div>
+        <div class="panel" if="{{ field }}">
+          <text class="input" if="{{ field !== 'time' }}" style="background-color: {{ theme.surface }}; color: {{ buffer ? theme.text : theme.muted }}">{{ buffer || labels[field] }}</text>
+          <text class="time" if="{{ field === 'time' }}" style="background-color: {{ theme.surface }}; color: {{ theme.text }}">{{ clockInput }}</text>
+          <div class="keys">
+            <div class="{{ symbols ? 'key symbol' : 'key' }}" for="{{ keys }}" tid="value" onclick="type($item.value)" style="background-color: {{ theme.raised }}">
+              <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+            </div>
+            <div class="key number-erase" if="{{ field === 'time' }}" onclick="erase" style="background-color: {{ theme.tint }}">
+              <text class="label" style="color: {{ theme.accent }}">{{ labels.eraseKey }}</text>
+            </div>
+          </div>
+          <div class="keys" if="{{ field !== 'time' }}">
+            <div class="key modifier" onclick="append(' ')" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">_</text></div>
+            <div class="key text-erase" onclick="erase" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">{{ labels.eraseKey }}</text></div>
+            <div class="key modifier" onclick="switchLanguage" style="background-color: {{ theme.tint }}"><text class="label" style="color: {{ theme.accent }}">{{ keyboardLabel }}</text></div>
+            <div class="key modifier" onclick="switchSymbols" style="background-color: {{ symbols ? theme.accent : theme.tint }}"><text class="label" style="color: {{ symbols ? theme.accentText : theme.accent }}">123</text></div>
+          </div>
         </div>
+      </scroll>
+    </div>
+    <div class="footer" style="background-color: {{ theme.background }}">
+      <div class="button foot-button" onclick="back" style="background-color: {{ theme.raised }}">
+        <text class="label" style="color: {{ busy ? theme.muted : theme.text }}">{{ labels.back }}</text>
       </div>
-    </scroll>
-    <div class="footer">
-      <div class="button footer-button" onclick="back" style="background-color: {{ theme.raised }}"><text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text></div>
-      <div class="button footer-button primary" if="{{ !busy }}" onclick="confirm" style="background-color: {{ theme.accent }}"><text class="label" style="color: {{ theme.accentText }}">{{ field ? labels.done : labels.save }}</text></div>
+      <div class="button foot-button primary" if="{{ !busy && !locked && !finished }}" onclick="confirm" style="background-color: {{ theme.accent }}">
+        <text class="label" style="color: {{ theme.accentText }}">{{ field ? labels.done : labels.save }}</text>
+      </div>
     </div>
   </div>
 </template>
@@ -44,20 +65,59 @@ import { sharedInterconnect } from '../../common/interconnect-hub'
 import { readWearAppearance } from '../../common/wear-appearance'
 import { resolveWearTheme } from '../../common/wear-theme'
 
+import { wearOutbox, alarmTarget } from '../../common/wear-outbox'
+import { openWearRetry } from '../../common/wear-retry'
+import { readAlarmForEdit } from '../../common/wear-alerts'
+
 const words = {
-  en: { ALARM_CREATE: 'Alarm', REMINDER_CREATE: 'Reminder', CARD_CREATE: 'Flashcard', title: 'Title', time: 'Time HHMM', deck: 'Deck name', front: 'Question', backText: 'Answer', back: 'Back', done: 'Done', save: 'Save', saved: 'Saved in Lesson', sending: 'Saving in Lesson…', offline: 'Phone did not confirm. Tap Save to retry.', invalid: 'Check the fields and choose a future time.', sharing: 'Enable sharing in LessWear on your phone.', access: 'Saved. Allow alarms and notifications on your phone.', failure: 'Could not save in Lesson.' },
-  ru: { ALARM_CREATE: 'Будильник', REMINDER_CREATE: 'Напоминание', CARD_CREATE: 'Карточка', title: 'Название', time: 'Время ЧЧММ', deck: 'Название колоды', front: 'Вопрос', backText: 'Ответ', back: 'Назад', done: 'Готово', save: 'Сохранить', saved: 'Сохранено в Lesson', sending: 'Сохраняем в Lesson…', offline: 'Телефон не подтвердил. Нажмите «Сохранить» ещё раз.', invalid: 'Заполните поля и проверьте дату и время.', sharing: 'Включите обмен в LessWear на телефоне.', access: 'Запись сохранена. Разрешите будильники и уведомления на телефоне.', failure: 'Не удалось сохранить в Lesson.' },
-  ro: { ALARM_CREATE: 'Alarmă', REMINDER_CREATE: 'Memento', CARD_CREATE: 'Fișă', title: 'Titlu', time: 'Ora HHMM', deck: 'Numele colecției', front: 'Întrebare', backText: 'Răspuns', back: 'Înapoi', done: 'Gata', save: 'Salvează', saved: 'Salvat în Lesson', sending: 'Se salvează în Lesson…', offline: 'Telefonul nu a confirmat. Reîncearcă să salvezi.', invalid: 'Verifică valorile și alege o oră viitoare.', sharing: 'Activează sincronizarea în LessWear pe telefon.', access: 'Salvat. Permite alarmele și notificările pe telefon.', failure: 'Nu s-a putut salva în Lesson.' }
+  en: {
+    ALARM_UPDATE: 'Change time', QUEUED: 'Queued on band. No alarm will ring here. Connect your phone to sync.',
+    SENT: 'Not confirmed. Check the alarm on your phone. The band will not ring.',
+    SHARING_OFF: 'Sharing is off on the phone.', INVALID: 'The phone rejected this time.',
+    ACCESS_REQUIRED: 'Saved on phone. Allow alarms and notifications there.',
+    accessUpdate: 'Allow alarms on your phone and check the time in Lesson.', CONFLICT: 'Alarm changed. Check the phone.',
+    EXPIRED: 'Time passed. Check your phone.', diskError: 'Could not save on the band.',
+    checkAlarm: 'Check the alarm list again.', upgrade: 'Update Lesson on your phone. Draft kept.',
+    phoneTime: 'Phone time. After sync, check the alarm time in Lesson.',
+    unsaved: 'Changes not saved.',
+    eraseKey: 'Erase', clearLocal: 'Clear local copy', clearConfirm: 'Clear draft?',
+    ALARM_CREATE: 'Alarm', REMINDER_CREATE: 'Reminder', CARD_CREATE: 'Flashcard', title: 'Title', time: 'Time HHMM', deck: 'Deck name', deckTitle: 'Deck', front: 'Question', backText: 'Answer', back: 'Back', done: 'Done', save: 'Save', saved: 'Saved in Lesson', sending: 'Saving in Lesson…', offline: 'Phone did not confirm. Tap Save to retry.', invalid: 'Check the fields and choose a future time.', sharing: 'Enable sharing in LessWear on your phone.', access: 'Saved. Allow alarms and notifications on your phone.', failure: 'Could not save in Lesson.' },
+  ru: {
+    ALARM_UPDATE: 'Новое время', QUEUED: 'В очереди на браслете. Здесь не зазвонит. Подключите телефон для синхронизации.',
+    SENT: 'Нет подтверждения. Проверьте будильник на телефоне. Браслет не зазвонит.',
+    SHARING_OFF: 'Обмен на телефоне выключен.', INVALID: 'Телефон отклонил это время.',
+    ACCESS_REQUIRED: 'Запись на телефоне сохранена. Разрешите будильники и уведомления.',
+    accessUpdate: 'Разрешите будильники на телефоне и проверьте время в Lesson.', CONFLICT: 'Будильник изменился. Проверьте телефон.',
+    EXPIRED: 'Время прошло. Проверьте телефон.', diskError: 'Не удалось сохранить на браслете.',
+    checkAlarm: 'Проверьте список сигналов.', upgrade: 'Обновите Lesson на телефоне. Черновик сохранён.',
+    phoneTime: 'Время телефона. После синхронизации проверьте время в Lesson.',
+    unsaved: 'Правки не сохранены.',
+    eraseKey: 'Стереть', clearLocal: 'Убрать с браслета', clearConfirm: 'Убрать черновик?',
+    ALARM_CREATE: 'Будильник', REMINDER_CREATE: 'Напоминание', CARD_CREATE: 'Карточка', title: 'Название', time: 'Время ЧЧММ', deck: 'Название колоды', deckTitle: 'Колода', front: 'Вопрос', backText: 'Ответ', back: 'Назад', done: 'Готово', save: 'Сохранить', saved: 'Сохранено в Lesson', sending: 'Сохраняем в Lesson…', offline: 'Телефон не подтвердил. Нажмите «Сохранить» ещё раз.', invalid: 'Заполните поля и проверьте дату и время.', sharing: 'Включите обмен в LessWear на телефоне.', access: 'Запись сохранена. Разрешите будильники и уведомления на телефоне.', failure: 'Не удалось сохранить в Lesson.' },
+  ro: {
+    ALARM_UPDATE: 'Oră nouă', QUEUED: 'În așteptare pe brățară. Aici nu va suna. Conectează telefonul.',
+    SENT: 'Neconfirmat. Verifică alarma pe telefon. Brățara nu va suna.',
+    SHARING_OFF: 'Sincronizarea e oprită pe telefon.', INVALID: 'Telefonul a respins această oră.',
+    ACCESS_REQUIRED: 'Salvat pe telefon. Permite alarmele și notificările.',
+    accessUpdate: 'Permite alarmele pe telefon și verifică ora în Lesson.', CONFLICT: 'Alarma s-a schimbat. Verifică telefonul.',
+    EXPIRED: 'Ora a trecut. Verifică telefonul.', diskError: 'Nu s-a salvat pe brățară.',
+    checkAlarm: 'Verifică lista de alerte.', upgrade: 'Actualizează Lesson pe telefon. Schița e salvată.',
+    phoneTime: 'Ora telefonului. După sincronizare, verifică ora alarmei în Lesson.',
+    unsaved: 'Modificări nesalvate.',
+    eraseKey: 'Șterge', clearLocal: 'Șterge copia locală', clearConfirm: 'Ștergi schița?',
+    ALARM_CREATE: 'Alarmă', REMINDER_CREATE: 'Memento', CARD_CREATE: 'Fișă', title: 'Titlu', time: 'Ora HHMM', deck: 'Numele colecției', deckTitle: 'Colecție', front: 'Întrebare', backText: 'Răspuns', back: 'Înapoi', done: 'Gata', save: 'Salvează', saved: 'Salvat în Lesson', sending: 'Se salvează în Lesson…', offline: 'Telefonul nu a confirmat. Reîncearcă să salvezi.', invalid: 'Verifică valorile și alege o oră viitoare.', sharing: 'Activează sincronizarea în LessWear pe telefon.', access: 'Salvat. Permite alarmele și notificările pe telefon.', failure: 'Nu s-a putut salva în Lesson.' }
 }
 
 const pad = value => String(value).padStart(2, '0')
 const localDate = day => day.getFullYear() + '-' + pad(day.getMonth() + 1) + '-' + pad(day.getDate())
 
 export default {
-  public: { kind: 'REMINDER_CREATE' },
+  public: { kind: 'REMINDER_CREATE', alarmId: '', resume: '' },
   private: {
     theme: resolveWearTheme(null), labels: words.ru, title: '', time: '', date: '', deck: '', front: '', backText: '',
-    fields: [], field: '', buffer: '', group: '', symbols: false, keys: [], keyboard: 'ru', keyboardLabel: 'RU',
+    fields: [], field: '', buffer: '', clockInput: '', group: '', symbols: false, keys: [], keyboard: 'ru', keyboardLabel: 'RU',
+    locked: false, finished: false, generation: 0, fieldClosedAt: 0, removeArmed: false,
+    localState: '', alarmDirty: false, target: null, retry: null, alarmActions: null, notice: '',
     status: '', busy: false, pending: null, link: null, appearance: null
   },
   onShow() {
@@ -71,15 +131,135 @@ export default {
       this.theme = resolveWearTheme(value)
       this.labels = words[this.theme.language]
       this.keyboard = this.theme.language
+      if (this.notice) this.status = this.labels[this.notice]
       this.updateFields()
       if (this.field) this.refreshKeys()
     })
-    this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => {})
+    const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
+    if (this.kind === 'ALARM_CREATE' || this.kind === 'ALARM_UPDATE') this.openAlarm(load)
+    else this.link = openDeviceLink(load, () => {})
+  },
+  openAlarm(load) {
+    const generation = this.generation
+    const active = () => this.generation === generation
+    this.locked = true
+    const box = wearOutbox(storage, this.$app)
+    box.whenReady(state => {
+      if (!active()) return
+      if (!state) { this.alarmMessage('diskError'); return }
+      let item = state.alarm
+      if ((this.resume === 'yes' && !item) || (item && this.resume !== 'yes' &&
+          (this.kind === 'ALARM_UPDATE' ? !item.target || item.target.alarmId !== this.alarmId : !!item.target))) {
+        this.alarmMessage('checkAlarm')
+        return
+      }
+      const update = row => {
+        this.title = row.title || this.labels.ALARM_CREATE
+        this.date = row.when.slice(0, 10)
+        this.time = row.when.slice(11).replace(':', '')
+        this.updateFields()
+      }
+      const refresh = (value, problem) => {
+        if (!active() || this.finished || !value) return
+        item = value.alarm
+        if (!item) {
+          this.finished = true
+          this.alarmMessage('saved')
+          router.back()
+          return
+        }
+        this.locked = item.state !== 'QUEUED'
+        this.localState = item.state
+        this.alarmMessage(problem || (item.state === 'ACCESS_REQUIRED' && item.target ? 'accessUpdate' : item.state))
+      }
+      // The page may survive a screen-off cycle. Resume only the committed
+      // payload; never overwrite an open keyboard or an unsubmitted change.
+      const resume = () => {
+        if (!active() || !item || this.retry || this.finished) return
+        if (item.state === 'SENT' || (item.state === 'QUEUED' && !this.field && !this.alarmDirty)) {
+          this.retry = openWearRetry(box, load, () => null, refresh, ['alarm'])
+        }
+      }
+      this.alarmActions = {
+        resume,
+        save: fields => {
+          this.busy = true
+          if (this.target) fields.target = this.target
+          box.saveAlarm(item, fields, status => {
+            if (!active()) return
+            this.busy = false
+            if (status !== 'ok') {
+              this.alarmMessage(status === 'invalid' ? 'invalid' : status === 'occupied' ? 'checkAlarm' : 'diskError')
+              return
+            }
+            this.alarmDirty = false
+            if (this.retry) this.retry.stop()
+            this.retry = openWearRetry(box, load, () => null, refresh, ['alarm'])
+          })
+        },
+        clear: () => {
+          if (!item || item.state === 'SENT') return
+          this.busy = true
+          box.transition('alarm', item, null, status => {
+            if (!active()) return
+            this.busy = false
+            if (status !== 'ok') { this.alarmMessage('diskError'); return }
+            this.finished = true
+            router.back()
+          })
+        }
+      }
+      if (item) {
+        this.target = item.target || null
+        if (this.target) this.kind = 'ALARM_UPDATE'
+        const editing = item.state === 'QUEUED' && (this.field || this.alarmDirty)
+        if (!editing) update(item)
+        refresh(state)
+        if (editing) this.alarmMessage('unsaved')
+        else resume()
+      } else if (this.kind === 'ALARM_UPDATE') {
+        readAlarmForEdit(storage, this.alarmId, row => {
+          if (!active()) return
+          const target = alarmTarget(row)
+          if (!target || (this.target && (this.target.editOccurrenceId !== target.editOccurrenceId ||
+              this.target.baseRevision !== target.baseRevision))) {
+            this.alarmMessage('checkAlarm')
+            return
+          }
+          this.target = target
+          if (!this.field && !this.alarmDirty) update(row)
+          this.locked = false
+          this.alarmMessage(this.alarmDirty ? 'unsaved' : 'phoneTime')
+        })
+      } else this.locked = false
+    })
+  },
+  alarmMessage(key) {
+    this.notice = key
+    this.status = this.labels[key]
+  },
+  markAlarmDirty() {
+    if (!this.alarmActions) return
+    this.alarmDirty = true
+    this.alarmMessage('unsaved')
+  },
+  pauseAlarm() {
+    this.removeArmed = false
+    if (this.retry) this.retry.stop()
+    this.retry = null
+  },
+  clearAlarm() {
+    if (!this.localState || this.localState === 'SENT' || this.finished || this.busy || !this.alarmActions) return
+    if (!this.removeArmed) { this.pauseAlarm(); this.removeArmed = true; return }
+    this.alarmActions.clear()
   },
   onHide() { this.stop() },
   onDestroy() { this.stop() },
   onBackPress() { this.back(); return true },
   stop() {
+    this.generation++
+    this.pauseAlarm()
+    this.alarmActions = null
     if (this.link) this.link.stop()
     if (this.appearance) this.appearance()
     this.link = this.appearance = null
@@ -91,13 +271,17 @@ export default {
       value: key === 'time' && this.time.length === 4 ? this.time.slice(0, 2) + ':' + this.time.slice(2) : this[key] }))
   },
   changeDay(amount) {
-    if (this.busy || this.pending) return
+    if (this.busy || this.pending || this.locked || this.finished) return
     const parts = this.date.split('-').map(Number)
     const day = new Date(parts[0], parts[1] - 1, parts[2] + amount, 12)
-    if (localDate(day) >= localDate(new Date())) this.date = localDate(day)
+    if (localDate(day) < localDate(new Date())) return
+    this.pauseAlarm()
+    this.date = localDate(day)
+    this.markAlarmDirty()
   },
   edit(field) {
-    if (this.busy || this.pending) return
+    if (this.busy || this.pending || this.locked || this.finished || (this.kind === 'ALARM_UPDATE' && field !== 'time')) return
+    this.pauseAlarm()
     this.field = field
     this.buffer = this[field]
     this.group = ''
@@ -105,6 +289,10 @@ export default {
     this.refreshKeys()
   },
   refreshKeys() {
+    if (this.field === 'time') {
+      const digits = this.buffer + '____'
+      this.clockInput = digits.slice(0, 2) + ':' + digits.slice(2, 4)
+    }
     this.keyboardLabel = this.keyboard.toUpperCase()
     this.keys = this.field === 'time' ? Array.from('1234567890', label => ({ label, value: label })) :
       keyboardTiles(this.keyboard, this.symbols, false, this.group)
@@ -127,22 +315,33 @@ export default {
   switchLanguage() { this.keyboard = nextLanguage(this.keyboard); this.group = ''; this.refreshKeys() },
   switchSymbols() { this.symbols = !this.symbols; this.group = ''; this.refreshKeys() },
   back() {
-    if (this.field) this.field = ''
-    else if (!this.busy) router.back()
+    if (this.field) {
+      this.field = ''
+      if (this.alarmActions) this.alarmActions.resume()
+    } else if (!this.busy) router.back()
   },
   confirm() {
+    if (this.finished || this.busy || this.locked) return
     if (this.field) {
+      this.fieldClosedAt = Date.now()
       this[this.field] = this.buffer.trim()
+      this.markAlarmDirty()
       this.field = ''
       this.updateFields()
       return
     }
-    if (!this.link || this.busy) return
+    if ((!this.link && !this.alarmActions) || (this.alarmActions && Date.now() - this.fieldClosedAt < 300)) return
     const fields = this.kind === 'CARD_CREATE' ? { deck: this.deck, front: this.front, back: this.backText } :
       { title: this.title, when: this.date + 'T' + this.time.slice(0, 2) + ':' + this.time.slice(2) }
     const validTime = this.kind === 'CARD_CREATE' || /^(?:[01]\d|2[0-3])[0-5]\d$/.test(this.time)
     if (!validTime || Object.values(fields).some(value => !value.trim()) || frameBytes(JSON.stringify(fields)) > 640) {
       this.status = this.labels.invalid
+      return
+    }
+    if (this.alarmActions) {
+      if (this.kind === 'ALARM_UPDATE' && !this.target) { this.alarmMessage('checkAlarm'); return }
+      this.removeArmed = false
+      this.alarmActions.save(fields)
       return
     }
     const pending = this.pending || { id: newRequestId(), fields }
@@ -154,6 +353,7 @@ export default {
       if (!reply) { this.status = this.labels.offline; return }
       this.pending = null
       if (reply.status === 'OK') {
+        this.finished = true
         this.status = this.labels.saved
         router.back()
         return
@@ -170,19 +370,32 @@ export default {
 </script>
 
 <style>
-.page { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
-.heading { width: 100%; font-size: 19px; font-weight: bold; margin-bottom: 5px; }
-.hint { width: 100%; font-size: 10px; margin-bottom: 4px; flex-shrink: 0; }
-.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
+.screen { width: 100%; height: 100%; padding: 0 10px; flex-direction: column; }
+.header { width: 100%; min-height: 32px; padding: 6px 0 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; }
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
 .panel { width: 100%; flex-direction: column; flex-shrink: 0; }
-.row { width: 100%; flex-wrap: wrap; justify-content: space-between; align-items: center; }
-.button { width: 100%; min-height: 30px; border-radius: 9px; padding: 4px; margin-bottom: 4px; align-items: center; justify-content: center; flex-shrink: 0; }
-.key { width: 31%; }
-.small { width: 18%; }
-.label { font-size: 11px; font-weight: bold; text-align: center; }
-.date { width: 60%; font-size: 11px; text-align: center; }
-.value { width: 100%; min-height: 28px; padding: 5px 7px; margin-bottom: 5px; border-radius: 8px; font-size: 13px; }
-.footer { width: 100%; flex-shrink: 0; margin-top: 4px; }
-.footer-button { flex: 1; width: 0; margin-bottom: 0; }
+.row { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.keys { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.card { width: 100%; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; flex-direction: column; flex-shrink: 0; }
+.title { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; flex-shrink: 0; }
+.meta { width: 100%; font-size: 10px; line-height: 13px; flex-shrink: 0; }
+.notice { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 11px; line-height: 14px; flex-shrink: 0; }
+.button { width: 100%; min-height: 30px; padding: 4px; margin-bottom: 4px; border-radius: 10px; align-items: center; justify-content: center; flex-shrink: 0; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; }
+.key { width: 31%; height: 28px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
+.symbol { width: 23%; }
+.footer { width: 100%; height: 42px; padding: 6px 0; flex-direction: row; flex-shrink: 0; }
+.foot-button { flex: 1; width: 0px; min-width: 0px; height: 30px; padding: 0; margin: 0; }
 .primary { margin-left: 4px; }
+.caption { margin-bottom: 2px; }
+.step { width: 30px; height: 30px; margin: 0; }
+.step-label { font-size: 17px; line-height: 21px; font-weight: bold; }
+.date { flex: 1; min-width: 0px; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; }
+.input { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 12px; line-height: 15px; flex-shrink: 0; }
+.time { width: 100%; padding: 4px; margin-bottom: 4px; border-radius: 10px; font-size: 19px; line-height: 24px; font-weight: bold; text-align: center; flex-shrink: 0; }
+.modifier { width: 19%; }
+.text-erase { width: 37%; }
+.number-erase { width: 65%; }
 </style>

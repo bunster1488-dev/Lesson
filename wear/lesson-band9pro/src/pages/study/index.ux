@@ -1,40 +1,53 @@
 <template>
   <div class="page" style="background-color: {{ theme.background }}">
     <div class="screen" if="{{ !photoViewer }}">
-      <scroll class="content" scroll-y="true" if="{{ !selectedId }}">
-        <text class="heading" style="color: {{ theme.text }}">{{ labels.title }}</text>
-        <div class="button sync" onclick="openNotes"
-          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-          <text class="action" style="color: {{ theme.accent }}">{{ labels.notes }}</text>
+      <div class="header">
+        <text class="heading" style="color: {{ theme.text }}">{{ selectedId ? labels.shelf : labels.title }}</text>
+      </div>
+      <div class="viewport">
+        <scroll class="content" scroll-y="true" if="{{ !selectedId }}">
+          <div class="shortcuts">
+            <div class="button half" onclick="openNotes" style="background-color: {{ theme.accent }}">
+              <text class="label" style="color: {{ theme.accentText }}">{{ labels.notes }}</text>
+            </div>
+            <div class="button half" onclick="openCards" style="background-color: {{ theme.tint }}">
+              <text class="label" style="color: {{ theme.accent }}">LessCards</text>
+            </div>
+          </div>
+          <div class="panel" if="{{ !items.length }}" style="background-color: {{ theme.surface }}">
+            <text class="body" style="color: {{ theme.text }}">{{ syncState === 'loading' ? labels.loading : emptyLabel }}</text>
+          </div>
+          <text class="section" style="color: {{ theme.muted }}" if="{{ items.length }}">{{ labels.shelf }} · {{ items.length }}</text>
+          <div class="panel note" for="{{ items }}" tid="id" onclick="openNote($item.id)" style="background-color: {{ theme.surface }}">
+            <text class="title preview" style="color: {{ theme.text }}">{{ $item.title }}</text>
+            <text class="kind" style="color: {{ theme.accent }}" if="{{ $item.image }}">{{ labels.photo }}</text>
+          </div>
+          <text class="status" if="{{ syncState === 'failed' && items.length }}" style="color: {{ theme.muted }}">{{ labels.syncFailed }}</text>
+          <div class="button" if="{{ syncState === 'off' || syncState === 'failed' }}" onclick="enableSync" style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ syncState === 'failed' ? labels.retry : labels.enable }}</text>
+          </div>
+        </scroll>
+        <scroll class="content" scroll-y="true" else>
+          <text class="title detail" style="color: {{ theme.text }}">{{ noteTitle }}</text>
+          <div class="photo-preview" if="{{ photoUri }}" onclick="openPhoto">
+            <image class="photo" src="{{ photoUri }}" oncomplete="photoComplete" onerror="photoError" />
+            <div class="button" style="background-color: {{ theme.tint }}">
+              <text class="label" style="color: {{ theme.accent }}">{{ labels.openPhoto }}</text>
+            </div>
+          </div>
+          <text class="status" style="color: {{ theme.muted }}" if="{{ photoStatus }}">{{ labels[photoStatus] }}</text>
+          <div class="button retry" if="{{ photoStatus === 'photoFailed' }}" onclick="retryPhoto" style="background-color: {{ theme.tint }}">
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.retryPhoto }}</text>
+          </div>
+          <div class="panel" if="{{ noteText }}" style="background-color: {{ theme.surface }}">
+            <text class="body" style="color: {{ theme.text }}">{{ noteText }}</text>
+          </div>
+        </scroll>
+      </div>
+      <div class="footer">
+        <div class="button" onclick="back" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ selectedId ? labels.back : labels.clock }}</text>
         </div>
-        <div class="button sync" onclick="openCards"
-          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-          <text class="action" style="color: {{ theme.accent }}">LessCards</text>
-        </div>
-        <text class="message" style="color: {{ theme.muted }}" if="{{ !items.length }}">
-          {{ syncState === 'loading' ? labels.loading : emptyLabel }}
-        </text>
-        <div class="note" for="{{ items }}" tid="id" onclick="openNote($item.id)"
-          style="background-color: {{ theme.surface }}; border-color: {{ theme.line }}">
-          <text class="note-title" style="color: {{ theme.text }}">{{ $item.title }}</text>
-          <text class="note-meta" style="color: {{ theme.muted }}" if="{{ $item.image }}">{{ labels.photo }}</text>
-        </div>
-        <div class="button sync" if="{{ syncState === 'off' || syncState === 'failed' }}" onclick="enableSync"
-          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-          <text class="action" style="color: {{ theme.accent }}">{{ syncState === 'failed' ? labels.retry : labels.enable }}</text>
-        </div>
-      </scroll>
-      <scroll class="content" scroll-y="true" else>
-        <text class="heading" style="color: {{ theme.text }}">{{ noteTitle }}</text>
-        <div class="photo-preview" if="{{ photoUri }}" onclick="openPhoto">
-          <image class="photo" src="{{ photoUri }}" oncomplete="photoComplete" onerror="photoError" />
-          <text class="photo-action" style="color: {{ theme.accent }}">{{ labels.openPhoto }}</text>
-        </div>
-        <text class="message" style="color: {{ theme.muted }}" if="{{ photoStatus }}">{{ photoStatus }}</text>
-        <text class="body" style="color: {{ theme.text }}" if="{{ noteText }}">{{ noteText }}</text>
-      </scroll>
-      <div class="button footer" onclick="back" style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-        <text class="action" style="color: {{ theme.accent }}">{{ selectedId ? labels.back : labels.clock }}</text>
       </div>
     </div>
     <div class="viewer" if="{{ photoViewer }}" style="background-color: {{ theme.background }}">
@@ -46,19 +59,15 @@
           </div>
         </scroll>
       </div>
-      <div class="viewer-divider" style="background-color: {{ theme.line }}"></div>
       <div class="viewer-actions">
-        <div class="button viewer-button" onclick="zoomPhoto(-1)"
-          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-          <text class="zoom-action" style="color: {{ photoZoom > 0 ? theme.accent : theme.muted }}">−</text>
+        <div class="button zoom" onclick="zoomPhoto(-1)" style="background-color: {{ photoZoom > 0 ? theme.tint : theme.surface }}">
+          <text class="zoom-label" style="color: {{ photoZoom > 0 ? theme.accent : theme.muted }}">−</text>
         </div>
-        <div class="button viewer-button" onclick="zoomPhoto(1)"
-          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-          <text class="zoom-action" style="color: {{ photoZoom < maxPhotoZoom ? theme.accent : theme.muted }}">+</text>
+        <div class="button zoom" onclick="zoomPhoto(1)" style="background-color: {{ photoZoom < maxPhotoZoom ? theme.tint : theme.surface }}">
+          <text class="zoom-label" style="color: {{ photoZoom < maxPhotoZoom ? theme.accent : theme.muted }}">+</text>
         </div>
-        <div class="button viewer-close" onclick="closePhoto"
-          style="background-color: {{ theme.raised }}; border-color: {{ theme.line }}">
-          <text class="action" style="color: {{ theme.accent }}">{{ labels.closePhoto }}</text>
+        <div class="button half" onclick="closePhoto" style="background-color: {{ theme.raised }}">
+          <text class="label" style="color: {{ theme.text }}">{{ labels.closePhoto }}</text>
         </div>
       </div>
     </div>
@@ -67,36 +76,32 @@
 
 <script>
 import file from '@system.file'
+import configuration from '@system.configuration'
 import router from '@system.router'
 import storage from '@system.storage'
-import { openQueuedChat } from '../../common/chat-link'
 import { sharedInterconnect } from '../../common/interconnect-hub'
-import { openScheduleLink } from '../../common/schedule-link'
-import { createStudyPhotoCache } from '../../common/wear-study'
-import { resolveWearTheme } from '../../common/wear-theme'
 
-const cache = createStudyPhotoCache(file)
 const PHOTO_ZOOM = [1, 1.5, 2, 3]
 // Match the manifest design width. The default height is the Band 9 Pro screen minus the controls.
 const VIEWER_WIDTH = 168
-const VIEWER_HEIGHT = 195
+const VIEWER_HEIGHT = 198
 const LABELS = {
   en: {
-    title: 'Notes', notes: 'My notes', clock: 'Clock', back: 'Notes', photo: 'Photo', loading: 'Opening notes…',
+    title: 'Notes', notes: 'My notes', shelf: 'From phone', clock: 'Clock', back: 'Notes', photo: 'Photo', loading: 'Opening notes…',
     empty: 'Send the study shelf from LessWear on your phone.', awaiting: 'Waiting for the study shelf from your phone.',
-    enable: 'Enable sync', retry: 'Retry sync',
+    enable: 'Enable sync', retry: 'Retry sync', syncFailed: 'Could not start sync.', retryPhoto: 'Retry',
     openingPhoto: 'Opening photo…', photoFailed: 'Could not open photo.', openPhoto: 'Open photo', closePhoto: 'Close'
   },
   ru: {
-    title: 'Заметки', notes: 'Мои заметки', clock: 'Часы', back: 'Заметки', photo: 'Фото', loading: 'Открываем заметки…',
+    title: 'Заметки', notes: 'Личные', shelf: 'С телефона', clock: 'Часы', back: 'Заметки', photo: 'Фото', loading: 'Открываем заметки…',
     empty: 'Отправьте учебную подборку из LessWear на телефоне.', awaiting: 'Ждём учебную подборку с телефона.',
-    enable: 'Включить обмен', retry: 'Повторить обмен',
+    enable: 'Включить обмен', retry: 'Повторить обмен', syncFailed: 'Не удалось начать обмен.', retryPhoto: 'Повторить',
     openingPhoto: 'Открываем фото…', photoFailed: 'Не удалось открыть фото.', openPhoto: 'Открыть фото', closePhoto: 'Закрыть'
   },
   ro: {
-    title: 'Notițe', notes: 'Notițele mele', clock: 'Ceas', back: 'Notițe', photo: 'Fotografie', loading: 'Se deschid notițele…',
+    title: 'Notițe', notes: 'Personale', shelf: 'De pe telefon', clock: 'Ceas', back: 'Notițe', photo: 'Fotografie', loading: 'Se deschid notițele…',
     empty: 'Trimite colecția de studiu din LessWear de pe telefon.', awaiting: 'Se așteaptă colecția de pe telefon.',
-    enable: 'Activează sincronizarea', retry: 'Reîncearcă',
+    enable: 'Sincronizează', retry: 'Reîncearcă', syncFailed: 'Sincronizarea nu a pornit.', retryPhoto: 'Reîncearcă',
     openingPhoto: 'Se deschide fotografia…', photoFailed: 'Fotografia nu a putut fi deschisă.',
     openPhoto: 'Deschide fotografia', closePhoto: 'Închide'
   }
@@ -104,25 +109,33 @@ const LABELS = {
 
 export default {
   private: {
-    theme: resolveWearTheme(null), labels: LABELS.ru, items: [], selectedId: '', noteTitle: '', noteText: '', selectedPhoto: '',
-    photoUri: '', photoStatus: '', photoRatio: 0, photoViewer: false, photoViewGeneration: 0,
+    theme: {}, labels: LABELS.ru, items: [], selectedId: '', noteTitle: '', noteText: '', selectedPhoto: '',
+    photoCache: null, photoUri: '', photoStatus: '', photoRatio: 0, photoViewer: false, photoViewGeneration: 0,
     photoZoom: 0, maxPhotoZoom: PHOTO_ZOOM.length - 1, photoViewportHeight: VIEWER_HEIGHT,
     photoWidth: VIEWER_WIDTH, photoHeight: VIEWER_HEIGHT, photoCanvasWidth: VIEWER_WIDTH, photoCanvasHeight: VIEWER_HEIGHT,
     syncState: 'loading', emptyLabel: '', generation: 0, scheduleLink: null, chatLink: null
+  },
+  onInit() {
+    let locale
+    try { locale = configuration.getLocale().language } catch (_) {}
+    this.theme = this.$app.$def.wearUi().resolveWearTheme(null, locale)
+    this.labels = LABELS[this.theme.language]
   },
   onShow() {
     this.stop()
     this.syncState = 'loading'
     const generation = this.generation
+    const { resolveWearTheme } = this.$app.$def.wearUi()
     const load = () => sharedInterconnect(() => require('@system.interconnect'), this.$app)
+    const { openScheduleLink, openQueuedChat } = this.$app.$def.wearLinks()
     this.scheduleLink = openScheduleLink(storage, load, (saved, enabled, state, _ack, shelf) => {
       if (generation !== this.generation) return
       this.syncState = state
       const snapshot = saved && saved.value
-      this.theme = resolveWearTheme(snapshot)
+      this.theme = resolveWearTheme(snapshot, this.theme.language)
       this.labels = LABELS[this.theme.language]
       this.items = shelf ? shelf.value : snapshot && snapshot.study || []
-      this.emptyLabel = enabled && !shelf ? this.labels.awaiting : this.labels.empty
+      this.emptyLabel = state === 'failed' ? this.labels.syncFailed : enabled && !shelf ? this.labels.awaiting : this.labels.empty
       if (!this.selectedId) return
       if (this.items.some(item => item.id === this.selectedId)) this.openNote(this.selectedId)
       else this.closeNote()
@@ -130,7 +143,7 @@ export default {
     this.chatLink = openQueuedChat(load, storage)
   },
   onHide() { this.stop() },
-  onDestroy() { this.stop() },
+  onDestroy() { this.stop(); this.photoCache = null },
   stop() {
     this.generation++
     if (this.scheduleLink) this.scheduleLink.stop()
@@ -155,11 +168,15 @@ export default {
     this.photoUri = ''
     this.photoStatus = ''
     this.photoRatio = 0
-    if (!item.image) { cache.clear(); return }
-    this.photoStatus = this.labels.openingPhoto
-    cache.show(item.image, uri => {
+    if (!item.image) {
+      if (this.photoCache) this.photoCache.clear()
+      return
+    }
+    if (!this.photoCache) this.photoCache = this.$app.$def.wearUi().createStudyPhotoCache(file)
+    this.photoStatus = 'openingPhoto'
+    this.photoCache.show(item.image, uri => {
       this.photoUri = uri
-      this.photoStatus = uri ? '' : this.labels.photoFailed
+      this.photoStatus = uri ? '' : 'photoFailed'
     })
   },
   photoComplete({ width, height } = {}) {
@@ -226,8 +243,13 @@ export default {
     if (!this.photoUri) return
     this.closePhoto()
     this.photoUri = ''
-    this.photoStatus = this.labels.photoFailed
-    cache.clear()
+    this.photoStatus = 'photoFailed'
+    if (this.photoCache) this.photoCache.clear()
+  },
+  retryPhoto() {
+    if (!this.selectedId || this.photoStatus !== 'photoFailed') return
+    this.selectedPhoto = ''
+    this.openNote(this.selectedId)
   },
   closeNote() {
     this.closePhoto()
@@ -238,11 +260,11 @@ export default {
     this.photoUri = ''
     this.photoStatus = ''
     this.photoRatio = 0
-    cache.clear()
+    if (this.photoCache) this.photoCache.clear()
   },
   onBackPress() {
-    if (!this.photoViewer) return
-    this.closePhoto()
+    if (!this.photoViewer && !this.selectedId) return
+    this.back()
     return true
   },
   back() {
@@ -255,28 +277,31 @@ export default {
 
 <style>
 .page, .viewer, .screen { width: 100%; height: 100%; flex-direction: column; }
-.screen { padding: 8px 10px; }
-.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
-.heading { width: 100%; font-size: 18px; font-weight: 600; margin-bottom: 8px; }
-.message { width: 100%; font-size: 12px; margin-bottom: 8px; }
-.note { width: 100%; min-height: 38px; padding: 8px 10px; margin-bottom: 6px; flex-direction: column; justify-content: center; border-width: 1px; border-radius: 10px; }
-.note-title { width: 100%; font-size: 13px; font-weight: 600; lines: 2; }
-.note-meta { width: 100%; font-size: 10px; margin-top: 2px; }
-.body { width: 100%; font-size: 13px; margin-bottom: 7px; }
-.photo-preview { width: 100%; margin-bottom: 8px; flex-direction: column; flex-shrink: 0; }
-.photo { width: 100%; height: 150px; object-fit: contain; }
-.photo-action { width: 100%; padding: 4px 0; text-align: center; font-size: 11px; font-weight: 600; }
-.button { width: 100%; min-height: 36px; justify-content: center; align-items: center; border-width: 1px; border-radius: 10px; padding: 7px; }
-.sync { margin-top: 4px; }
-.footer { margin-top: 6px; flex-shrink: 0; }
-.action { font-size: 12px; font-weight: 600; }
+.screen { padding: 0px 10px; }
+.header { width: 100%; height: 32px; padding: 6px 0px 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
+.shortcuts { width: 100%; flex-shrink: 0; justify-content: space-between; margin-bottom: 6px; }
+.section, .status { width: 100%; font-size: 10px; line-height: 13px; margin-bottom: 4px; flex-shrink: 0; }
+.panel { width: 100%; flex-direction: column; flex-shrink: 0; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; }
+.note { min-height: 36px; justify-content: center; margin-bottom: 4px; }
+.title { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; flex-shrink: 0; }
+.preview { lines: 2; text-overflow: ellipsis; }
+.kind { width: 100%; font-size: 10px; line-height: 13px; margin-top: 4px; }
+.body { width: 100%; font-size: 12px; line-height: 15px; }
+.detail, .retry { margin-bottom: 6px; }
+.photo-preview { width: 100%; margin-bottom: 6px; flex-direction: column; flex-shrink: 0; }
+.photo { width: 100%; height: 94px; margin-bottom: 4px; object-fit: contain; flex-shrink: 0; }
+.button { width: 100%; height: 30px; flex-shrink: 0; border-radius: 10px; padding: 0px 4px; align-items: center; justify-content: center; }
+.half { width: 72px; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.footer { width: 100%; height: 42px; padding: 6px 0px; flex-shrink: 0; }
 .viewer-frame { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; }
 .viewer-scroll { width: 100%; height: 100%; flex-shrink: 0; }
 .photo-canvas { align-items: center; justify-content: center; flex-shrink: 0; }
 .viewer-photo { object-fit: contain; flex-shrink: 0; }
-.viewer-divider { width: 100%; height: 1px; flex-shrink: 0; }
-.viewer-actions { width: 100%; height: 44px; padding: 5px 10px 7px; justify-content: space-between; flex-shrink: 0; }
-.viewer-button, .viewer-close { width: 29%; min-height: 32px; padding: 0 2px; }
-.viewer-close { width: 35%; }
-.zoom-action { font-size: 17px; font-weight: 600; }
+.viewer-actions { width: 100%; height: 42px; padding: 6px 10px; justify-content: space-between; flex-shrink: 0; }
+.zoom { width: 34px; }
+.zoom-label { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
 </style>

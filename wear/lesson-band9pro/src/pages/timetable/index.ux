@@ -3,34 +3,45 @@
     <div class="timetable" style="background-color: {{ theme.background }}">
       <div class="header" style="background-color: {{ theme.background }}">
         <div class="selector">
-          <div class="step" style="background-color: {{ theme.raised }}" onclick="previousDay">
-            <text class="arrow" style="color: {{ theme.text }}">‹</text>
+          <div class="step" style="background-color: {{ theme.tint }}" onclick="previousDay">
+            <text class="arrow" style="color: {{ theme.accent }}">‹</text>
           </div>
           <div class="heading">
             <text class="day" style="color: {{ theme.text }}">{{ dayLabel }}</text>
-            <text class="day-date" if="{{ dayDate }}" style="color: {{ theme.muted }}">{{ dayDate }}</text>
+            <text class="day-date" if="{{ dayDate }}" style="color: {{ theme.accent }}">{{ dayDate }}{{ expired && !missing ? labels.archive : '' }}</text>
           </div>
-          <div class="step" style="background-color: {{ theme.raised }}" onclick="nextDay">
-            <text class="arrow" style="color: {{ theme.text }}">›</text>
+          <div class="step" style="background-color: {{ theme.tint }}" onclick="nextDay">
+            <text class="arrow" style="color: {{ theme.accent }}">›</text>
           </div>
         </div>
       </div>
       <list id="lessonScroll" class="lessons" bounces="false">
+        <list-item type="pending" class="pending-item" if="{{ planState }}">
+          <text class="pending" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ planNotice }}</text>
+        </list-item>
+        <list-item type="review" class="review-item" if="{{ reviewable }}" onclick="dismissEdit">
+          <text class="review" style="color: {{ theme.text }}; background-color: {{ theme.raised }}">{{ labels.reviewed }}</text>
+        </list-item>
+        <list-item type="range" class="range-item" if="{{ rangeNotice }}">
+          <text class="range" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ rangeNotice }}</text>
+        </list-item>
         <list-item type="lesson" class="lesson-item" for="{{ rows }}" tid="rowKey" onlongpress="editLesson($item.rowKey)">
           <div class="row" style="background-color: {{ theme.surface }}">
             <div class="color-mark" style="background-color: {{ $item.color }}"></div>
             <div class="row-main">
-              <text class="subject" style="color: {{ theme.text }}">{{ $item.subject }}</text>
               <div class="row-meta">
-                <text class="time" style="color: {{ theme.muted }}">{{ $item.time }}</text>
-                <text class="caption" style="color: {{ theme.muted }}">{{ $item.caption }}</text>
+                <text class="time" style="color: {{ theme.accent }}">{{ $item.time }}</text>
+                <text class="slot" if="{{ $item.order }}" style="background-color: {{ theme.tint }}; color: {{ theme.accent }}">{{ $item.order }}</text>
               </div>
+              <text class="{{ $item.caption ? 'subject with-caption' : 'subject' }}" style="color: {{ theme.text }}">{{ $item.subject }}</text>
+              <text class="caption" if="{{ $item.caption }}" style="color: {{ theme.muted }}">{{ $item.caption }}</text>
             </div>
-            <text class="slot" style="color: {{ theme.accent }}">{{ $item.order }}</text>
           </div>
         </list-item>
         <list-item type="empty" class="empty-item" if="{{ ready && rows.length === 0 }}">
-          <text class="empty" style="color: {{ theme.muted }}">{{ closed ? labels.closed : labels.empty }}</text>
+          <div class="empty-panel" style="background-color: {{ theme.surface }}">
+            <text class="empty" style="color: {{ closed || expired || missing ? theme.accent : theme.muted }}">{{ emptyText }}</text>
+          </div>
         </list-item>
         <list-item type="changes-heading" class="changes-heading-item" if="{{ changes.length }}">
           <text class="changes-heading" style="color: {{ theme.accent }}">{{ labels.changes }}</text>
@@ -51,8 +62,8 @@
           <div class="button grow" if="{{ editable }}" style="background-color: {{ theme.accent }}" onclick="addLesson">
             <text class="small-button" style="color: {{ theme.accentText }}">{{ labels.add }}</text>
           </div>
-          <div class="button grow" style="background-color: {{ theme.raised }}" onclick="openLink">
-            <text class="small-button" style="color: {{ theme.text }}">{{ labels.link }}</text>
+          <div class="button grow" style="background-color: {{ theme.tint }}" onclick="openLink">
+            <text class="small-button" style="color: {{ theme.accent }}">{{ editable ? labels.shortLink : labels.link }}</text>
           </div>
         </div>
       </div>
@@ -64,12 +75,16 @@
 import router from '@system.router'
 import storage from '@system.storage'
 import { canEditExtras, editLock, extraEditRef } from '../../common/schedule-edit'
-import { openScheduleLink, peekSavedSchedule, readSavedSchedule, rememberSchedule, scheduleColor } from '../../common/schedule-link'
-import { EDITED_WEEK_KEY, readEditedWeek, editedDay, dateKey } from '../../common/schedule'
+import { scheduleColor } from '../../common/wear-appearance'
+import { EDITED_WEEK_KEY, readEditedWeek, editedDay, dateKey, coversScheduleDate } from '../../common/schedule'
 import { resolveWearTheme, wearDayName, wearMinute } from '../../common/wear-theme'
 
 const LABELS = {
-  ru: { back: 'Назад', link: 'Проверка связи',
+  ru: { refresh: 'Обновите расписание', copy: 'Последняя копия', archive: ' · копия', outside: 'Дата вне копии',
+    queued: 'В очереди до подключения телефона.', saved: 'Сохранено. Ждём новое расписание.',
+    stale: 'Расписание изменилось. Сверьте правку с телефоном.', conflict: 'Правка отклонена: время занято.',
+    disabled: 'Правки на телефоне выключены.', reviewed: 'Проверено', error: 'Не удалось сохранить.',
+    back: 'Назад', link: 'Проверка связи', shortLink: 'Связь',
     empty: 'На этот день уроков нет', closed: 'Занятия отменены', room: 'Каб.', extra: 'Доп. урок', changes: 'Изменения',
     hold: 'Удерживайте урок для правки', holdExtra: 'Удерживайте допзанятие для правки.', add: '+ Урок',
     extraClosed: 'На закрытую дату правьте допзанятия на телефоне.',
@@ -77,7 +92,11 @@ const LABELS = {
     editLocks: { closed: 'На эту дату уроки отменены.', bells: 'Особые звонки. Школьные уроки правьте на телефоне.',
       changes: 'Есть замены. Школьные уроки правьте на телефоне.', permission: 'Включите правки расписания в LessWear на телефоне.' },
     kinds: { replacement: 'Замена', room: 'Смена кабинета', cancelled: 'Отмена', home: 'Домой' } },
-  ro: { back: 'Înapoi', link: 'Test conexiune',
+  ro: { refresh: 'Actualizează orarul', copy: 'Ultima copie', archive: ' · copie', outside: 'Data nu e în copie',
+    queued: 'În așteptarea telefonului.', saved: 'Salvat. Așteptăm orarul nou.',
+    stale: 'Orarul s-a schimbat. Verifică pe telefon.', conflict: 'Respins: ora e ocupată.',
+    disabled: 'Editarea e dezactivată pe telefon.', reviewed: 'Am verificat', error: 'Nu s-a salvat.',
+    back: 'Înapoi', link: 'Test conexiune', shortLink: 'Test',
     empty: 'Nicio lecție în această zi', closed: 'Cursuri anulate', room: 'Sala', extra: 'Lecție supl.', changes: 'Modificări',
     hold: 'Ține apăsat pe lecție', holdExtra: 'Ține apăsat pe lecția suplimentară.', add: '+ Lecție',
     extraClosed: 'Pentru o zi închisă, editează lecția pe telefon.',
@@ -86,7 +105,11 @@ const LABELS = {
       changes: 'Există modificări. Editează cursurile școlare pe telefon.',
       permission: 'Permite editarea orarului în LessWear pe telefon.' },
     kinds: { replacement: 'Înlocuire', room: 'Sală schimbată', cancelled: 'Anulare', home: 'Plecare acasă' } },
-  en: { back: 'Back', link: 'Connection test',
+  en: { refresh: 'Refresh timetable', copy: 'Last saved copy', archive: ' · copy', outside: 'Date not in copy',
+    queued: 'Queued until your phone connects.', saved: 'Saved. Waiting for the new timetable.',
+    stale: 'Timetable changed. Check your phone.', conflict: 'Not saved: time slot taken.',
+    disabled: 'Editing is off on your phone.', reviewed: 'Reviewed', error: 'Could not save.',
+    back: 'Back', link: 'Connection test', shortLink: 'Test',
     empty: 'No classes on this day', closed: 'Classes cancelled', room: 'Room', extra: 'Extra class', changes: 'Changes',
     hold: 'Hold a class to edit', holdExtra: 'Hold an extra class to edit it.', add: '+ Class',
     extraClosed: 'For a closed day, edit the extra class on your phone.',
@@ -96,17 +119,22 @@ const LABELS = {
     kinds: { replacement: 'Replacement', room: 'Room change', cancelled: 'Cancelled', home: 'Sent home' } }
 }
 
+function shortDate(date) { return date.slice(8, 10) + '.' + date.slice(5, 7) }
+
 export default {
   private: {
     theme: resolveWearTheme(null), labels: LABELS.ru,
     day: 1, dayLabel: '', dayDate: '', rows: [], changes: [], closed: false, editable: false, extraEditable: false,
+    expired: false, missing: false, rangeNotice: '', emptyText: '', midnight: null,
     editNote: '', holdFeedback: '', selectedDate: '', browsed: false, visibleKey: '',
+    plan: null, preview: null, planState: '', planDate: '', planNotice: '', reviewable: false,
     week: {}, snapshot: null, ready: false, destroyed: false, startupTimer: null,
     scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0, feedbackTimer: null
   },
   onInit() {
     this.day = new Date().getDay() || 7
     this.dayLabel = wearDayName(this.day % 7, this.theme.language)
+    const { peekSavedSchedule, readSavedSchedule } = this.$app.$def.wearLinks()
     const warm = peekSavedSchedule(this.$app)
     if (warm) {
       this.applySnapshot(warm)
@@ -145,6 +173,18 @@ export default {
   onShow() {
     this.stopSync()
     const generation = this.linkGeneration
+    this.watchDate(generation)
+    if (this.$app && this.$app.$def) {
+      const { watchWearPlan } = require('../../common/wear-retry')
+      this.plan = watchWearPlan(storage, this.$app, () => this.snapshot, (preview, status, date) => {
+        if (generation !== this.linkGeneration) return
+        this.preview = preview
+        this.planState = status.toLowerCase()
+        this.planDate = date
+        this.reviewable = ['STALE', 'CONFLICT', 'DISABLED'].includes(status)
+        if (this.snapshot) this.setDay(this.day)
+      })
+    }
     this.syncTimer = setTimeout(() => {
       if (generation !== this.linkGeneration) return
       this.syncTimer = null
@@ -153,9 +193,10 @@ export default {
       const cached = snapshot => {
         if (generation === this.linkGeneration) this.applySnapshot(snapshot)
       }
+      const { openScheduleLink, openQueuedChat } = this.$app.$def.wearLinks()
       this.scheduleLink = openScheduleLink(storage, load, cached, false, cached, true)
-      const { openQueuedChat } = require('../../common/chat-link')
       this.chatLink = openQueuedChat(load, storage)
+      if (this.plan) this.plan.connect(load)
     }, 300)
   },
   applySnapshot(snapshot) {
@@ -163,24 +204,38 @@ export default {
     if (this.destroyed || !snapshot || snapshot === previous || (previous &&
         (snapshot.revision < previous.revision ||
          snapshot.revision === previous.revision && snapshot.checksum === previous.checksum))) return
-    const days = snapshot.value.days
-    const now = new Date()
-    const preferred = this.selectedDate || (!this.browsed && dateKey(now))
-    const index = days.findIndex(day => day.date === preferred)
-    const weekday = this.selectedDate ? new Date(this.selectedDate + 'T12:00:00Z').getUTCDay() :
-      this.browsed ? this.day % 7 : now.getDay()
-    const weekdayIndex = days.findIndex(day => new Date(day.date + 'T12:00:00Z').getUTCDay() === weekday)
-    const day = index >= 0 ? index + 1 : weekdayIndex >= 0 ? weekdayIndex + 1 : 1
     this.snapshot = snapshot
-    rememberSchedule(this.$app, snapshot)
+    this.$app.$def.wearLinks().rememberSchedule(this.$app, snapshot)
     const theme = resolveWearTheme(snapshot.value)
     if (JSON.stringify(theme) !== JSON.stringify(this.theme)) {
       this.theme = theme
       this.labels = LABELS[theme.language]
     }
-    this.setDay(day)
+    this.selectDate()
+    if (this.plan) this.plan.refresh()
     this.clearStartupTimer()
     this.ready = true
+  },
+  selectDate() {
+    if (!this.snapshot) {
+      if (this.browsed) return
+      const today = new Date().getDay() || 7
+      if (this.ready) this.setDay(today)
+      else this.day = today
+      return
+    }
+    if (!this.browsed || !this.selectedDate) this.selectedDate = dateKey(new Date())
+    // 0 is a deliberate empty selection: never substitute the same weekday of
+    // a different week when the chosen date falls outside the new snapshot.
+    this.setDay(this.snapshot.value.days.findIndex(day => day.date === this.selectedDate) + 1)
+  },
+  watchDate(generation) {
+    if (generation !== this.linkGeneration) return
+    this.selectDate()
+    const now = new Date()
+    const next = new Date(now.getTime())
+    next.setHours(24, 0, 0, 100)
+    this.midnight = setTimeout(() => this.watchDate(generation), Math.max(1000, next.getTime() - now.getTime()))
   },
   onHide() { this.stopSync(); this.clearFeedback() },
   onDestroy() {
@@ -191,6 +246,10 @@ export default {
   },
   stopSync() {
     this.linkGeneration++
+    if (this.midnight !== null) clearTimeout(this.midnight)
+    this.midnight = null
+    if (this.plan) this.plan.stop()
+    this.plan = null
     if (this.syncTimer !== null) clearTimeout(this.syncTimer)
     if (this.chatLink) this.chatLink.stop()
     this.chatLink = null
@@ -208,20 +267,37 @@ export default {
     this.holdFeedback = text
     this.feedbackTimer = setTimeout(() => this.clearFeedback(), 3000)
   },
+  dismissEdit() {
+    if (!this.plan || !this.reviewable) return
+    this.plan.dismiss(result => { if (this.plan && result === 'error') this.showEditFeedback(this.labels.error) })
+  },
   setDay(day) {
     this.day = day
-    const syncedDay = this.snapshot && this.snapshot.value.days[day - 1]
-    const weekday = syncedDay ? new Date(syncedDay.date + 'T12:00:00Z').getUTCDay() : day % 7
-    const localRows = syncedDay ? syncedDay.lessons : editedDay(this.week, day)
-    const key = JSON.stringify([syncedDay || [day, localRows], this.theme])
+    const original = this.snapshot && this.snapshot.value.days[day - 1]
+    const syncedDay = original && this.preview && this.preview.date === original.date ? this.preview : original
+    this.planNotice = this.planState ? this.planDate.slice(8, 10) + '.' + this.planDate.slice(5, 7) +
+      ' · ' + this.labels[this.planState] : ''
+    const selected = syncedDay ? syncedDay.date : this.snapshot ? this.selectedDate : ''
+    const days = this.snapshot && this.snapshot.value.days
+    const expired = !!days && !coversScheduleDate(this.snapshot, dateKey(new Date()))
+    const missing = !!days && !syncedDay
+    const localRows = syncedDay ? syncedDay.lessons : missing ? [] : editedDay(this.week, day)
+    const range = expired || missing ? shortDate(days[0].date) + '–' + shortDate(days[days.length - 1].date) : ''
+    const key = JSON.stringify([syncedDay || [day, localRows], selected, this.theme, this.planState, range, expired])
     if (key === this.visibleKey) return
     this.visibleKey = key
+    const weekday = selected ? new Date(selected + 'T12:00:00Z').getUTCDay() : day % 7
     this.dayLabel = wearDayName(weekday, this.theme.language)
-    this.dayDate = syncedDay ? syncedDay.date.slice(8, 10) + '.' + syncedDay.date.slice(5, 7) : ''
-    this.selectedDate = syncedDay ? syncedDay.date : ''
+    this.dayDate = selected ? shortDate(selected) : ''
+    this.selectedDate = selected
+    this.expired = expired
+    this.missing = missing
+    this.rangeNotice = range ? this.labels.copy + '\n' + range : ''
     this.closed = !!(syncedDay && syncedDay.closed)
-    this.editable = !!(syncedDay && syncedDay.editable)
-    this.extraEditable = canEditExtras(syncedDay)
+    this.emptyText = expired ? this.labels.refresh : missing ? this.labels.outside :
+      this.closed ? this.labels.closed : this.labels.empty
+    this.editable = !expired && !!(syncedDay && syncedDay.editable && !this.planState)
+    this.extraEditable = !expired && !this.planState && canEditExtras(syncedDay)
     this.clearFeedback()
     let position = 0
     this.rows = localRows.map(lesson => {
@@ -244,7 +320,7 @@ export default {
         editId, extra: !!lesson.extra
       }
     })
-    const lockNote = this.labels.editLocks[editLock(syncedDay)] || ''
+    const lockNote = expired || missing ? '' : this.labels.editLocks[editLock(syncedDay)] || ''
     const hasEdit = this.rows.some(lesson => lesson.editId)
     this.editNote = lockNote && hasEdit ? lockNote + '\n' + this.labels.holdExtra :
       lockNote || (hasEdit ? this.labels.hold : '')
@@ -257,7 +333,7 @@ export default {
   nextDay() { this.moveDay(1) },
   moveDay(step) {
     const count = (this.snapshot && this.snapshot.value.days.length) || 7
-    this.browseDay((this.day - 1 + step + count) % count + 1)
+    this.browseDay(this.missing ? (step < 0 ? count : 1) : (this.day - 1 + step + count) % count + 1)
   },
   browseDay(day) {
     this.browsed = true
@@ -268,6 +344,8 @@ export default {
   editLesson(rowKey) {
     const lesson = this.rows.find(row => row.rowKey === rowKey)
     if (!lesson) return
+    if (this.expired || this.missing) { this.showEditFeedback(this.labels.refresh); return }
+    if (this.planState) { this.showEditFeedback(this.planNotice); return }
     if (lesson.editId) this.openEditor(lesson.editId, lesson.extra)
     else if (lesson.extra) {
       const current = this.snapshot && this.snapshot.value
@@ -281,6 +359,11 @@ export default {
   addLesson() { this.openEditor('') },
   openEditor(row, extra = false) {
     if (!this.selectedDate || (extra ? (!this.extraEditable || !row) : !this.editable)) return
+    if (!coversScheduleDate(this.snapshot, dateKey(new Date()))) {
+      this.selectDate()
+      this.showEditFeedback(this.labels.refresh)
+      return
+    }
     this.stopSync()
     const params = { date: this.selectedDate, row }
     if (extra) params.kind = 'extra'
@@ -297,37 +380,45 @@ export default {
 <style>
 .screen { width: 100%; height: 100%; background-color: #000000; }
 .timetable { width: 100%; height: 100%; flex-direction: column; }
-/* Band 9 Pro has 240 design px of height at this project's 168 px design width. */
-.header { width: 100%; height: 44px; padding: 4px 8px; justify-content: center; flex-shrink: 0; }
-.selector { height: 36px; width: 100%; flex-shrink: 0; align-items: center; }
-.step { width: 27px; height: 34px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; }
+/* 168×240: three full rows between fixed, independently tappable controls. */
+.header { width: 100%; height: 42px; padding: 6px 10px; justify-content: center; flex-shrink: 0; }
+.selector { height: 30px; width: 100%; flex-shrink: 0; align-items: center; }
+.step { width: 30px; height: 30px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; }
 .arrow { font-size: 21px; line-height: 26px; }
 .heading { flex: 1; min-width: 0px; align-items: center; justify-content: center; flex-direction: column; }
-.day { width: 100%; font-size: 14px; line-height: 17px; font-weight: bold; lines: 1; text-align: center; text-overflow: ellipsis; }
-.day-date { font-size: 10px; line-height: 12px; lines: 1; }
-.lessons { width: 100%; height: 162px; flex-shrink: 0; flex-direction: column; }
-.lesson-item { width: 100%; height: 50px; padding: 0px 8px 4px; }
-.row { width: 100%; height: 46px; padding: 2px 6px; border-radius: 10px; align-items: center; }
-.row-main { min-width: 0px; flex: 1; flex-direction: column; }
-.row-meta { width: 100%; align-items: center; }
-.color-mark { width: 3px; height: 22px; margin-right: 5px; flex-shrink: 0; border-radius: 2px; }
-.slot { width: 15px; margin-left: 3px; font-size: 10px; line-height: 12px; font-weight: bold; lines: 1; text-align: right; flex-shrink: 0; }
-.time { font-size: 10px; line-height: 12px; lines: 1; flex-shrink: 0; }
-.subject { width: 100%; font-size: 13px; line-height: 15px; font-weight: bold; lines: 2; text-overflow: ellipsis; }
-.caption { flex: 1; min-width: 0px; margin-left: 4px; font-size: 9px; line-height: 12px; lines: 1; text-overflow: ellipsis; }
-.empty-item { width: 100%; height: 42px; padding: 8px; justify-content: center; }
-.empty { width: 100%; font-size: 12px; lines: 2; text-align: center; }
-.changes-heading-item { width: 100%; height: 18px; padding: 0px 8px; align-items: center; }
-.changes-heading { font-size: 10px; font-weight: bold; }
-.change-item { width: 100%; height: 21px; padding: 0px 8px 3px; }
-.change { width: 100%; height: 18px; padding: 2px 6px; border-radius: 6px; font-size: 9px; line-height: 12px; lines: 1; }
-.edit-note-item { width: 100%; height: 38px; padding: 3px 8px 2px; }
-.edit-hint { width: 100%; font-size: 9px; line-height: 11px; lines: 3; text-overflow: ellipsis; }
-.footer { width: 100%; height: 34px; padding: 2px 8px 4px; flex-direction: column; flex-shrink: 0; }
-.edit-feedback { position: absolute; bottom: 36px; left: 8px; width: 152px; padding: 4px 6px; font-size: 9px; line-height: 11px; lines: 2; border-radius: 8px; }
-.actions { width: 100%; margin-top: 0px; height: 28px; flex-shrink: 0; }
-.button { height: 28px; justify-content: center; align-items: center; border-radius: 9px; }
-.first { width: 36px; flex-shrink: 0; }
+.day { width: 100%; font-size: 12px; line-height: 16px; font-weight: bold; lines: 1; text-align: center; text-overflow: ellipsis; }
+.day-date { font-size: 10px; line-height: 13px; lines: 1; font-weight: bold; }
+.lessons { width: 100%; height: 156px; flex-shrink: 0; flex-direction: column; }
+.lesson-item { width: 100%; height: 52px; padding: 0px 10px 4px; }
+.row { width: 100%; height: 48px; padding: 3px 8px; border-radius: 12px; align-items: center; }
+.row-main { min-width: 0px; flex: 1; flex-direction: column; justify-content: center; }
+.row-meta { width: 100%; height: 13px; align-items: center; flex-shrink: 0; }
+.color-mark { width: 3px; height: 32px; margin-right: 6px; flex-shrink: 0; border-radius: 2px; }
+.slot { width: 18px; height: 13px; margin-left: 4px; border-radius: 5px; font-size: 10px; line-height: 13px; font-weight: bold; lines: 1; text-align: center; flex-shrink: 0; }
+.time { flex: 1; min-width: 0px; font-size: 10px; line-height: 13px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.subject { width: 100%; font-size: 13px; line-height: 14px; font-weight: bold; lines: 2; text-overflow: ellipsis; }
+.with-caption { line-height: 16px; lines: 1; }
+.caption { width: 100%; font-size: 10px; line-height: 13px; lines: 1; text-overflow: ellipsis; }
+.empty-item { width: 100%; height: 64px; padding: 0px 10px 4px; }
+.empty-panel { width: 100%; height: 60px; border-radius: 12px; padding: 7px 8px; align-items: center; }
+.empty { width: 100%; font-size: 13px; line-height: 16px; lines: 2; font-weight: bold; text-align: center; }
+.changes-heading-item { width: 100%; height: 22px; padding: 0px 10px; align-items: center; }
+.changes-heading { font-size: 11px; line-height: 14px; font-weight: bold; }
+.change-item { width: 100%; height: 28px; padding: 0px 10px 4px; }
+.change { width: 100%; height: 24px; padding: 5px 8px; border-radius: 8px; font-size: 11px; line-height: 14px; lines: 1; text-overflow: ellipsis; }
+.range-item { width: 100%; height: 42px; padding: 0 10px 4px; }
+.range { width: 100%; padding: 5px 7px; border-radius: 10px; font-size: 10px; line-height: 14px; lines: 2; text-align: center; }
+.pending-item { width: 100%; height: 56px; padding: 0 10px 4px; }
+.pending { width: 100%; padding: 5px 7px; font-size: 10px; line-height: 14px; lines: 3; text-overflow: ellipsis; border-radius: 10px; }
+.review-item { width: 100%; height: 34px; padding: 0 10px 4px; }
+.review { width: 100%; height: 30px; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; border-radius: 10px; }
+.edit-note-item { width: 100%; height: 72px; padding: 4px 10px 3px; }
+.edit-hint { width: 100%; font-size: 10px; line-height: 13px; lines: 5; text-overflow: ellipsis; }
+.footer { width: 100%; height: 42px; padding: 6px 10px; flex-direction: column; flex-shrink: 0; }
+.edit-feedback { position: absolute; bottom: 44px; left: 10px; width: 148px; padding: 6px 8px; font-size: 10px; line-height: 13px; lines: 5; border-radius: 10px; }
+.actions { width: 100%; height: 30px; flex-shrink: 0; }
+.button { height: 30px; justify-content: center; align-items: center; border-radius: 10px; }
+.first { width: 42px; flex-shrink: 0; }
 .grow { flex: 1; width: 0px; margin-left: 4px; }
-.small-button { font-size: 10px; lines: 2; text-align: center; font-weight: bold; }
+.small-button { width: 100%; font-size: 11px; line-height: 14px; lines: 1; text-align: center; font-weight: bold; text-overflow: ellipsis; }
 </style>

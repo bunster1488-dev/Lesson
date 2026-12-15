@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -46,11 +47,18 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+private val engineContextSaver = Saver<AiStudyContext, String>(
+    save = { AiContextCodec.encode(it).toString() },
+    restore = { AiContextCodec.decode(JSONObject(it)) },
+)
 
 /** Library destination; model import and inference never require network access or a key. */
-@Composable fun AiScreen(
+@Composable internal fun AiScreen(
     lessonContext: String? = null,
     lessonSubjectId: Long? = null,
+    readerPage: ReaderPdfPage? = null,
     initialPrompt: String = "",
     onInitialPromptConsumed: () -> Unit = {},
     onAutoAnalysisResult: (String) -> Unit = {},
@@ -60,18 +68,23 @@ import kotlinx.coroutines.withContext
     val state by vm.state.collectAsStateWithLifecycle()
     val w = LocalWords.current
     val context = LocalContext.current
-    var prompt by rememberSaveable { mutableStateOf(initialPrompt) }
+    var prompt by rememberSaveable(readerPage) { mutableStateOf(if (readerPage == null) initialPrompt else "") }
     var gpu by rememberSaveable { mutableStateOf(false) }
-    var studyContext by remember(lessonContext) { mutableStateOf(AiStudyContext(topic = lessonContext.orEmpty().take(240))) }
-    var visualBookPages by rememberSaveable { mutableStateOf(false) }
+    var studyContext by rememberSaveable(lessonContext, readerPage, stateSaver = engineContextSaver) {
+        mutableStateOf(readerPage?.context(lessonContext.orEmpty()) ?: AiStudyContext(topic = lessonContext.orEmpty().take(240)))
+    }
+    val selectedPage = readerPage?.takeIf { it.source in studyContext.sources }
+    var visualBookPages by rememberSaveable(studyContext.sources) { mutableStateOf(false) }
+    // The shared ViewModel may still have a different page's answer or a paused request.
+    var showResult by rememberSaveable(readerPage, selectedPage) { mutableStateOf(readerPage == null) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var commonsImages by remember { mutableStateOf(emptyList<CommonsImage>()) }
     var imageSearchBusy by remember { mutableStateOf(false) }
     var imageSearchFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var autoPrompt by rememberSaveable { mutableStateOf("") }
-    var autoAnalysisPending by rememberSaveable { mutableStateOf(false) }
-    var autoSubmitted by rememberSaveable { mutableStateOf(false) }
+    var autoPrompt by rememberSaveable(readerPage) { mutableStateOf("") }
+    var autoAnalysisPending by rememberSaveable(readerPage) { mutableStateOf(false) }
+    var autoSubmitted by rememberSaveable(readerPage) { mutableStateOf(false) }
     val providerCatalogFlow = remember(context) { RemoteAiConfigStore.observeCatalog(context) }
     val providerCatalog by providerCatalogFlow.collectAsStateWithLifecycle(
         initialValue = remember(context) { RemoteAiConfigStore.catalog(context) },
@@ -135,7 +148,7 @@ import kotlinx.coroutines.withContext
         }
     }
     var providerSettingsExpanded by rememberSaveable { mutableStateOf(false) }
-    var remoteConsent by remember(savedRemoteConfig) { mutableStateOf(false) }
+    var remoteConsent by remember(savedRemoteConfig, readerPage) { mutableStateOf(false) }
     var chatAttachmentUris by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var lastSentAttachmentNames by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var officialModelInfo by remember { mutableStateOf<OpenRouterModelInfo?>(null) }
@@ -148,8 +161,8 @@ import kotlinx.coroutines.withContext
         (state.remoteEnabled && remoteConsent)
     val chatQuestion = prompt.trim().ifBlank { if (chatAttachments.isNotEmpty()) w.t("Please analyze the attached file.", "Проанализируй прикреплённый файл.", "Analizează fișierul atașat.") else "" }
     val canAsk = (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && canSendAttachments && chatQuestion.isNotBlank()
-    LaunchedEffect(initialPrompt) {
-        if (initialPrompt.isNotBlank()) {
+    LaunchedEffect(initialPrompt, readerPage) {
+        if (readerPage == null && initialPrompt.isNotBlank()) {
             prompt = initialPrompt
             autoPrompt = initialPrompt
             autoAnalysisPending = true
@@ -157,8 +170,8 @@ import kotlinx.coroutines.withContext
             onInitialPromptConsumed()
         }
     }
-    LaunchedEffect(autoPrompt, state.modelBytes, state.remoteEnabled, remoteConsent, state.busy) {
-        if (autoPrompt.isNotBlank() && (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && !state.busy) {
+    LaunchedEffect(readerPage, autoPrompt, state.modelBytes, state.remoteEnabled, remoteConsent, state.busy) {
+        if (readerPage == null && autoPrompt.isNotBlank() && (state.modelBytes > 0 || (state.remoteEnabled && remoteConsent)) && !state.busy) {
             val request = autoPrompt
             autoPrompt = ""
             autoSubmitted = true
@@ -195,6 +208,16 @@ import kotlinx.coroutines.withContext
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (selectedPage != null) item {
+            val source = selectedPage.source
+            val page = requireNotNull(source.page).filePage
+            Text(w.t("PDF page $page", "Страница PDF $page", "Pagina PDF $page") + " · " + source.title +
+                source.section?.let { " · § $it" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
+            Text(w.t("Ask a question to use this page. You can remove it in Study context.",
+                "Задайте вопрос по этой странице. Убрать её можно в «Учебном контексте».",
+                "Pune o întrebare despre această pagină. O poți elimina din Context de studiu."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (autoAnalysisPending && state.modelBytes == 0L && !state.remoteEnabled) item {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -539,10 +562,11 @@ import kotlinx.coroutines.withContext
                     enabled = canAsk && !state.busy && !imageSearchBusy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
+                        showResult = true
                         lastSentAttachmentNames = chatAttachments.map { it.name }
                         vm.generate(chatQuestion, gpu, lessonContext = lessonContext, subjectId = lessonSubjectId,
                             allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments,
-                            context = studyContext, mode = AiMode.EXPLAIN_TOPIC)
+                            context = studyContext, mode = AiMode.EXPLAIN_TOPIC, readerPage = selectedPage)
                         chatAttachmentUris = emptyList()
                     }
                 ) { Text(w.t("Explain visually", "Показать визуально", "Explică vizual")) }
@@ -568,9 +592,11 @@ import kotlinx.coroutines.withContext
                 Text(if (state.stopping) w.t("Stopping safely…", "Безопасная остановка…", "Se oprește în siguranță…") else if (state.importing) w.t("Importing: ", "Импорт: ", "Se importă: ") + "${state.copiedBytes / 1048576} MB" else if (state.retrying && state.retryAttempt == 0) w.t("This model cannot read images; continuing with textbook text.", "Эта модель не читает изображения; продолжаю по тексту учебника.", "Acest model nu poate citi imagini; continui folosind textul manualului.") else if (state.retrying) w.t("Connection issue · retry ${state.retryAttempt} in ${state.retryDelayMillis / 1000}s", "Проблема соединения · попытка ${state.retryAttempt} через ${state.retryDelayMillis / 1000} с", "Problemă de conexiune · încercarea ${state.retryAttempt} în ${state.retryDelayMillis / 1000}s") else if (state.remoteEnabled) w.t("Waiting for AI provider…", "Ожидаем ответ AI API…", "Se așteaptă răspunsul furnizorului AI…") else w.t("Generating on this device…", "Генерация на устройстве…", "Generare pe dispozitiv…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 LessonTextButton(enabled = !state.stopping, onClick = vm::cancel) { Text(w.t("Stop", "Остановить", "Oprește")) }
             } else LessonButton(onClick = {
+                showResult = true
                 lastSentAttachmentNames = chatAttachments.map { it.name }
                 vm.generate(chatQuestion, gpu, lessonContext = lessonContext, subjectId = lessonSubjectId,
-                    allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments, context = studyContext)
+                    allowRemote = remoteConsent, includeVisualBookPages = visualBookPages, attachments = chatAttachments,
+                    context = studyContext, readerPage = selectedPage)
                 chatAttachmentUris = emptyList()
             }, enabled = canAsk) { Text(if (state.remoteEnabled && remoteConsent) w.t("Ask provider", "Спросить AI API", "Întreabă furnizorul") else w.t("Ask locally", "Спросить локально", "Întreabă local")) }
         }
@@ -579,16 +605,22 @@ import kotlinx.coroutines.withContext
                 AiProblem.STORAGE -> w.t("Not enough storage. Free space and retry; the previous model is intact.", "Недостаточно места. Освободите память и повторите; прежняя модель сохранена.", "Spațiu insuficient. Eliberează spațiu și reîncearcă; modelul anterior este păstrat.")
                 AiProblem.FORMAT -> w.t("This file is incomplete, too large, or not a compatible model file.", "Файл неполный, слишком большой или имеет неподдерживаемый формат.", "Fișierul este incomplet, prea mare sau într-un format incompatibil.")
                 AiProblem.IMPORT -> w.t("Could not read or store the file. Choose a local file and try again.", "Не удалось прочитать или сохранить файл. Выберите локальный файл и повторите.", "Fișierul nu a putut fi citit sau salvat. Alege un fișier local și reîncearcă.")
-                AiProblem.PROMPT -> w.t("The question exceeds this model's context. Shorten it and retry.", "Вопрос превышает контекст модели. Сократите его и повторите.", "Întrebarea depășește contextul modelului. Scurteaz-o și reîncearcă.")
+                AiProblem.PROMPT -> if (state.errorDetail == "CONTEXT_SOURCE_UNAVAILABLE") w.t(
+                    "A selected source could not be read. Check the file and page or change Study context, then retry.",
+                    "Не удалось прочитать выбранный источник. Проверьте файл и страницу или измените учебный контекст и повторите вопрос.",
+                    "O sursă selectată nu a putut fi citită. Verifică fișierul și pagina sau modifică contextul de studiu și reîncearcă.",
+                ) else w.t("The question exceeds this model's context. Shorten it and retry.", "Вопрос превышает контекст модели. Сократите его и повторите.", "Întrebarea depășește contextul modelului. Scurteaz-o și reîncearcă.")
                 AiProblem.MEMORY -> w.t("Not enough memory. Close other apps or import a smaller model.", "Недостаточно оперативной памяти. Закройте другие приложения или импортируйте меньшую модель.", "Memorie insuficientă. Închide alte aplicații sau importă un model mai mic.")
                 AiProblem.REMOTE_CONFIG -> w.t("Could not save provider settings. Check the HTTPS URL and API key.", "Не удалось сохранить настройки API. Проверьте HTTPS-адрес и ключ.", "Setările API nu au putut fi salvate. Verifică adresa HTTPS și cheia.")
                 AiProblem.REMOTE_CONSENT -> w.t("Enable the cloud-sharing consent above to continue this remote request.", "Чтобы продолжить облачный запрос, включите согласие выше.", "Activează acordul de trimitere în cloud de mai sus pentru a continua.")
                 AiProblem.ATTACHMENT -> w.t("This attachment could not be read, is too large, or needs an enabled remote vision model and cloud consent.", "Не удалось прочитать вложение, его размер превышен или для изображения нужны включённая облачная vision-модель и согласие.", "Atașamentul nu poate fi citit, este prea mare sau necesită un model vision la distanță și acordul pentru cloud.")
                 AiProblem.INFERENCE -> w.t("The model could not run. Check the model format, disable GPU, or try a smaller model.", "Не удалось запустить модель. Проверьте формат, выключите GPU или попробуйте меньшую модель.", "Modelul nu a putut rula. Verifică formatul, dezactivează GPU sau încearcă un model mai mic.")
             }, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            state.errorDetail?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            state.errorDetail?.takeUnless { it == "CONTEXT_SOURCE_UNAVAILABLE" }?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
         } }
-        if (state.sources.isNotEmpty()) item {
+        if (showResult && state.sources.isNotEmpty()) item {
             Text(w.t("Study sources used", "Учебные источники", "Surse de studiu folosite"), style = MaterialTheme.typography.titleMedium)
             state.sources.forEach { source ->
                 val citationTitle = buildString {
@@ -604,16 +636,16 @@ import kotlinx.coroutines.withContext
                 Spacer(Modifier.height(12.dp))
             }
         }
-        if (state.retrievalAttempted && !state.busy && state.sources.isEmpty()) item {
+        if (showResult && state.retrievalAttempted && !state.busy && state.sources.isEmpty()) item {
             Text(w.t("No relevant study excerpts were added. Try a more specific question.", "Подходящие фрагменты не найдены. Попробуйте более конкретный вопрос.", "Nu au fost găsite fragmente relevante. Încearcă o întrebare mai precisă."), style = MaterialTheme.typography.bodySmall)
         }
-        if (state.stopped && !state.busy) item {
+        if (showResult && state.stopped && !state.busy) item {
             Text(w.t("Stopped. Any response shown may be incomplete.", "Остановлено. Показанный ответ может быть неполным.", "Oprit. Răspunsul afișat poate fi incomplet."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             LessonButton(enabled = state.studySession?.pendingQuestion?.isNotBlank() == true || prompt.isNotBlank(), onClick = {
                 vm.resumePending(gpu, false, allowRemote = remoteConsent, includeVisualBookPages = visualBookPages)
             }) { Text(w.t("Continue request", "Продолжить запрос", "Continuă cererea")) }
         }
-        if (state.answer.isNotBlank()) item {
+        if (showResult && state.answer.isNotBlank()) item {
             Text(w.t("Model response", "Ответ модели", "Răspunsul modelului"), style = MaterialTheme.typography.titleMedium)
             if (lastSentAttachmentNames.isNotEmpty()) Text(w.t("Attached: ", "Вложено: ", "Atașat: ") + lastSentAttachmentNames.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!state.busy && state.problem == null) AiVisualizationParser.parse(state.answer)?.let { AiAnswerVisualization(it) }

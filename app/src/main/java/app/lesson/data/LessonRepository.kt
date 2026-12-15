@@ -10,6 +10,10 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.io.File
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
 import android.util.AtomicFile
@@ -18,9 +22,10 @@ import kotlinx.coroutines.sync.withLock
 
 /** Backups are versioned, bounded and parsed completely before any live data is changed. */
 class LessonRepository(private val db:LessonDatabase, private val recoveryDirectory:File?=null) {
-    private val restoreMutex = Mutex()
     private val recoveryFile get() = recoveryDirectory?.let{File(it,"lesson-before-restore.json")}
-    fun hasRecoverySnapshot():Boolean = recoveryFile?.let { it.isFile || File(it.path + ".bak").isFile } == true
+    fun hasRecoverySnapshot(): Boolean = recoveryFile?.let {
+        it.isFile || File(it.path + ".bak").isFile || File(it.path + ".pending").isFile
+    } == true
     private val dao = db.dao()
     private val cardsDao = db.lessCardsDao()
     /** Replaces a complete result. A deleted book or a changed source rejects late extraction. */
@@ -65,7 +70,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
 
     suspend fun exportJson():String=withContext(Dispatchers.IO) { db.withTransaction { encodeSnapshot() } }
     // Caller holds a Room transaction; avoid changing dispatchers/nesting export transactions here.
-    private suspend fun encodeSnapshot(): String {
+    private suspend fun encodeSnapshot(createdAt: Long = System.currentTimeMillis()): String {
         val lessons = dao.allLessons()
         val dayClosures = dao.allLessonDayClosures()
         val temporaryOverrides = dao.allTemporaryBellOverrides()
@@ -84,7 +89,7 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
             lessons.any { it.recurrence != LessonRecurrence.WEEKLY || it.teacher != null } -> 2
             else -> 1
         }
-        val snapshot = JSONObject().put("format", "lesson-backup").put("version", version).put("createdAt", System.currentTimeMillis())
+        val snapshot = JSONObject().put("format", "lesson-backup").put("version", version).put("createdAt", createdAt)
             .put("subjects",array(dao.allSubjects()){s->JSONObject().put("id",s.id).put("name",s.name).put("color",s.color)})
             .put("lessons", array(lessons) { lesson ->
                 JSONObject()
@@ -139,49 +144,123 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
         restoreMutex.withLock { replaceWithSnapshot(parseBackup(text)) }
     }
     suspend fun restorePrevious()=withContext(Dispatchers.IO) {
-        restoreMutex.withLock {
-            val source=recoveryFile?:error("No recovery directory")
-            val previous=readRecoverySnapshot(source)
-            replaceWithSnapshot(parseBackup(previous.toString(Charsets.UTF_8)))
+        restoreMutex.withLock { replaceWithSnapshot(imported = null) }
+    }
+
+    /** A null import swaps the live school records with the last committed recovery generation. */
+    private suspend fun replaceWithSnapshot(imported: BackupData?) {
+        val file = recoveryFile
+        if (file == null) {
+            checkNotNull(imported) { "No recovery directory" }
+            db.withTransaction { replaceSchoolRows(imported) }
+            return
+        }
+        val staging = File(file.path + ".staging")
+        val pending = File(file.path + ".pending")
+        val importTarget = File(file.path + ".target")
+        try {
+            val publish = db.withTransaction {
+                val current = encodeSnapshot()
+                // Resolve a legacy interrupted AtomicFile write before replacing the base path.
+                val legacy = File(file.path + ".bak")
+                if (legacy.isFile) {
+                    readRecoverySnapshot(file)
+                    check(!legacy.isFile) { "Cannot recover interrupted snapshot" }
+                }
+                if (pending.isFile) {
+                    // Compare both sides of the interrupted swap. If records were edited since
+                    // the interruption, do not guess and destroy the other recovery generation.
+                    val live = parseBackup(current)
+                    if (readBackup(pending) == live) {
+                        Files.delete(pending.toPath())
+                    } else {
+                        val committed = if (importTarget.isFile) {
+                            readRecoverySnapshot(importTarget).contentEquals(schoolFingerprint())
+                        } else readBackup(file) == live
+                        check(committed) { "School data changed during interrupted recovery" }
+                        moveRecovery(pending, file)
+                    }
+                }
+                AtomicFile(importTarget).delete()
+                val parsed = imported ?: readBackup(file)
+                val preserve = file.isFile
+                // Never overwrite the only undo target before the Room transaction succeeds.
+                writeRecoverySnapshot(if (preserve) staging else file, current.toByteArray(Charsets.UTF_8))
+                replaceSchoolRows(parsed)
+                if (preserve) {
+                    // Undo's target is the existing recovery file. For another import keep only
+                    // a fingerprint of the resulting rows, not a third copy of school data.
+                    if (imported != null) writeRecoverySnapshot(importTarget, schoolFingerprint())
+                    moveRecovery(staging, pending)
+                }
+                preserve
+            }
+            if (publish) {
+                try {
+                    moveRecovery(pending, file)
+                } catch (failure: IOException) {
+                    // Room has committed. The verified pending file is now the recovery copy;
+                    // do not report a failed import and prompt a destructive duplicate retry.
+                    if (!pending.isFile) throw failure
+                }
+            }
+        } finally {
+            AtomicFile(staging).delete()
+            if (!pending.isFile) AtomicFile(importTarget).delete()
         }
     }
-    private suspend fun replaceWithSnapshot(parsed:BackupData) {
-        db.withTransaction {
-            recoveryFile?.let{file->
-                val snapshot=encodeSnapshot().toByteArray(Charsets.UTF_8)
-                val directory=file.parentFile ?: error("No recovery directory")
-                check(directory.isDirectory || directory.mkdirs()) { "Cannot create recovery directory" }
-                val atomic=AtomicFile(file)
-                val output=atomic.startWrite()
-                try {
-                    output.write(snapshot)
-                    // AtomicFile.finishWrite can log fsync/rename errors without throwing.
-                    output.fd.sync()
-                } catch(error:Throwable) {
-                    runCatching { atomic.failWrite(output) }
-                    throw error
-                }
-                atomic.finishWrite(output)
-                check(readRecoverySnapshot(file).contentEquals(snapshot)) { "Recovery snapshot was not committed" }
-            }
-            cardsDao.clearCards()
-            cardsDao.clearDecks()
-            dao.clearLessonDayClosures()
-            dao.clearTemporaryBellOverrides()
-            dao.clearScheduleChanges()
-            dao.clearStudyScheduleHistory()
-            dao.clearBooks()
-            dao.clearLessons();dao.clearHomework();dao.clearGrades();dao.clearSubjects();dao.clearNotes()
-            parsed.subjects.forEach{dao.upsertSubject(it)};parsed.lessons.forEach{dao.upsertLesson(it)}
-            parsed.homework.forEach{dao.upsertHomework(it)};parsed.grades.forEach{dao.upsertGrade(it)}
-            parsed.notes.forEach{dao.upsertNote(it)};parsed.books.forEach{dao.upsertBook(it)}
-            parsed.lessonDayClosures.forEach { dao.closeLessonDay(it) }
-            dao.upsertTemporaryBellOverrides(parsed.temporaryBellOverrides)
-            dao.upsertScheduleChanges(parsed.scheduleChanges)
-            dao.restoreStudySchedules(parsed.studyScheduleHistory)
-            parsed.lessCardsDecks.forEach { cardsDao.upsertDeck(it) }
-            parsed.lessCardsCards.forEach { cardsDao.upsertCard(it) }
+
+    private suspend fun schoolFingerprint(): ByteArray =
+        MessageDigest.getInstance("SHA-256").digest(encodeSnapshot(createdAt = 0L).toByteArray(Charsets.UTF_8))
+
+    private fun moveRecovery(from: File, to: File) {
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    private fun readBackup(file: File) = parseBackup(readRecoverySnapshot(file).toString(Charsets.UTF_8))
+
+    private fun writeRecoverySnapshot(file: File, snapshot: ByteArray) {
+        val directory = file.parentFile ?: error("No recovery directory")
+        check(directory.isDirectory || directory.mkdirs()) { "Cannot create recovery directory" }
+        val atomic = AtomicFile(file)
+        val output = atomic.startWrite()
+        try {
+            output.write(snapshot)
+            // AtomicFile.finishWrite can log fsync/rename errors without throwing.
+            output.fd.sync()
+        } catch (error: Throwable) {
+            runCatching { atomic.failWrite(output) }
+            throw error
         }
+        atomic.finishWrite(output)
+        check(readRecoverySnapshot(file).contentEquals(snapshot)) { "Recovery snapshot was not committed" }
+    }
+
+    private suspend fun replaceSchoolRows(parsed: BackupData) {
+        cardsDao.clearCards()
+        cardsDao.clearDecks()
+        dao.clearLessonDayClosures()
+        dao.clearTemporaryBellOverrides()
+        dao.clearScheduleChanges()
+        dao.clearStudyScheduleHistory()
+        dao.clearBooks()
+        dao.clearLessons()
+        dao.clearHomework()
+        dao.clearGrades()
+        dao.clearSubjects()
+        dao.clearNotes()
+        parsed.subjects.forEach { dao.upsertSubject(it) }
+        parsed.lessons.forEach { dao.upsertLesson(it) }
+        parsed.homework.forEach { dao.upsertHomework(it) }
+        parsed.grades.forEach { dao.upsertGrade(it) }
+        parsed.notes.forEach { dao.upsertNote(it) }
+        parsed.books.forEach { dao.upsertBook(it) }
+        parsed.lessonDayClosures.forEach { dao.closeLessonDay(it) }
+        dao.upsertTemporaryBellOverrides(parsed.temporaryBellOverrides)
+        dao.upsertScheduleChanges(parsed.scheduleChanges)
+        dao.restoreStudySchedules(parsed.studyScheduleHistory)
+        parsed.lessCardsDecks.forEach { cardsDao.upsertDeck(it) }
+        parsed.lessCardsCards.forEach { cardsDao.upsertCard(it) }
     }
     private fun readRecoverySnapshot(file: File): ByteArray = AtomicFile(file).openRead().use { input ->
         val output = ByteArrayOutputStream()
@@ -197,6 +276,8 @@ class LessonRepository(private val db:LessonDatabase, private val recoveryDirect
         output.toByteArray()
     }
     companion object {
+        // Publication follows Room commit, so different repository instances must not race it.
+        private val restoreMutex = Mutex()
         const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
         const val MAX_INDEXED_PAGES = 1_000
         const val MAX_BOOK_INDEX_CHARACTERS = 4_000_000

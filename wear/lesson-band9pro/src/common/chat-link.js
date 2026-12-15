@@ -1,3 +1,4 @@
+const { ACTIONS, MAX_QUESTION_LENGTH, createChatState, fitsUtf8, validQuestionDraft } = require('./chat-data')
 const { openScheduleReceiver } = require('./schedule-link')
 
 const MAX_BYTES = 800
@@ -9,9 +10,6 @@ const CUSTOM = 'CUSTOM'
 const MODEL_LIST = 'MODEL_LIST'
 const MODEL_SELECT = 'MODEL_SELECT'
 const NETWORK_HELP = 'NETWORK_HELP'
-const MAX_QUESTION_LENGTH = 120
-const MAX_QUESTION_BYTES = 360
-const ACTIONS = ['EXPLAIN', 'DEFINITIONS', 'QUIZ', 'FLASHCARDS', 'SUMMARY', 'CONTINUE']
 const REQUEST_ACTIONS = ACTIONS.concat(MODEL_LIST, NETWORK_HELP)
 const KNOWN_ACTIONS = REQUEST_ACTIONS.concat('CURRENT_LESSON', 'NEXT_HOMEWORK', 'STUDY_PACK', 'PLAN_TODAY')
 const REQUEST_MS = 24 * 60 * 60 * 1000
@@ -36,11 +34,6 @@ function readyLanguage(text) {
   return null
 }
 
-function fitsUtf8(value, limit) {
-  if (typeof value !== 'string' || value.length > limit) return false
-  try { return encodeURIComponent(value).replace(/%[\dA-F]{2}/g, '_').length <= limit } catch (_) { return false }
-}
-
 function exactKeys(value, expected) {
   return Object.keys(value).length === expected.length && expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
 }
@@ -53,11 +46,6 @@ function shortText(value, limit) {
 function validSourceUrl(value) {
   return typeof value === 'string' && value.length <= 250 &&
     /^https:\/\/[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:[/?#][!-~]*)?$/i.test(value) && !/[<>"\\]/.test(value)
-}
-
-function validQuestionDraft(value) {
-  return fitsUtf8(value, MAX_QUESTION_BYTES) && value.length <= MAX_QUESTION_LENGTH &&
-    !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value)
 }
 
 function validThreadId(id) { return typeof id === 'string' && requestId.test(id) }
@@ -139,18 +127,12 @@ function outgoing(type, id, fields, now) {
   return { schemaVersion: 1, messageType: type, messageId: type + '-' + id, requestId: id, timestamp: now, ...fields }
 }
 
-function createChatState() {
-  return { selection: null, threadId: null, pending: null, waiting: [], history: [], receipt: null, sharedReceipt: null, completed: [],
-    phoneLanguage: null, reply: null, shared: null, status: '', ready: false }
-}
-
-function createChatStore(storage) {
-  const queue = []
-  let busy = false
+function createChatStore(storage, channel = { queue: [], busy: false }) {
+  const queue = channel.queue
   function flush() {
-    if (busy || !queue.length) return
-    busy = true
-    queue.shift()(() => { busy = false; flush() })
+    if (channel.busy || !queue.length) return
+    channel.busy = true
+    queue.shift()(() => { channel.busy = false; flush() })
   }
   function enqueue(run, callback) {
     queue.push(next => {
@@ -166,7 +148,23 @@ function createChatStore(storage) {
   }
   return {
     read(callback) {
-      enqueue(done => storage.get({ key: CHAT_KEY, default: '', success: raw => done(true, raw), fail: () => done(false) }), callback)
+      // A hidden page may never receive its storage callback. Release only
+      // this read: a prior write still owns its slot until it actually finishes.
+      let release
+      enqueue(done => {
+        if (!callback) return done(false)
+        release = done
+        storage.get({ key: CHAT_KEY, default: '', success: raw => done(true, raw), fail: () => done(false) })
+      }, (ok, value) => {
+        release = null
+        const notify = callback
+        callback = null
+        if (notify) notify(ok, value)
+      })
+      if (callback) return () => {
+        callback = null
+        if (release) release(false)
+      }
     },
     write(snapshot, callback) {
       const value = JSON.stringify(snapshot)
@@ -176,11 +174,12 @@ function createChatStore(storage) {
   }
 }
 
-let appStore
+// Serialize across page handoff, not across an obsolete native storage handle.
+// Each operation still closes over the wrapper supplied by its own page.
+const appChannel = { queue: [], busy: false }
 
 function sharedChatStore(storage) {
-  if (!appStore) appStore = createChatStore(storage)
-  return appStore
+  return createChatStore(storage, appChannel)
 }
 
 function openQueuedChat(loadInterconnect, storage) {
@@ -295,6 +294,7 @@ function openChatLink(loadInterconnect, state, report, options = {}) {
   const setTimer = options.setTimer || setTimeout
   const clearTimer = options.clearTimer || clearTimeout
   const store = options.chatStore
+  let cancelRead
   let connection
   let schedule
   let active = true
@@ -712,7 +712,8 @@ function openChatLink(loadInterconnect, state, report, options = {}) {
     }
     locked = true
     state.ready = false
-    store.read((success, raw) => {
+    cancelRead = store.read((success, raw) => {
+      cancelRead = null
       if (!active) return
       locked = false
       if (!success) {
@@ -818,6 +819,8 @@ function openChatLink(loadInterconnect, state, report, options = {}) {
         }
         connection = null
       }
+      if (typeof cancelRead === 'function') cancelRead()
+      cancelRead = null
     }
   }
 }

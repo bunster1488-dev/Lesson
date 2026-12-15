@@ -1,27 +1,44 @@
 <template>
   <div class="page" style="background-color: {{ theme.background }}">
-    <text class="heading" style="color: {{ theme.text }}">LessCards</text>
-    <text class="status" if="{{ status }}" style="color: {{ theme.muted }}">{{ status }}</text>
-    <div class="button" if="{{ !busy }}" onclick="createCard" style="background-color: {{ theme.raised }}">
-      <text class="label" style="color: {{ theme.text }}">{{ labels.create }}</text>
+    <div class="header">
+      <text class="heading" style="color: {{ theme.text }}">LessCards</text>
     </div>
-    <scroll class="content" scroll-y="true">
-      <text class="card" if="{{ card }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ card.front }}</text>
-      <text class="card" if="{{ revealed }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ card.back }}</text>
-      <div class="button" if="{{ card && !revealed && !busy }}" onclick="reveal" style="background-color: {{ theme.tint }}">
-        <text class="label" style="color: {{ theme.text }}">{{ labels.reveal }}</text>
-      </div>
-      <div class="ratings" if="{{ revealed && !busy && !retryable }}">
-        <div class="button rating" for="{{ ratings }}" tid="value" onclick="rate($item.value)" style="background-color: {{ theme.raised }}">
-          <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+    <div class="viewport">
+      <scroll class="content" scroll-y="true" if="{{ card && !busy && !retryable }}">
+        <text class="status" if="{{ status }}" style="color: {{ theme.muted }}">{{ status }}</text>
+        <div class="panel" style="background-color: {{ theme.surface }}">
+          <text class="caption" style="color: {{ theme.muted }}">{{ labels.question }}</text>
+          <text class="question" style="color: {{ theme.text }}">{{ card.front }}</text>
         </div>
-      </div>
-    </scroll>
-    <div class="button" if="{{ retryable && !busy }}" onclick="reload" style="background-color: {{ theme.tint }}">
-      <text class="label" style="color: {{ theme.text }}">{{ statusKey === 'empty' ? labels.refresh : labels.retry }}</text>
+        <div class="button" if="{{ !revealed }}" onclick="reveal" style="background-color: {{ theme.accent }}">
+          <text class="label" style="color: {{ theme.accentText }}">{{ labels.reveal }}</text>
+        </div>
+        <div class="panel {{ theme.reducedMotion ? '' : 'turn' }}" if="{{ revealed }}" style="background-color: {{ theme.tint }}">
+          <text class="caption" style="color: {{ theme.accent }}">{{ labels.answer }}</text>
+          <text class="body" style="color: {{ theme.text }}">{{ card.back }}</text>
+        </div>
+        <div class="ratings" if="{{ revealed }}">
+          <div class="button rating" for="{{ ratings }}" tid="value" onclick="rate($item.value)" style="background-color: {{ theme.raised }}">
+            <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          </div>
+        </div>
+      </scroll>
+      <scroll class="content" scroll-y="true" else>
+        <div class="panel" style="background-color: {{ theme.surface }}">
+          <text class="body" style="color: {{ theme.text }}">{{ status }}</text>
+        </div>
+        <div class="button" if="{{ retryable && !busy }}" onclick="reload" style="background-color: {{ theme.accent }}">
+          <text class="label" style="color: {{ theme.accentText }}">{{ statusKey === 'empty' ? labels.refresh : labels.retry }}</text>
+        </div>
+      </scroll>
     </div>
-    <div class="button" onclick="back" style="background-color: {{ theme.raised }}">
-      <text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text>
+    <div class="footer">
+      <div class="button back" onclick="back" style="background-color: {{ theme.raised }}">
+        <text class="label" style="color: {{ theme.text }}">{{ labels.back }}</text>
+      </div>
+      <div class="button create" if="{{ !busy }}" onclick="createCard" style="background-color: {{ theme.tint }}">
+        <text class="label" style="color: {{ theme.accent }}">{{ labels.create }}</text>
+      </div>
     </div>
   </div>
 </template>
@@ -31,31 +48,36 @@ import router from '@system.router'
 import configuration from '@system.configuration'
 import storage from '@system.storage'
 import { sharedInterconnect } from '../../common/interconnect-hub'
-import { newRequestId, openDeviceLink } from '../../common/device-link'
-import { readWearAppearance } from '../../common/wear-appearance'
-import { resolveWearTheme } from '../../common/wear-theme'
 
 const LABELS = {
-  en: { back: 'Notes', create: '+ Flashcard', reveal: 'Show answer', retry: 'Retry', refresh: 'Refresh', waiting: 'Connecting to Lesson…', offline: 'Waiting for Lesson.',
+  en: { back: 'Notes', create: '+ New', question: 'Question', answer: 'Answer',
+    saving: 'Saving score…', unconfirmed: 'Score not confirmed. Retry to send it again.',
+    reveal: 'Show answer', retry: 'Retry', refresh: 'Refresh', waiting: 'Connecting to Lesson…', offline: 'Waiting for Lesson.',
     sharing: 'Enable sharing in LessWear on your phone.', empty: 'No cards due today.', changed: 'Card changed. Refreshed.',
     failure: 'Could not load cards.', rates: ['Again', 'Hard', 'Good', 'Easy'] },
-  ru: { back: 'Заметки', create: '+ Карточка', reveal: 'Показать ответ', retry: 'Повторить', refresh: 'Обновить', waiting: 'Подключаемся к Lesson…', offline: 'Ждём Lesson на телефоне.',
+  ru: { back: 'Заметки', create: '+ Новая', question: 'Вопрос', answer: 'Ответ',
+    saving: 'Сохраняем оценку…', unconfirmed: 'Телефон не подтвердил оценку. Повторите отправку.',
+    reveal: 'Показать ответ', retry: 'Повторить', refresh: 'Обновить', waiting: 'Подключаемся к Lesson…', offline: 'Ждём Lesson на телефоне.',
     sharing: 'Включите обмен в LessWear на телефоне.', empty: 'На сегодня карточек нет.', changed: 'Карточка уже изменилась. Список обновлён.',
     failure: 'Не удалось загрузить карточки.', rates: ['Снова', 'Трудно', 'Хорошо', 'Легко'] },
-  ro: { back: 'Notițe', create: '+ Fișă', reveal: 'Arată răspunsul', retry: 'Reîncearcă', refresh: 'Actualizează', waiting: 'Se conectează la Lesson…', offline: 'Se așteaptă Lesson.',
+  ro: { back: 'Notițe', create: '+ Fișă', question: 'Întrebare', answer: 'Răspuns',
+    saving: 'Se salvează nota…', unconfirmed: 'Telefonul nu a confirmat nota. Reîncearcă.',
+    reveal: 'Arată răspunsul', retry: 'Reîncearcă', refresh: 'Actualizează', waiting: 'Se conectează la Lesson…', offline: 'Se așteaptă Lesson.',
     sharing: 'Activează sincronizarea în LessWear pe telefon.', empty: 'Nicio fișă pentru azi.', changed: 'Fișa s-a schimbat. Lista a fost actualizată.',
     failure: 'Fișele nu au putut fi încărcate.', rates: ['Din nou', 'Greu', 'Bine', 'Ușor'] }
 }
 const RATINGS = ['AGAIN', 'HARD', 'GOOD', 'EASY']
 
 export default {
-  private: { theme: resolveWearTheme(null, 'ru'), labels: LABELS.ru, ratings: [], card: null, revealed: false,
+  private: { theme: {}, labels: LABELS.ru, ratings: [], card: null, revealed: false,
     busy: false, retryable: false, status: '', statusKey: '', link: null, pending: null, stopAppearance: null },
+  onInit() { this.theme = this.$app.$def.wearUi().resolveWearTheme(null) },
   onShow() {
     this.stop()
     let locale
     try { locale = configuration.getLocale().language } catch (_) {}
-    this.applyTheme(null, String(locale || 'ru').slice(0, 2))
+    this.applyTheme(null, locale)
+    const { readWearAppearance, openDeviceLink } = this.$app.$def.wearUi()
     this.stopAppearance = readWearAppearance(storage, value => this.applyTheme(value, this.theme.language))
     this.link = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => {
       if (this.retryable) this.reload()
@@ -63,30 +85,31 @@ export default {
     this.reload()
   },
   onHide() { this.stop() },
-  onDestroy() { this.stop() },
+  onDestroy() { this.stop(); this.pending = null },
   stop() {
     if (this.link) this.link.stop()
     if (this.stopAppearance) this.stopAppearance()
     this.link = null
     this.stopAppearance = null
-    this.pending = null
+    // Resume only an unconfirmed review after a temporary hide, using its original request ID.
+    if (this.pending && this.pending.type !== 'CARDS_REVIEW') this.pending = null
     this.busy = false
     this.card = null
     this.revealed = false
   },
   applyTheme(value, language) {
-    this.theme = resolveWearTheme(value, language)
+    this.theme = this.$app.$def.wearUi().resolveWearTheme(value, language)
     this.labels = LABELS[this.theme.language]
     this.ratings = RATINGS.map((value, index) => ({ value, label: this.labels.rates[index] }))
     this.setStatus(this.statusKey)
   },
   setStatus(key) { this.statusKey = key; this.status = this.labels[key] || '' },
-  reload() { this.send(this.pending || { type: 'CARDS_NEXT', id: newRequestId(), fields: {} }) },
+  reload() { this.send(this.pending || { type: 'CARDS_NEXT', id: this.$app.$def.wearUi().newRequestId(), fields: {} }) },
   createCard() { router.push({ uri: 'pages/create', params: { kind: 'CARD_CREATE' } }) },
-  reveal() { this.revealed = !!this.card },
+  reveal() { if (this.card && !this.pending && !this.busy) this.revealed = true },
   rate(rating) {
     if (!this.card || !this.revealed || this.pending || !RATINGS.includes(rating)) return
-    this.send({ type: 'CARDS_REVIEW', id: newRequestId(),
+    this.send({ type: 'CARDS_REVIEW', id: this.$app.$def.wearUi().newRequestId(),
       fields: { cardId: this.card.id, expectedReviews: this.card.reviews, rating } })
   },
   send(request) {
@@ -94,38 +117,57 @@ export default {
     this.pending = request
     this.retryable = false
     this.busy = true
-    this.setStatus('waiting')
-    const accepted = this.link.request(request.type, request.id, request.fields, reply => {
+    const reviewing = request.type === 'CARDS_REVIEW'
+    this.setStatus(reviewing ? 'saving' : 'waiting')
+    const link = this.link
+    const accepted = link.request(request.type, request.id, request.fields, reply => {
+      if (this.link !== link || !this.pending || this.pending.id !== request.id) return
       this.busy = false
-      if (!reply) { this.retryable = true; this.setStatus('offline'); return }
+      if (!reply) { this.retryable = true; this.setStatus(reviewing ? 'unconfirmed' : 'offline'); return }
       this.pending = null
       this.revealed = false
       this.card = null
       if (reply.status === 'OK' || reply.status === 'CONFLICT') {
         const card = reply.card
-        if (card && /^\d+$/.test(card.id) && /^\d+$/.test(card.reviews) &&
-            typeof card.front === 'string' && typeof card.back === 'string') this.card = card
-        this.setStatus(reply.status === 'CONFLICT' ? 'changed' : this.card ? '' : 'empty')
+        if (card && typeof card.id === 'string' && /^[1-9]\d{0,18}$/.test(card.id) &&
+            typeof card.reviews === 'string' && /^\d{1,19}$/.test(card.reviews) &&
+            typeof card.front === 'string' && card.front.trim() && typeof card.back === 'string' && card.back.trim()) {
+          this.card = card
+        }
+        this.setStatus(card && !this.card ? 'failure' : reply.status === 'CONFLICT' ? 'changed' : this.card ? '' : 'empty')
         this.retryable = !this.card
       } else {
         this.setStatus(reply.status === 'SHARING_OFF' ? 'sharing' : 'failure')
         this.retryable = true
       }
     })
-    if (!accepted) { this.busy = false; this.retryable = true; this.setStatus('offline') }
+    if (!accepted) { this.busy = false; this.retryable = true; this.setStatus(reviewing ? 'unconfirmed' : 'offline') }
   },
   back() { router.back() }
 }
 </script>
 
 <style>
-.page { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
-.heading { font-size: 19px; font-weight: bold; margin-bottom: 4px; }
-.content { width: 100%; height: 0px; flex-grow: 1; flex-direction: column; }
-.status { width: 100%; font-size: 11px; margin-bottom: 5px; flex-shrink: 0; }
-.card { width: 100%; font-size: 15px; padding: 7px; margin-bottom: 4px; border-radius: 8px; }
-.button { width: 100%; height: 29px; flex-shrink: 0; border-radius: 8px; align-items: center; justify-content: center; margin-top: 4px; }
-.ratings { width: 100%; flex-wrap: wrap; justify-content: space-between; }
-.rating { width: 48%; }
-.label { font-size: 11px; font-weight: bold; }
+.page { width: 100%; height: 100%; padding: 0px 10px; flex-direction: column; }
+.header { width: 100%; height: 32px; padding: 6px 0px 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
+.content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
+.panel { width: 100%; flex-direction: column; flex-shrink: 0; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; }
+.status { width: 100%; font-size: 10px; line-height: 13px; margin-bottom: 6px; flex-shrink: 0; }
+.caption { width: 100%; font-size: 10px; line-height: 13px; margin-bottom: 4px; }
+.question { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; }
+.body { width: 100%; font-size: 12px; line-height: 15px; }
+.ratings { width: 100%; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.button { width: 100%; height: 30px; flex-shrink: 0; border-radius: 10px; padding: 0px 4px; align-items: center; justify-content: center; }
+.rating { width: 72px; margin-bottom: 4px; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.footer { width: 100%; height: 42px; padding: 6px 0px; flex-shrink: 0; }
+.back { width: 0px; min-width: 0px; flex-grow: 1; }
+.create { width: 72px; margin-left: 4px; }
+.turn { animation-name: turnCard; animation-duration: 130ms; animation-timing-function: ease-out; animation-iteration-count: 1; }
+@keyframes turnCard {
+  0% { transform: translateY(2px); }
+  100% { transform: translateY(0px); }
+}
 </style>

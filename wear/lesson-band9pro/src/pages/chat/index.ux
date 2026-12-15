@@ -1,26 +1,34 @@
 <template>
   <div class="screen" style="background-color: {{ theme.background }}">
-    <text class="title page-title" if="{{ !editor }}" style="color: {{ theme.text }}">{{ utility === 'bookView' ? lessonLabels.page : utility ? labels[utility] : labels.title }}</text>
-    <text class="quick-notice" if="{{ quickNotice && !editor && !utility }}" style="color: {{ theme.accent }}">{{ quickNotice }}</text>
+    <div class="header" if="{{ editor !== 'keys' }}">
+      <text class="heading" style="color: {{ theme.text }}">{{
+        editor ? (editor === 'review' ? labels.review : labels.question)
+        : utility === 'bookView' ? lessonLabels.shortPage + ' ' + bookPage
+        : utility === 'network' ? labels.networkAction
+        : utility === 'queue' ? labels.requests : utility ? labels[utility] : labels.title
+      }}</text>
+    </div>
+    <div class="key-inset" if="{{ editor === 'keys' }}"></div>
     <div class="viewport">
       <scroll class="content" scroll-y="true" if="{{ !editor && !utility }}">
+        <text class="notice" if="{{ quickNotice }}" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}">{{ quickNotice }}</text>
         <div class="status-card" if="{{ status }}" style="background-color: {{ theme.surface }}">
           <div class="status-mark" style="background-color: {{ busy ? theme.accent : theme.line }}"></div>
           <text class="connection-label" style="color: {{ theme.muted }}">{{ status }}</text>
         </div>
         <text class="answer" if="{{ text }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ text }}</text>
         <div class="button" if="{{ bookToken && !busy }}" onclick="showBookPage" style="background-color: {{ theme.tint }}">
-          <text class="label" style="color: {{ theme.text }}">{{ lessonLabels.page }} {{ bookPage }}</text>
+          <text class="label" style="color: {{ theme.accent }}">{{ lessonLabels.page }} {{ bookPage }}</text>
         </div>
         <div class="composer" if="{{ sourceUrl }}">
           <text class="status" style="color: {{ theme.accent }}">{{ sourceTitle }}</text>
-          <text class="status" style="color: {{ theme.muted }}">{{ sourceUrl }}</text>
+          <scroll class="url-strip" scroll-x="true"><text class="url" style="color: {{ theme.muted }}">{{ sourceUrl }}</text></scroll>
         </div>
         <div class="button" style="background-color: {{ theme.tint }}" for="{{ choices }}" tid="index" onclick="choose($item.index)">
-          <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
+          <text class="label" style="color: {{ theme.accent }}">{{ $item.label }}</text>
         </div>
         <div class="button" style="background-color: {{ theme.tint }}" if="{{ hasCard }}" onclick="toggleCard">
-          <text class="label" style="color: {{ theme.text }}">{{ showCard ? labels.hide : labels.reveal }}</text>
+          <text class="label" style="color: {{ theme.accent }}">{{ showCard ? labels.hide : labels.reveal }}</text>
         </div>
         <text class="answer" if="{{ showCard }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ cardBack }}</text>
         <text class="status" style="color: {{ theme.muted }}" if="{{ more }}">{{ labels.more }}</text>
@@ -29,29 +37,28 @@
           <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ sharedText }}</text>
           <text class="status" style="color: {{ theme.muted }}" if="{{ sharedMore }}">{{ labels.more }}</text>
         </div>
-        <div class="button" style="background-color: {{ theme.tint }}" if="{{ retryable }}" onclick="retry"><text class="label" style="color: {{ theme.text }}">{{ labels.retry }}</text></div>
+        <div class="button" style="background-color: {{ theme.tint }}" if="{{ retryable }}" onclick="retry"><text class="label" style="color: {{ theme.accent }}">{{ labels.retry }}</text></div>
         <div class="button" style="background-color: {{ theme.tint }}" if="{{ queue.length || history.length }}" onclick="openQueue">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.queue }}{{ queue.length ? ' · ' + queue.length : '' }}</text>
+          <text class="label" style="color: {{ theme.accent }}">{{ labels.queue }}{{ queue.length ? ' · ' + queue.length : '' }}</text>
         </div>
         <div class="button" style="background-color: {{ theme.accent }}" if="{{ ready && (threaded || !busy) }}" onclick="compose">
           <text class="label" style="color: {{ theme.accentText }}">{{ labels.ask }}</text>
         </div>
         <div class="command-panel" if="{{ ready && !busy && lessonQuestions.length }}">
           <text class="section-title" style="color: {{ theme.muted }}">{{ lessonSubject || lessonLabels.questions }}</text>
-          <div class="button" for="{{ lessonQuestions }}" tid="index" onclick="askLesson($item.value)" style="background-color: {{ theme.raised }}">
-            <text class="label" style="color: {{ theme.text }}">{{ $item.value }}</text>
+          <div class="button question" for="{{ lessonQuestions }}" tid="index" onclick="askLesson($item.value)" style="background-color: {{ theme.raised }}">
+            <text class="question-label" style="color: {{ theme.text }}">{{ $item.value }}</text>
           </div>
         </div>
-        <div class="button" if="{{ ready && !busy }}" onclick="newChat"
-             style="background-color: {{ threaded ? theme.tint : theme.accent }}">
-          <text class="label" style="color: {{ threaded ? theme.text : theme.accentText }}">{{ labels.newChat }}</text>
+        <div class="button" if="{{ ready && !busy }}" onclick="newChat" style="background-color: {{ theme.tint }}">
+          <text class="label" style="color: {{ theme.accent }}">{{ labels.newChat }}</text>
         </div>
         <div class="utility-links" if="{{ toolsAvailable && !busy }}">
           <div class="button command utility-button" style="background-color: {{ theme.tint }}" onclick="openModels">
-            <text class="label command-label" style="color: {{ theme.text }}">{{ labels.model }}</text>
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.model }}</text>
           </div>
           <div class="button command utility-button" style="background-color: {{ theme.tint }}" onclick="openNetworkHelp">
-            <text class="label command-label" style="color: {{ theme.text }}">{{ labels.networkAction }}</text>
+            <text class="label" style="color: {{ theme.accent }}">{{ labels.networkAction }}</text>
           </div>
         </div>
         <div class="button" style="background-color: {{ theme.raised }}" if="{{ ready && !busy && threaded }}" onclick="dailyChat">
@@ -60,67 +67,75 @@
         <div class="scroll-end"></div>
       </scroll>
       <scroll class="content" scroll-y="true" if="{{ !editor && utility && utility !== 'queue' && utility !== 'bookView' }}">
-        <text class="title" if="{{ utility === 'model' }}" style="color: {{ theme.text }}">{{ labels.model }}</text>
+        <text class="section-title" if="{{ utility === 'network' }}" style="color: {{ theme.muted }}">{{ labels.network }}</text>
         <text class="status" style="color: {{ theme.muted }}" if="{{ status }}">{{ status }}</text>
         <text class="answer" if="{{ text }}" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ text }}</text>
         <div class="button" style="background-color: {{ theme.tint }}" for="{{ modelChoices }}" tid="index" onclick="chooseModel($item.index)">
-          <text class="label" style="color: {{ theme.text }}">{{ $item.label }}</text>
-        </div>
-        <div class="button" style="background-color: {{ theme.raised }}" if="{{ retryable }}" onclick="retry">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.retry }}</text>
-        </div>
-        <div class="button" style="background-color: {{ theme.raised }}" if="{{ busy }}" onclick="cancel">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.cancel }}</text>
+          <text class="label" style="color: {{ theme.accent }}">{{ $item.label }}</text>
         </div>
         <div class="button" style="background-color: {{ theme.raised }}"
-             if="{{ utility === 'model' && toolsAvailable && !busy }}" onclick="openModels">
-          <text class="label" style="color: {{ theme.text }}">{{ labels.modelsRefresh }}</text>
+             for="{{ action in [
+               { id: 'retry', visible: retryable },
+               { id: 'cancel', visible: busy },
+               { id: 'modelsRefresh', visible: utility === 'model' && toolsAvailable && !busy }
+             ].filter(item => item.visible) }}" tid="id"
+             onclick="(evt) => action.id === 'retry' ? retry(evt) : action.id === 'cancel' ? cancel(evt) : openModels(evt)">
+          <text class="label" style="color: {{ theme.text }}">{{ labels[action.id] }}</text>
         </div>
         <div class="scroll-end"></div>
       </scroll>
       <scroll class="content" scroll-y="true" scroll-x="true" if="{{ utility === 'bookView' }}">
         <text class="status" if="{{ photoMessage }}" style="color: {{ theme.muted }}">{{ photoMessage }}</text>
         <image class="book-photo" if="{{ photoUri }}" src="{{ photoUri }}" onclick="zoomBookPage"
-          style="width: {{ photoZoom ? '296px' : '148px' }}; height: {{ photoZoom ? '336px' : '168px' }}" />
+          style="width: {{ photoZoom ? '296px' : '148px' }}; height: {{ photoZoom ? '332px' : '166px' }}" />
       </scroll>
       <scroll class="content" scroll-y="true" if="{{ !editor && utility === 'queue' }}">
-        <div class="composer" for="{{ queue }}" tid="id">
-          <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ $item.question }}</text>
-          <text class="status" style="color: {{ theme.muted }}">{{ $item.status }}</text>
-          <div class="button" if="{{ $item.editable }}" style="background-color: {{ theme.tint }}" onclick="editQueued($item.id)">
-            <text class="label" style="color: {{ theme.text }}">{{ labels.edit }}</text>
-          </div>
-          <div class="button" style="background-color: {{ theme.raised }}" onclick="cancelQueued($item.id)">
-            <text class="label" style="color: {{ theme.text }}">{{ labels.cancel }}</text>
+        <div class="queue-card" for="{{ queue }}" tid="id" style="background-color: {{ theme.surface }}">
+          <text class="queue-title" style="color: {{ theme.text }}">{{ $item.question }}</text>
+          <text class="status" style="color: {{ theme.accent }}">{{ $item.status }}</text>
+          <div class="utility-links">
+            <div class="button queue-action queue-edit" if="{{ $item.editable }}" style="background-color: {{ theme.tint }}" onclick="editQueued($item.id)">
+              <text class="queue-label" style="color: {{ theme.accent }}">{{ labels.edit }}</text>
+            </div>
+            <div class="button queue-action" style="background-color: {{ theme.raised }}" onclick="cancelQueued($item.id)">
+              <text class="queue-label" style="color: {{ theme.text }}">{{ labels.cancel }}</text>
+            </div>
           </div>
         </div>
-        <div class="composer" for="{{ history }}" tid="id">
-          <text class="answer" style="color: {{ theme.text }}; background-color: {{ theme.surface }}">{{ $item.question }}</text>
+        <div class="queue-card" for="{{ history }}" tid="id" style="background-color: {{ theme.surface }}">
+          <text class="queue-title" style="color: {{ theme.text }}">{{ $item.question }}</text>
           <text class="status" style="color: {{ theme.muted }}">{{ $item.status }}</text>
-          <text class="answer" if="{{ $item.answer }}" style="color: {{ theme.text }}">{{ $item.answer }}</text>
-          <text class="status" if="{{ $item.sourceUrl }}" style="color: {{ theme.muted }}">{{ $item.sourceUrl }}</text>
+          <text class="queue-body" if="{{ $item.answer }}" style="color: {{ theme.text }}">{{ $item.answer }}</text>
+          <scroll class="url-strip" if="{{ $item.sourceUrl }}" scroll-x="true"><text class="url" style="color: {{ theme.muted }}">{{ $item.sourceUrl }}</text></scroll>
         </div>
         <div class="scroll-end"></div>
       </scroll>
       <scroll class="content" scroll-y="true" if="{{ editor }}">
-        <text class="title" if="{{ editor !== 'keys' }}" style="color: {{ theme.text }}">{{ editor === 'review' ? labels.review : labels.question }}</text>
-        <text class="status" style="color: {{ theme.muted }}" if="{{ composerError }}">{{ composerError }}</text>
+        <text class="notice" style="color: {{ theme.accent }}; background-color: {{ theme.tint }}" if="{{ composerError }}">{{ composerError }}</text>
         <div class="composer" if="{{ editor === 'method' }}">
-          <div class="button" style="background-color: {{ theme.accent }}" onclick="openKeyboard"><text class="label" style="color: {{ theme.accentText }}">{{ labels.type }}</text></div>
-          <div class="button" style="background-color: {{ theme.tint }}" onclick="openNineKey"><text class="label" style="color: {{ theme.text }}">{{ labels.nineKey }}</text></div>
-          <div class="button" style="background-color: {{ theme.tint }}" onclick="openQwerty"><text class="label" style="color: {{ theme.text }}">{{ labels.qwerty }}</text></div>
-          <div class="button" style="background-color: {{ theme.tint }}" onclick="showStarters"><text class="label" style="color: {{ theme.text }}">{{ labels.starters }}</text></div>
+          <div class="button" for="{{ method in [{ id: 'type' }, { id: 'nineKey' }, { id: 'qwerty' }, { id: 'starters' }] }}" tid="id"
+               style="background-color: {{ method.id === 'type' ? theme.accent : theme.tint }}"
+               onclick="(evt) => {
+                 switch (method.id) {
+                   case 'type': return openKeyboard(evt);
+                   case 'nineKey': return openNineKey(evt);
+                   case 'qwerty': return openQwerty(evt);
+                   case 'starters': return showStarters(evt);
+                 }
+               }">
+            <text class="label" style="color: {{ method.id === 'type' ? theme.accentText : theme.accent }}">{{ labels[method.id] }}</text>
+          </div>
         </div>
         <div class="composer" if="{{ editor === 'keys' }}">
-          <text class="draft" style="color: {{ theme.text }}; background-color: {{ theme.tint }}">{{ preview || labels.placeholder }}</text>
+          <text class="draft" style="color: {{ preview ? theme.text : theme.muted }}; background-color: {{ theme.surface }}">{{ preview || labels.placeholder }}</text>
           <div class="keyboard">
-            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}" onclick="insert('+')"><text class="keyLabel" style="color: {{ theme.text }}">+</text></div>
-            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}" onclick="insert('-')"><text class="keyLabel" style="color: {{ theme.text }}">-</text></div>
-            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}" onclick="switchSymbols">
-              <text class="keyLabel" style="color: {{ theme.text }}">{{ symbols ? (keyboardMode === 'qwerty' ? labels.letters : languageLabel) : '123+' }}</text>
-            </div>
-            <div class="key qwerty-operator" if="{{ keyboardMode === 'qwerty' }}" style="background-color: {{ theme.tint }}" onclick="switchLanguage">
-              <text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text>
+            <div class="{{ keyboardMode === 'qwerty' ? 'key qwerty-operator' : 'key' }}" style="background-color: {{ theme.tint }}"
+                 for="{{ op in [{ id: '+' }, { id: '-' }, { id: 'symbols' }, { id: 'language' }].slice(0, keyboardMode === 'qwerty' ? 4 : 3) }}" tid="id"
+                 onclick="(evt) => op.id === 'symbols' ? switchSymbols(evt) : op.id === 'language' ? switchLanguage(evt) : insert(op.id, evt)">
+              <text class="{{ op.id === '+' || op.id === '-' ? 'keyLabel' : 'label' }}" style="color: {{ theme.accent }}">{{
+                op.id === 'symbols' ? (symbols ? (keyboardMode === 'qwerty' ? labels.letters : languageLabel) : '123+')
+                : op.id === 'language' ? languageLabel : op.id
+              }}</text>
             </div>
           </div>
           <div class="keyboard" if="{{ keyboardMode === 'groups' || symbols }}">
@@ -132,7 +147,7 @@
             <div class="composer" for="{{ (rowIndex, row) in dialRows }}" tid="index">
               <div class="{{ row.chooserClass }}" if="{{ row.choices.length }}">
                 <div class="dialLetter" style="background-color: {{ theme.tint }}" for="{{ (letterIndex, letter) in row.choices }}" tid="value" onclick="dialLetter(letter.value)">
-                  <text class="keyLabel" style="color: {{ theme.text }}">{{ letter.value }}</text>
+                  <text class="keyLabel" style="color: {{ theme.accent }}">{{ letter.value }}</text>
                 </div>
               </div>
               <div class="keyboard">
@@ -157,32 +172,48 @@
               </div>
             </scroll>
             <div class="keyboard qwerty-controls">
-              <div class="qwerty-nav" style="background-color: {{ theme.tint }}" onclick="scrollQwerty(-1)">
-                <text class="keyLabel" style="color: {{ theme.text }}">‹</text>
-              </div>
-              <div class="qwerty-space" style="background-color: {{ theme.raised }}" onclick="space">
-                <text class="label" style="color: {{ theme.text }}">{{ labels.space }}</text>
-              </div>
-              <div class="qwerty-nav qwerty-delete" style="background-color: {{ theme.raised }}" onclick="erase">
-                <text class="keyLabel" style="color: {{ theme.text }}">{{ eraseLabel }}</text>
-              </div>
-              <div class="qwerty-nav" style="background-color: {{ theme.tint }}" onclick="scrollQwerty(1)">
-                <text class="keyLabel" style="color: {{ theme.text }}">›</text>
+              <div for="{{ nav in [{ id: 'left', arrow: '‹' }, { id: 'space' }, { id: 'erase' }, { id: 'right', arrow: '›' }] }}" tid="id"
+                   class="{{ nav.id === 'space' ? 'qwerty-space' : nav.id === 'erase' ? 'qwerty-nav qwerty-delete' : 'qwerty-nav' }}"
+                   style="background-color: {{ nav.arrow ? theme.tint : theme.raised }}"
+                   onclick="(evt) => nav.id === 'space' ? space(evt) : nav.id === 'erase' ? erase(evt) : scrollQwerty(nav.id === 'left' ? -1 : 1, evt)">
+                <text class="{{ nav.id === 'space' ? 'label space-label' : 'keyLabel' }}" style="color: {{ nav.arrow ? theme.accent : theme.text }}">{{ nav.arrow || (nav.id === 'space' ? labels.space : eraseLabel) }}</text>
               </div>
             </div>
           </div>
           <div class="keyboard">
-            <div class="key" if="{{ keyboardMode !== 'qwerty' || symbols }}" style="background-color: {{ theme.raised }}" onclick="space"><text class="label" style="color: {{ theme.text }}">{{ labels.space }}</text></div>
-            <div class="key" if="{{ keyboardMode !== 'qwerty' || symbols }}" style="background-color: {{ theme.raised }}" onclick="erase"><text class="keyLabel" style="color: {{ theme.text }}">{{ eraseLabel }}</text></div>
-            <div class="key" style="background-color: {{ theme.raised }}" onclick="insert('?')"><text class="keyLabel" style="color: {{ theme.text }}">?</text></div>
-            <div class="key" if="{{ keyboardMode !== 'qwerty' }}" style="background-color: {{ theme.raised }}" onclick="switchLanguage"><text class="label" style="color: {{ theme.text }}">{{ languageLabel }}</text></div>
-            <div class="key" style="background-color: {{ theme.raised }}" onclick="switchCase"><text class="label" style="color: {{ theme.text }}">{{ upper ? 'ABC' : 'abc' }}</text></div>
-            <div class="key" style="background-color: {{ theme.raised }}" onclick="showInputMethods"><text class="label" style="color: {{ theme.text }}">{{ labels.input }}</text></div>
+            <div class="key" for="{{ keycap in [
+                   { id: 'space', face: 'label space-label', plain: true, hidden: keyboardMode === 'qwerty' && !symbols },
+                   { id: 'erase', face: 'keyLabel', plain: true, hidden: keyboardMode === 'qwerty' && !symbols },
+                   { id: '?', face: 'keyLabel', plain: true },
+                   { id: 'language', hidden: keyboardMode === 'qwerty' },
+                   { id: 'case' },
+                   { id: 'input' }
+                 ].filter(item => !item.hidden) }}" tid="id"
+                 style="background-color: {{ keycap.plain ? theme.raised : keycap.id === 'case' && upper ? theme.accent : theme.tint }}"
+                 onclick="(evt) => {
+                   switch (keycap.id) {
+                     case 'space': return space(evt);
+                     case 'erase': return erase(evt);
+                     case '?': return insert('?', evt);
+                     case 'language': return switchLanguage(evt);
+                     case 'case': return switchCase(evt);
+                     case 'input': return showInputMethods(evt);
+                   }
+                 }">
+              <text class="{{ keycap.face || 'label' }}"
+                    style="color: {{ keycap.plain ? theme.text : keycap.id === 'case' && upper ? theme.accentText : theme.accent }}">{{
+                keycap.id === 'space' ? labels.space
+                : keycap.id === 'erase' ? eraseLabel
+                : keycap.id === '?' ? '?'
+                : keycap.id === 'language' ? languageLabel
+                : keycap.id === 'case' ? (upper ? 'ABC' : 'abc') : labels.input
+              }}</text>
+            </div>
           </div>
         </div>
         <div class="composer" if="{{ editor === 'starters' }}">
           <div class="button" style="background-color: {{ theme.tint }}" for="{{ starters }}" tid="value" onclick="useStarter($item.value)">
-            <text class="label" style="color: {{ theme.text }}">{{ $item.value }}</text>
+            <text class="label" style="color: {{ theme.accent }}">{{ $item.value }}</text>
           </div>
         </div>
         <div class="composer" if="{{ editor === 'review' }}">
@@ -206,29 +237,22 @@
 
 <script>
 import router from '@system.router'
-import configuration from '@system.configuration'
 import storage from '@system.storage'
 import file from '@system.file'
 import { sharedInterconnect } from '../../common/interconnect-hub'
-import { newRequestId, openDeviceLink } from '../../common/device-link'
-import { createStudyPhotoCache } from '../../common/wear-study'
-import { ACTIONS, createChatState, openChatLink, sharedChatStore, validQuestionDraft } from '../../common/chat-link'
-import { keyboardTiles, nextLanguage, nineKeyRows, qwertyRows } from '../../common/chat-keyboard'
-import { readSavedSchedule } from '../../common/schedule-link'
-import { resolveWearTheme } from '../../common/wear-theme'
+import { ACTIONS, createChatState, validQuestionDraft } from '../../common/chat-data'
 
 const session = createChatState()
-const chatStore = sharedChatStore(storage)
 const QWERTY_KEY_PITCH = 35
 const LESSON_LABELS = {
-  ru: { questions: 'Вопросы по уроку', page: 'Страница учебника', loading: 'Загружаем страницу…', failed: 'Страница недоступна. Повторите запрос.' },
-  ro: { questions: 'Întrebări pentru lecție', page: 'Pagina din manual', loading: 'Se încarcă pagina…', failed: 'Pagina nu este disponibilă. Reîncearcă.' },
-  en: { questions: 'Questions for this lesson', page: 'Textbook page', loading: 'Loading the page…', failed: 'Page unavailable. Try asking again.' }
+  ru: { questions: 'Вопросы по уроку', page: 'Страница учебника', shortPage: 'Стр.', loading: 'Загружаем страницу…', failed: 'Страница недоступна. Повторите запрос.' },
+  ro: { questions: 'Întrebări pentru lecție', page: 'Pagina din manual', shortPage: 'Pagina', loading: 'Se încarcă pagina…', failed: 'Pagina nu este disponibilă. Reîncearcă.' },
+  en: { questions: 'Questions for this lesson', page: 'Textbook page', shortPage: 'Page', loading: 'Loading the page…', failed: 'Page unavailable. Try asking again.' }
 }
 const LOCALES = {
   en: {
     title: 'AI Chat', model: 'Model', network: 'Internet settings', networkAction: 'Internet', modelsRefresh: 'Refresh models', letters: 'ABC', qwerty: 'Scrollable QWERTY', quick: 'Quick actions', back: 'Clock', reveal: 'Show answer', hide: 'Hide answer', more: 'More on your phone',
-    queue: 'Queue & history', edit: 'Edit', cancel: 'Cancel', retry: 'Retry', shared: 'From your phone',
+    queue: 'Queue & history', requests: 'Requests', edit: 'Edit', cancel: 'Cancel', retry: 'Retry', shared: 'From your phone',
     newChat: 'New chat', dailyChat: 'Daily chat', ask: 'Write a question', question: 'Question', placeholder: 'Type a question',
     editorBack: 'Back', space: 'Space', review: 'Review', send: 'Send', input: 'Input', type: 'Letter groups', nineKey: 'Nine-key keypad',
     starters: 'Start with a prompt', prompts: ['What is', 'Explain why', 'What should I review today?'],
@@ -245,7 +269,7 @@ const LOCALES = {
   },
   ru: {
     title: 'ИИ-чат', model: 'Модель', network: 'Настройки интернета', networkAction: 'Интернет', modelsRefresh: 'Обновить список', letters: 'АБВ', qwerty: 'ЙЦУКЕН / QWERTY', quick: 'Быстрые команды', back: 'Часы', reveal: 'Показать ответ', hide: 'Скрыть ответ', more: 'Подробнее на телефоне',
-    queue: 'Очередь и история', edit: 'Изменить', cancel: 'Отменить', retry: 'Повторить', shared: 'С телефона',
+    queue: 'Очередь и история', requests: 'Запросы', edit: 'Изменить', cancel: 'Отменить', retry: 'Повторить', shared: 'С телефона',
     newChat: 'Новый чат', dailyChat: 'Чат за день', ask: 'Написать вопрос', question: 'Вопрос', placeholder: 'Введите вопрос',
     editorBack: 'Назад', space: 'Пробел', review: 'Проверить', send: 'Отправить', input: 'Ввод', type: 'Группы букв', nineKey: 'Девять клавиш',
     starters: 'Начать с подсказки', prompts: ['Что такое', 'Объясни, почему', 'Что мне повторить сегодня?'],
@@ -262,7 +286,7 @@ const LOCALES = {
   },
   ro: {
     title: 'Chat IA', model: 'Model', network: 'Setări internet', networkAction: 'Internet', modelsRefresh: 'Actualizează lista', letters: 'ABC', qwerty: 'QWERTY glisant', quick: 'Acțiuni rapide', back: 'Ceas', reveal: 'Arată răspunsul', hide: 'Ascunde răspunsul', more: 'Mai multe pe telefon',
-    queue: 'Coadă și istoric', edit: 'Editează', cancel: 'Anulează', retry: 'Reîncearcă', shared: 'De pe telefon',
+    queue: 'Coadă și istoric', requests: 'Cereri', edit: 'Editează', cancel: 'Anulează', retry: 'Reîncearcă', shared: 'De pe telefon',
     newChat: 'Chat nou', dailyChat: 'Chatul zilei', ask: 'Scrie o întrebare', question: 'Întrebare', placeholder: 'Tastează o întrebare',
     editorBack: 'Înapoi', space: 'Spațiu', review: 'Verifică', send: 'Trimite', input: 'Mod', type: 'Grupuri de litere', nineKey: 'Tastatură cu 9 taste',
     starters: 'Începe cu o sugestie', prompts: ['Ce este', 'Explică de ce', 'Ce ar trebui să repet astăzi?'],
@@ -281,25 +305,23 @@ const LOCALES = {
 
 export default {
   private: {
-    theme: resolveWearTheme(null, 'en'), appearanceRevision: 0, lastPhoneLanguage: '',
-    labels: LOCALES.en, commands: [], status: '', quickNotice: '', ready: false, busy: false, retryable: false, text: '', choices: [],
+    theme: {}, appearanceRevision: 0, stopAppearanceRead: null, lastPhoneLanguage: '',
+    labels: LOCALES.ru, commands: [], status: '', quickNotice: '', ready: false, busy: false, retryable: false, text: '', choices: [],
     utility: '', modelChoices: [], toolsAvailable: false, queue: [], history: [], editRequestId: '',
     hasCard: false, cardBack: '', showCard: false, more: false, link: null, startTimer: null, generation: 0, shown: '',
     threaded: false, editor: '', methodFromKeyboard: false, eraseLabel: '<=',
     draft: '', preview: '', trimmedDraft: '', canSend: false, composerError: '', sourceUrl: '', sourceTitle: '',
     sharedText: '', sharedMore: false,
     uiLanguage: '', manualKeyboardLanguage: false,
-    language: 'en', languageLabel: 'EN', upper: false, symbols: false, group: '', starters: [], keyTiles: [],
+    language: 'ru', languageLabel: 'RU', upper: false, symbols: false, group: '', starters: [], keyTiles: [],
     keyboardMode: 'groups', dialActive: '', dialRows: [], layoutRows: [], qwertyWidth: 0,
-    lessonLabels: LESSON_LABELS.en, lessonSubject: '', lessonQuestions: [], studyLink: null, questionTimer: null,
+    lessonLabels: LESSON_LABELS.ru, lessonSubject: '', lessonQuestions: [], studyLink: null, questionTimer: null,
     bookToken: '', bookPage: 0, photoLink: null, photoCache: null, photoUri: '', photoZoom: false,
     photoMessage: '', photoLoading: false, photoRun: 0
   },
   onInit() {
-    let language
-    try { language = configuration.getLocale().language } catch (_) {}
-    const locale = String(language).toLowerCase().split(/[-_]/)[0]
-    this.applyInterfaceLanguage(['en', 'ru', 'ro'].includes(locale) ? locale : 'en')
+    this.theme = this.$app.$def.wearUi().resolveWearTheme(null)
+    this.applyInterfaceLanguage(this.theme.language)
   },
   applyInterfaceLanguage(language) {
     if (this.uiLanguage === language || !['en', 'ru', 'ro'].includes(language)) return
@@ -324,15 +346,24 @@ export default {
     this.startTimer = setTimeout(() => {
       if (this.generation !== generation) return
       this.startTimer = null
-      const applySnapshot = snapshot => {
+      const { readWearAppearance, resolveWearTheme, openDeviceLink } = this.$app.$def.wearUi()
+      const applySnapshot = (snapshot, cached = false) => {
         if (!snapshot || generation !== this.generation || snapshot.revision <= this.appearanceRevision) return
         this.appearanceRevision = snapshot.revision
-        this.theme = resolveWearTheme(snapshot.value, this.uiLanguage || 'en')
-        if (snapshot.value.appearance) this.applyInterfaceLanguage(this.theme.language)
+        this.theme = resolveWearTheme(snapshot.value, this.uiLanguage)
+        // A delayed disk read must not undo a language already reported by the phone.
+        if (snapshot.value.appearance && !(cached && this.lastPhoneLanguage)) {
+          this.applyInterfaceLanguage(this.theme.language)
+          this.render(session)
+        }
       }
-      readSavedSchedule(storage, applySnapshot)
+      this.stopAppearanceRead = readWearAppearance(storage, (value, revision) => {
+        if (value) applySnapshot({ value, revision }, true)
+      })
+      const { openChatLink, readSavedSchedule } = this.$app.$def.wearLinks()
+      readSavedSchedule(storage, snapshot => applySnapshot(snapshot, true))
       this.link = openChatLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), session, state => this.render(state), {
-        storage, chatStore, scheduleSnapshot: applySnapshot
+        storage, scheduleSnapshot: applySnapshot
       })
       this.studyLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => this.loadLessonQuestions())
       this.loadLessonQuestions()
@@ -341,6 +372,8 @@ export default {
   stop() {
     this.generation++
     if (this.startTimer !== null) clearTimeout(this.startTimer)
+    if (this.stopAppearanceRead) this.stopAppearanceRead()
+    this.stopAppearanceRead = null
     if (this.link) this.link.stop()
     if (this.studyLink) this.studyLink.stop()
     if (this.questionTimer !== null) clearTimeout(this.questionTimer)
@@ -377,9 +410,10 @@ export default {
     this.trimmedDraft = value.trim()
     this.canSend = !!this.trimmedDraft
     const characters = Array.from(value)
-    this.preview = characters.length > 34 ? '…' + characters.slice(-34).join('') : value
+    this.preview = characters.length > 18 ? '…' + characters.slice(-18).join('') : value
   },
   refreshKeys() {
+    const { keyboardTiles, nineKeyRows, qwertyRows } = this.$app.$def.wearUi()
     this.languageLabel = this.language.toUpperCase()
     if (this.keyboardMode === 'qwerty' && !this.symbols) {
       this.layoutRows = qwertyRows(this.language, this.upper)
@@ -404,7 +438,7 @@ export default {
   },
   switchLanguage() {
     this.manualKeyboardLanguage = true
-    this.language = nextLanguage(this.language)
+    this.language = this.$app.$def.wearUi().nextLanguage(this.language)
     this.symbols = false
     this.leaveGroup()
   },
@@ -487,7 +521,7 @@ export default {
     if (this.questionTimer !== null) clearTimeout(this.questionTimer)
     this.questionTimer = setTimeout(() => this.loadLessonQuestions(), 45_000)
     if (this.photoLoading || this.utility === 'bookView') return
-    this.studyLink.request('LESSON_PROMPTS', newRequestId(), {}, reply => {
+    this.studyLink.request('LESSON_PROMPTS', this.$app.$def.wearUi().newRequestId(), {}, reply => {
       if (!reply || reply.status !== 'OK' || !Array.isArray(reply.questions)) {
         this.lessonQuestions = []
         this.lessonSubject = ''
@@ -506,6 +540,7 @@ export default {
     this.utility = 'bookView'
     this.photoLoading = true
     this.photoMessage = this.lessonLabels.loading
+    const { openDeviceLink, newRequestId, createStudyPhotoCache } = this.$app.$def.wearUi()
     this.photoLink = openDeviceLink(() => sharedInterconnect(() => require('@system.interconnect'), this.$app), () => {})
     const run = this.photoRun
     const token = this.bookToken
@@ -635,54 +670,63 @@ export default {
 </script>
 
 <style>
-.screen { width: 100%; height: 100%; padding: 8px 10px; flex-direction: column; }
-/* The fixed footer leaves a finite height for the native vertical scroll. */
+.screen { width: 100%; height: 100%; padding: 0 10px; flex-direction: column; }
+.header { width: 100%; min-height: 32px; padding: 6px 0 5px; flex-shrink: 0; }
+.heading { width: 100%; font-size: 17px; line-height: 21px; font-weight: bold; text-align: center; }
 .viewport { width: 100%; height: 0px; min-height: 0px; flex-grow: 1; flex-direction: column; }
 .content { width: 100%; height: 100%; flex-shrink: 0; flex-direction: column; }
+.key-inset { width: 100%; height: 6px; flex-shrink: 0; }
 .scroll-end { width: 100%; height: 4px; flex-shrink: 0; }
-.page-title { width: 100%; }
-.quick-notice { width: 100%; padding-bottom: 4px; font-size: 11px; lines: 2; flex-shrink: 0; }
 .book-photo { flex-shrink: 0; object-fit: contain; }
-.title { font-size: 20px; line-height: 24px; font-weight: bold; margin-bottom: 5px; flex-shrink: 0; }
-.status-card { width: 100%; padding: 5px 7px; margin-bottom: 5px; border-radius: 9px; align-items: center; flex-shrink: 0; }
-.status-mark { width: 5px; height: 5px; margin-right: 6px; border-radius: 2px; flex-shrink: 0; }
-.connection-label { flex: 1; min-width: 0px; font-size: 10px; }
-.status { width: 100%; font-size: 10px; margin: 2px 0 5px; }
-.answer { width: 100%; padding: 7px 8px; border-radius: 9px; font-size: 13px; margin-bottom: 5px; flex-shrink: 0; }
-.button { width: 100%; min-height: 32px; padding: 4px 6px; margin-bottom: 4px; border-radius: 9px; align-items: center; justify-content: center; flex-shrink: 0; }
-.label { font-size: 11px; font-weight: bold; text-align: center; }
+.notice { width: 100%; padding: 6px 8px; margin-bottom: 6px; border-radius: 10px; font-size: 11px; line-height: 14px; flex-shrink: 0; }
+.status-card { width: 100%; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; align-items: center; flex-shrink: 0; }
+.status-mark { width: 6px; height: 6px; margin-right: 6px; border-radius: 3px; flex-shrink: 0; }
+.connection-label { flex: 1; min-width: 0px; font-size: 10px; line-height: 13px; }
+.status { width: 100%; font-size: 10px; line-height: 13px; margin: 2px 0 4px; flex-shrink: 0; }
+.answer { width: 100%; padding: 7px 8px; border-radius: 12px; font-size: 12px; line-height: 15px; margin-bottom: 6px; flex-shrink: 0; }
+.url-strip { width: 100%; height: 22px; align-items: center; flex-shrink: 0; }
+.url { font-size: 10px; line-height: 13px; lines: 1; flex-shrink: 0; }
+.button { width: 100%; min-height: 30px; padding: 4px; margin-bottom: 4px; border-radius: 10px; align-items: center; justify-content: center; flex-shrink: 0; }
+.label { width: 100%; font-size: 11px; line-height: 14px; font-weight: bold; text-align: center; }
 .command-panel { width: 100%; flex-direction: column; flex-shrink: 0; }
-.section-title { width: 100%; font-size: 10px; margin: 3px 0; }
-.utility-links, .commands { width: 100%; justify-content: space-between; }
-.commands { flex-wrap: wrap; }
+.section-title { width: 100%; font-size: 10px; line-height: 13px; font-weight: bold; margin: 2px 0 4px; flex-shrink: 0; }
+.question { padding: 7px 8px; }
+.question-label { width: 100%; font-size: 12px; line-height: 15px; }
+.utility-links { width: 100%; justify-content: space-between; flex-shrink: 0; }
 .command { width: 48%; padding-left: 1px; padding-right: 1px; }
-.command-label { width: 100%; }
 .utility-button { height: 32px; }
+.queue-card { width: 100%; padding: 7px 8px; margin-bottom: 6px; border-radius: 12px; flex-direction: column; flex-shrink: 0; }
+.queue-title { width: 100%; font-size: 13px; line-height: 16px; font-weight: bold; flex-shrink: 0; }
+.queue-body { width: 100%; font-size: 12px; line-height: 15px; flex-shrink: 0; }
+.queue-action { flex: 1; width: 0px; min-width: 0px; margin: 0; padding: 2px; }
+.queue-edit { margin-right: 4px; }
+.queue-label { width: 100%; font-size: 10px; line-height: 13px; font-weight: bold; text-align: center; }
 .composer { width: 100%; flex-direction: column; flex-shrink: 0; }
-.draft { width: 100%; min-height: 28px; padding: 5px 7px; border-radius: 9px; font-size: 13px; lines: 2; text-overflow: ellipsis; margin-bottom: 5px; }
-.keyboard { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
-.key { width: 32%; height: 30px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; }
-.qwerty-operator { width: 23%; height: 27px; }
+.draft { width: 100%; min-height: 28px; padding: 3px 8px; border-radius: 10px; font-size: 11px; line-height: 13px; margin-bottom: 4px; flex-shrink: 0; }
+.keyboard { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; flex-shrink: 0; }
+.key { width: 31%; height: 28px; margin-bottom: 4px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
+.qwerty-operator { width: 23%; }
 .qwerty-scroll { width: 100%; height: 90px; flex-shrink: 0; }
 .qwerty-grid { height: 90px; flex-shrink: 0; flex-direction: column; }
 .qwerty-row { width: 100%; height: 30px; flex-shrink: 0; }
 .qwerty-key { width: 32px; height: 27px; margin-right: 3px; flex-shrink: 0; }
-.qwerty-controls { margin: 3px 0 4px; }
+.qwerty-controls { margin: 0 0 4px; }
 .qwerty-nav { width: 27px; height: 28px; flex-shrink: 0; }
 .qwerty-delete { width: 32px; margin-right: 3px; }
-.qwerty-space { height: 28px; flex: 1; margin: 0 3px; }
-.qwerty-key, .qwerty-nav, .qwerty-space { border-radius: 7px; align-items: center; justify-content: center; }
+.qwerty-space { height: 28px; flex: 1; min-width: 0px; margin: 0 3px; }
+.qwerty-key, .qwerty-nav, .qwerty-space { border-radius: 8px; align-items: center; justify-content: center; }
 .symbolKey { width: 23%; }
-.keyLabel { font-size: 13px; font-weight: bold; }
-.dialKey { flex-direction: column; height: 33px; }
-.dialHint { font-size: 9px; }
-.dialOptions { width: 100%; flex-direction: row; flex-wrap: wrap; margin-bottom: 3px; }
+.keyLabel { font-size: 13px; line-height: 16px; font-weight: bold; }
+.space-label { font-size: 10px; line-height: 13px; }
+.dialKey { flex-direction: column; height: 32px; }
+.dialHint { font-size: 9px; line-height: 11px; }
+.dialOptions { width: 100%; flex-direction: row; flex-wrap: wrap; margin-bottom: 3px; flex-shrink: 0; }
 .dialLeft { justify-content: flex-start; }
 .dialCenter { justify-content: center; }
 .dialRight { justify-content: flex-end; }
-.dialLetter { width: 30%; height: 33px; margin: 0 1px 3px; border-radius: 7px; align-items: center; justify-content: center; }
+.dialLetter { width: 30%; height: 30px; margin: 0 1px 3px; border-radius: 8px; align-items: center; justify-content: center; flex-shrink: 0; }
 .footer-divider { width: 100%; height: 1px; flex-shrink: 0; }
-.footer { width: 100%; height: 36px; padding-top: 4px; flex-shrink: 0; flex-direction: row; }
-.footerButton { flex: 1; width: 0; margin: 0; }
+.footer { width: 100%; height: 41px; padding: 5px 0 6px; flex-direction: row; flex-shrink: 0; }
+.footerButton { flex: 1; width: 0px; min-width: 0px; height: 30px; padding: 0; margin: 0; }
 .footerPrimary { margin-left: 4px; }
 </style>

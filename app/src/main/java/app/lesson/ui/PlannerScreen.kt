@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.Orientation
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -56,6 +59,91 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
+internal fun plannerMarkerColor(argb: Int?, background: Color): Color {
+    val original = argb?.let { Color(it).copy(alpha = 1f) } ?: SubjectColors.first()
+    return accentAgainst(original, background, 3f)
+}
+
+@Composable
+private fun plannerMarker(argb: Int?): Color {
+    val background = MaterialTheme.colorScheme.background
+    return remember(argb, background) { plannerMarkerColor(argb, background) }
+}
+
+internal object PlannerAssignmentProjection {
+    data class Preview(val rows: List<HomeworkEntity>, val total: Int)
+
+    private val todayOrder = compareBy<HomeworkEntity> { it.dueEpochDay }.thenByDescending { it.importance }
+
+    fun today(homework: List<HomeworkEntity>, today: Long, filter: Int, widgetSize: Int): Preview {
+        val limit = when (HomeWidgetSize.sanitize(widgetSize)) {
+            HomeWidgetSize.COMPACT -> 1
+            HomeWidgetSize.STANDARD -> 3
+            else -> Int.MAX_VALUE
+        }
+        val rows = ArrayList<HomeworkEntity>()
+        var total = 0
+        for (task in homework) {
+            val matches = when (filter) {
+                1 -> task.completed
+                2 -> true
+                3 -> !task.completed && task.dueEpochDay == today + 1
+                4 -> !task.completed && task.dueEpochDay < today
+                5 -> !task.completed && task.kind == "EXAM" && task.dueEpochDay in today..today + 6
+                else -> !task.completed
+            }
+            if (!matches) continue
+            total++
+            if (filter != 0 || limit == Int.MAX_VALUE) {
+                if (rows.size < limit) rows.add(task)
+                continue
+            }
+            // Only To do is sorted. Keep its first one or three rows, stable on equal keys.
+            var at = rows.size
+            while (at > 0 && todayOrder.compare(task, rows[at - 1]) < 0) at--
+            if (at < limit) {
+                if (rows.size == limit) rows.removeAt(rows.lastIndex)
+                rows.add(at, task)
+            }
+        }
+        if (filter == 0 && limit == Int.MAX_VALUE) rows.sortWith(todayOrder)
+        return Preview(rows, total)
+    }
+
+    fun counts(homework: List<HomeworkEntity>, today: Long): Map<AssignmentList, Int> {
+        val lists = AssignmentList.entries
+        val counts = IntArray(lists.size)
+        for (task in homework) {
+            if (task.completed) continue
+            for (index in lists.indices) if (lists[index].includes(task, today)) counts[index]++
+        }
+        return lists.associateWith { counts[it.ordinal] }
+    }
+
+    fun groups(
+        homework: List<HomeworkEntity>, subjectMap: Map<Long, SubjectEntity>, smartList: AssignmentList,
+        assignmentSort: AssignmentSort, groupSubjects: Boolean, search: String, taskKind: String,
+        filteredSubject: Long, today: Long,
+    ): Map<Long, Map<Long, List<HomeworkEntity>>> {
+        val order = when (assignmentSort) {
+            AssignmentSort.DUE -> compareBy<HomeworkEntity> { it.completed }.thenByDescending { it.importance }
+            AssignmentSort.PRIORITY -> compareByDescending<HomeworkEntity> { it.importance }.thenBy { it.completed }
+            AssignmentSort.TITLE -> compareBy<HomeworkEntity, String>(String.CASE_INSENSITIVE_ORDER) { it.text }
+        }.thenBy { it.id }
+        return homework.asSequence().filter { task ->
+            smartList.includes(task, today) &&
+                (taskKind.isEmpty() || task.kind == taskKind) &&
+                (filteredSubject == 0L || task.subjectId == filteredSubject) &&
+                (search.isEmpty() || task.text.contains(search, true) ||
+                    subjectMap[task.subjectId]?.name.orEmpty().contains(search, true))
+        }.groupBy { it.dueEpochDay }.toSortedMap().mapValues { (_, rows) ->
+            rows.sortedWith(order).groupBy { if (groupSubjects) it.subjectId else 0L }
+        }
+    }
+
+    fun quickTask(homework: List<HomeworkEntity>, id: Long?): HomeworkEntity? =
+        id?.let { selected -> homework.firstOrNull { it.id == selected } }
+}
 
 @Composable
 internal fun rememberLessonTime(): State<LocalDateTime> {
@@ -152,6 +240,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
     onOpenHomeWidget: (String) -> Unit = {},
     daySwipeEnabled: Boolean = false,
     showLessonFocus: Boolean = true,
+    onLeaveLessonFocus: (() -> Unit)? = null,
     onResumeLessonFocus: () -> Unit = {},
     assignmentView: String = "",
     onAssignmentView: (String) -> Unit = {},
@@ -244,23 +333,6 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             .orEmpty()
     }
     val todayEpoch = today.toEpochDay()
-    val tasks = remember(homework, todayEpoch, filter, query, subjectMap) {
-        homework.filter { task ->
-            val matches = when (filter) {
-                1 -> task.completed
-                2 -> true
-                3 -> !task.completed && task.dueEpochDay == todayEpoch + 1
-                4 -> !task.completed && task.dueEpochDay < todayEpoch
-                5 -> !task.completed && task.kind == "EXAM" && task.dueEpochDay in todayEpoch..todayEpoch + 6
-                else -> !task.completed
-            }
-            matches && (task.text + subjectMap[task.subjectId]?.name.orEmpty()).contains(query, ignoreCase = true)
-        }
-    }
-    val todayTasks = remember(homework, today) {
-        homework.filter { !it.completed }
-            .sortedWith(compareBy<HomeworkEntity> { it.dueEpochDay }.thenByDescending { it.importance })
-    }
     val minuteOfDay = now.hour * 60 + now.minute
     val lessonState = if (date == today) LessonTimetable.contextState(dayLessons, minuteOfDay) else null
     val completedExamLesson = if (date == today && lessonState is LessonContextState.Upcoming)
@@ -286,6 +358,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             lessonNumber = dayLessons.indexOfFirst { it.id == lessonState.lesson.id } + 1,
             totalLessons = dayLessons.size,
             gestureEnabled = quickLessonGestureEnabled,
+            onLeaveLesson = onLeaveLessonFocus,
             onQuickAccess = { onQuickAccess(lessonState.lesson) }
         )
         return
@@ -304,25 +377,22 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
         }
     }
 
-    val counts = remember(homework, todayEpoch) {
-        AssignmentList.entries.associateWith { list -> homework.count { !it.completed && list.includes(it, todayEpoch) } }
-    }
-    val datedGroups = remember(homework, subjectMap, smartList, assignmentSort, groupSubjects, query, taskKind, filteredSubject, todayEpoch) {
-        val search = query.trim()
-        val titleOrder = compareBy<HomeworkEntity, String>(String.CASE_INSENSITIVE_ORDER) { it.text }
-        val order = when (assignmentSort) {
-            AssignmentSort.DUE -> compareBy<HomeworkEntity> { it.completed }.thenByDescending { it.importance }
-            AssignmentSort.PRIORITY -> compareByDescending<HomeworkEntity> { it.importance }.thenBy { it.completed }
-            AssignmentSort.TITLE -> titleOrder
-        }.thenBy { it.id }
-        homework.filter { task ->
-            smartList.includes(task, todayEpoch) &&
-                (taskKind.isEmpty() || task.kind == taskKind) &&
-                (filteredSubject == 0L || task.subjectId == filteredSubject) &&
-                (task.text.contains(search, true) || subjectMap[task.subjectId]?.name.orEmpty().contains(search, true))
-        }.groupBy { it.dueEpochDay }.toSortedMap().mapValues { (_, rows) ->
-            rows.sortedWith(order).groupBy { if (groupSubjects) it.subjectId else 0L }
+    val preview = if (todayMode && showHomeAssignments && "assignments" in homeWidgetOrder) {
+        val size = homeWidgetSizes["assignments"] ?: HomeWidgetSize.STANDARD
+        remember(homework, todayEpoch, filter, size) {
+            PlannerAssignmentProjection.today(homework, todayEpoch, filter, size)
         }
+    } else null
+    val counts = if (todayMode) emptyMap() else remember(homework, todayEpoch) {
+        PlannerAssignmentProjection.counts(homework, todayEpoch)
+    }
+    val search = query.trim()
+    val datedGroups = if (todayMode) emptyMap() else remember(
+        homework, subjectMap, smartList, assignmentSort, groupSubjects, search, taskKind, filteredSubject, todayEpoch
+    ) {
+        PlannerAssignmentProjection.groups(
+            homework, subjectMap, smartList, assignmentSort, groupSubjects, search, taskKind, filteredSubject, todayEpoch
+        )
     }
     val assignmentRow: @Composable androidx.compose.foundation.lazy.LazyItemScope.(HomeworkEntity) -> Unit = { task ->
             val reducedMotion = LocalLessonReducedMotion.current
@@ -400,13 +470,8 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         }
     val assignmentContent: LazyListScope.() -> Unit = {
-        if (showHomeAssignments) {
-        val assignmentRows = if (filter == 0) todayTasks else tasks
-        val assignmentLimit = when (HomeWidgetSize.sanitize(homeWidgetSizes["assignments"] ?: HomeWidgetSize.STANDARD)) {
-            HomeWidgetSize.COMPACT -> 1
-            HomeWidgetSize.STANDARD -> 3
-            else -> assignmentRows.size
-        }
+        if (preview != null) {
+        val assignmentRows = preview.rows
         if(subjects.isNotEmpty()) item {
             SectionTitle(w.t("Assignments","Домашние задания","Teme"),w.add,{onAdd("homework")})
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.horizontalScroll(rememberScrollState())) {
@@ -416,10 +481,10 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             HomeworkCompletionFeedback(allDoneToday, homeworkCompletionEvent, homeworkCelebrationEvent)
             if(assignmentRows.isEmpty() && !allDoneToday)Text(w.t("No assignments in this view.","Здесь пока нет заданий.","Nicio temă în această listă."),color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=16.dp))
         }
-        items(assignmentRows.take(assignmentLimit), key = { "homework-${it.id}" }, contentType = { "assignment" }) { assignmentRow(it) }
-        if (assignmentRows.size > assignmentLimit) item {
+        items(assignmentRows, key = { "homework-${it.id}" }, contentType = { "assignment" }) { assignmentRow(it) }
+        if (preview.total > assignmentRows.size) item {
             LessonTextButton(onClick = { onOpenHomeWidget("assignments") }, modifier = Modifier.fillMaxWidth()) {
-                Text(w.t("Show all ${assignmentRows.size} tasks", "Показать все задания · ${assignmentRows.size}", "Arată toate cele ${assignmentRows.size} teme"))
+                Text(w.t("Show all ${preview.total} tasks", "Показать все задания · ${preview.total}", "Arată toate cele ${preview.total} teme"))
             }
         }
         }
@@ -570,7 +635,7 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                         Text(time(lesson.startMinute + lesson.durationMinutes), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Box(Modifier.width(3.dp).height(44.dp).background(Color(subject?.color?:0xFFE7E7E9.toInt()),RoundedCornerShape(2.dp)))
+                    Box(Modifier.width(3.dp).height(44.dp).background(plannerMarker(subject?.color), RoundedCornerShape(2.dp)))
                     Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(enabled=!changed){onEdit(EditRequest("lesson",lesson))}.padding(start=16.dp,top=6.dp,bottom=6.dp)) {
                         Text(subject?.name.orEmpty(), style = MaterialTheme.typography.titleMedium,
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -677,7 +742,14 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
             }
         },
     )
-    LazyColumn(Modifier.fillMaxSize().then(swipeDays).testTag(if (todayMode) "today-list" else "planner-list"),state=if(todayMode)todayListState else plannerListState,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=96.dp)) {
+    // The floating dock includes navigation bars. Reserve its expanded size even while
+    // collapsed, so the last item stays reachable and the scroll range doesn't oscillate.
+    val dockClearance = lessonDockClearance() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LazyColumn(
+        Modifier.fillMaxSize().then(swipeDays).testTag(if (todayMode) "today-list" else "planner-list"),
+        state = if (todayMode) todayListState else plannerListState,
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = maxOf(96.dp, dockClearance)),
+    ) {
         if (todayMode) item {
             if (today.toEpochDay() in awayDays) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -702,9 +774,24 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                     val scheme = MaterialTheme.colorScheme
                     val gap = 2.dp
                     val chipWidth = maxOf(44.dp, 40.dp * fontScale, (maxWidth - gap * 6) / 7)
+                    // Use the same per-chip pixel rounding as Row. Scroll only on a new
+                    // selection or layout; inspecting another day must not snap back.
+                    val density = LocalDensity.current
+                    val widthPx = with(density) { chipWidth.roundToPx() }
+                    val startPx = (date.dayOfWeek.value - 1) * (widthPx + with(density) { gap.roundToPx() })
+                    val firstVisibleOffset = (startPx + widthPx - constraints.maxWidth).coerceIn(0, startPx)
+                    val weekScroll = rememberScrollState(initial = firstVisibleOffset)
+                    val reducedMotion = LocalLessonReducedMotion.current
+                    val arrival = if (todayMode || reducedMotion) Modifier else dayNumberArrival(date, scrollDirection)
+                    LaunchedEffect(date, startPx, firstVisibleOffset, reducedMotion) {
+                        val target = weekScroll.value.coerceIn(firstVisibleOffset, startPx)
+                        if (target != weekScroll.value) {
+                            if (reducedMotion) weekScroll.scrollTo(target) else weekScroll.animateScrollTo(target)
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth().clip(lessonTabShape(16.dp)).background(scheme.surfaceContainerLow)
-                            .horizontalScroll(rememberScrollState()).selectableGroup(),
+                            .horizontalScroll(weekScroll).selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(gap),
                     ) {
                         repeat(7) { offset ->
@@ -737,7 +824,9 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                                     color = if (selected || isToday) ink else scheme.onSurfaceVariant,
                                     modifier = Modifier.clearAndSetSemantics {})
                                 Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = ink, modifier = Modifier.clearAndSetSemantics {})
+                                    color = ink, modifier = (if (selected) arrival else Modifier).clearAndSetSemantics {
+                                        if (selected) testTag = "planner-selected-day-number"
+                                    })
                                 Box(Modifier.size(4.dp).background(if (isToday) ink else Color.Transparent, CircleShape))
                             }
                         }
@@ -904,17 +993,23 @@ internal fun rememberLessonTime(): State<LocalDateTime> {
                 }
             }
             item {
-            subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(Color(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
+            subjects.forEach{subject->ListItem(headlineContent={Text(subject.name)},leadingContent={Box(Modifier.size(12.dp).background(plannerMarker(subject.color),CircleShape))},trailingContent={Icon(Icons.Outlined.Edit,w.edit)},modifier=Modifier.clickable{onEdit(EditRequest("subject",subject))},colors=ListItemDefaults.colors(containerColor=Color.Transparent))}
             }
         }
     }
-    val quickTask = homework.firstOrNull { it.id == quickTaskId }
+    val quickTask = remember(homework, quickTaskId) { PlannerAssignmentProjection.quickTask(homework, quickTaskId) }
     if (quickTask != null) AssignmentQuickAction(
         quickTask, quickAction, todayEpoch, stepText, { stepText = it },
         onClose = { quickTaskId = null },
         onDeadline = { onAssignmentDeadline(quickTask, it) },
         onImportance = { onAssignmentImportance(quickTask, it) },
         onStep = { onAddAssignmentStep(quickTask, it) },
+        nextHomeworkLessonDay = { subjectId ->
+            rememberNextAssignmentLesson(
+                subjectId, now, lessons, subjects, closedLessonDays, awayDays,
+                temporaryBellOverrides, scheduleChanges, schoolClass,
+            )
+        },
     )
     if (picker) LessonCalendar(date, today, onDismiss = { picker = false }) { selected ->
         onDate(selected)
@@ -971,6 +1066,38 @@ private fun HomeClockTile(now: LocalDateTime, size: Int) {
 }
 
 @Composable
+private fun ActiveLessonLayout(
+    modifier: Modifier,
+    onLeaveLesson: (() -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val exit = if (LocalLessonPageActive.current) onLeaveLesson else null
+    BackHandler(enabled = exit != null) { exit?.invoke() }
+    Column(modifier.padding(horizontal = 26.dp, vertical = 16.dp)) {
+        // Keep an exit reachable even in landscape and with very large text.
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            content = content,
+        )
+        if (exit != null) {
+            Spacer(Modifier.height(12.dp))
+            LessonButton(
+                onClick = exit,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252528), contentColor = Color.White),
+            ) {
+                Text(
+                    LocalWords.current.t("Leave lesson mode", "Выйти из режима урока", "Ieși din modul lecție"),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActiveLessonFocusScreen(
     state: LessonContextState.Active,
     subjectName: String,
@@ -979,16 +1106,20 @@ private fun ActiveLessonFocusScreen(
     lessonNumber: Int,
     totalLessons: Int,
     gestureEnabled: Boolean,
+    onLeaveLesson: (() -> Unit)?,
     onQuickAccess: () -> Unit
 ) {
     val words = LocalWords.current
     var swipeCount by rememberSaveable(state.lesson.id) { mutableIntStateOf(0) }
-    val elapsedSeconds by produceState(0, now, state.lesson.id) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val elapsedSeconds by produceState(0, now, state.lesson.id, lifecycle) {
         val anchor = SystemClock.elapsedRealtime()
-        while (true) {
-            val millis = SystemClock.elapsedRealtime() - anchor
-            value = (millis / 1000L).toInt()
-            delay(1000L - millis % 1000L)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val millis = SystemClock.elapsedRealtime() - anchor
+                value = (millis / 1000L).toInt()
+                delay(1000L - millis % 1000L)
+            }
         }
     }
     val endSecond = state.lesson.startMinute * 60 + state.lesson.durationMinutes * 60
@@ -1001,10 +1132,10 @@ private fun ActiveLessonFocusScreen(
 
     AnimatedVisibility(
         visible = true,
-        enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(420)) +
+        enter = if (LocalLessonReducedMotion.current) EnterTransition.None else fadeIn(animationSpec = tween(420)) +
             androidx.compose.animation.scaleIn(initialScale = 0.975f, animationSpec = androidx.compose.animation.core.tween(420))
     ) {
-    Column(
+    ActiveLessonLayout(
         Modifier.fillMaxSize()
             .background(Color.Black)
             .testTag("active-lesson-focus")
@@ -1012,10 +1143,8 @@ private fun ActiveLessonFocusScreen(
                 enabled = gestureEnabled,
                 onProgress = { swipeCount = it },
                 onComplete = onQuickAccess
-            )
-            .padding(horizontal = 26.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            ),
+        onLeaveLesson = onLeaveLesson,
     ) {
         Text(
             subjectName.uppercase(words.locale),
@@ -1042,9 +1171,8 @@ private fun ActiveLessonFocusScreen(
                 color = Color.White,
                 fontSize = timerSize,
                 style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum", lineHeight = timerSize * 1.12f, fontWeight = FontWeight.Medium, letterSpacing = (-3).sp),
-                modifier = Modifier.semantics {
-                    contentDescription = words.t("Time remaining", "Осталось времени", "Timp rămas") + " $minutes " + words.t("minutes", "минут", "minute") + " $seconds " + words.t("seconds", "секунд", "secunde")
-                }
+                description = words.t("Time remaining", "Осталось времени", "Timp rămas") + " $minutes " +
+                    words.t("minutes", "минут", "minute") + " $seconds " + words.t("seconds", "секунд", "secunde")
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -1056,7 +1184,7 @@ private fun ActiveLessonFocusScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            words.t("$minutes minutes remaining", "ОСТАЛОСЬ $minutes МИН", "MAI SUNT $minutes MIN"),
+            words.activeLessonRemainingLabel(remainingSeconds),
             color = Color(0xFFB5B5BA),
             style = MaterialTheme.typography.labelMedium
         )
@@ -1138,7 +1266,7 @@ private fun ActiveLessonCard(
             AnimatedTimeDigits(
                 value = time(now.hour * 60 + now.minute),
                 style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.semantics { contentDescription = words.t("Current time", "Текущее время", "Ora curentă") + " " + time(now.hour * 60 + now.minute) }
+                description = words.t("Current time", "Текущее время", "Ora curentă") + " " + time(now.hour * 60 + now.minute)
             )
             LinearProgressIndicator(
                 progress = { LessonTimetable.progressAt(state.lesson, now.hour * 60 + now.minute, now.second) },
@@ -1190,7 +1318,7 @@ private fun ActiveLessonCard(
 private fun AnimatedTimeDigits(
     value: String,
     style: ComposeTextStyle,
-    modifier: Modifier = Modifier,
+    description: String,
     color: Color = Color.Unspecified,
     fontSize: TextUnit = TextUnit.Unspecified
 ) {
@@ -1198,8 +1326,12 @@ private fun AnimatedTimeDigits(
         fontSize = if (fontSize == TextUnit.Unspecified) style.fontSize else fontSize,
         color = if (color == Color.Unspecified) style.color else color
     )
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        value.forEachIndexed { index, digit ->
+    // TalkBack should announce one localized time, never the old and new digits
+    // that coexist during a transition.
+    Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically) {
+        if (LocalLessonReducedMotion.current) {
+            Text(value, style = resolvedStyle, maxLines = 1, softWrap = false)
+        } else value.forEachIndexed { index, digit ->
             if (digit == ':') Text(":", style = resolvedStyle)
             else AnimatedContent(
                 targetState = digit,
@@ -1211,6 +1343,22 @@ private fun AnimatedTimeDigits(
             ) { current -> Text(current.toString(), style = resolvedStyle) }
         }
     }
+}
+
+@Composable
+private fun dayNumberArrival(date: LocalDate, scrollDirection: Int): Modifier {
+    val shift = remember { Animatable(0f) }
+    var previous by remember { mutableStateOf(date) }
+    LaunchedEffect(date) {
+        if (date != previous) {
+            val start = if (date.isAfter(previous)) -1f else 1f
+            previous = date
+            shift.snapTo(start)
+            shift.animateTo(0f, tween(160))
+        }
+    }
+    // Only the numeral moves. Touch targets, TalkBack focus and list layout stay fixed.
+    return Modifier.graphicsLayer { translationX = shift.value * scrollDirection * 5.dp.toPx() }
 }
 
 @Composable

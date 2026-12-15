@@ -19,15 +19,21 @@ import app.lesson.ai.SmartIntervalKind
 import app.lesson.ai.SmartTimingStatus
 import app.lesson.ai.SmartTodayState
 import app.lesson.ui.Words
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 internal fun liveUpdateProgressUnits(progress: Float): Int = (progress.coerceIn(0f, 1f) * 1_000).roundToInt()
+
+private const val LEGACY_SMART_TODAY_ID = 4108
+internal fun isLegacySmartToday(id: Int, tag: String?, channelId: String?): Boolean =
+    id == LEGACY_SMART_TODAY_ID && tag == null && channelId == LessonLiveUpdate.SMART_TODAY_CHANNEL
 
 internal fun Notification.Builder.buildLiveUpdate(requested: Boolean): Notification {
     val standard = build()
@@ -43,10 +49,18 @@ object LessonLiveUpdate {
     private const val CHANNEL = "lesson-live-class"
     private const val ID = 4107
     internal const val SMART_TODAY_CHANNEL = "lesson-smart-today"
-    private const val SMART_TODAY_ID = 4108
+    internal const val SMART_TODAY_ID = 4111
+    @Volatile private var legacyIdChecked = false
     private const val OPEN_SMART_TODAY = "app.lesson.action.OPEN_SMART_TODAY"
     private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     private val smartTodayUri = Uri.parse("lesson://smart-today/session")
+
+    internal fun canShowLessonProgress(context: Context): Boolean {
+        if (!SchoolReminders.notificationsAllowed(context)) return false
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // The channel is created lazily on first delivery. A missing channel is not a block.
+        return manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
     fun update(
         context: Context,
@@ -121,9 +135,21 @@ object LessonLiveUpdate {
     internal fun opensSmartToday(intent: Intent?): Boolean =
         intent != null && intent.action == OPEN_SMART_TODAY && intent.data == smartTodayUri
 
+    // Old versions used the untagged homework ID for both channels. Serialize the
+    // check and cancellation with homework delivery so a new reminder cannot be lost.
+    internal fun clearLegacySmartToday(manager: NotificationManager) {
+        synchronized(SchoolReminders) {
+            val legacy = manager.activeNotifications.any { isLegacySmartToday(it.id, it.tag, it.notification.channelId) }
+            if (legacy) manager.cancel(LEGACY_SMART_TODAY_ID)
+        }
+    }
+
     internal suspend fun observeSmartToday(context: Context, states: Flow<SmartTodayState>, words: Words) {
         val app = context.applicationContext
         val manager = app.getSystemService(NotificationManager::class.java)
+        if (!legacyIdChecked) withContext(Dispatchers.IO) {
+            legacyIdChecked = runCatching { clearLegacySmartToday(manager) }.isSuccess
+        }
         states
             // Wait for the first restored run or for the initial plan data to finish loading.
             .filter { it.run != null || it.ready }

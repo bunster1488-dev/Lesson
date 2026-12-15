@@ -80,6 +80,40 @@ private val scanSearchWords = setOf("explain", "find", "найди", "объяс
 
 internal fun hasExplicitWholeBookTargets(question: String): Boolean = requestedBookTargets(question).isNotEmpty()
 
+/** Reader handoff, not a chat attachment. The local URI never goes into the prompt or source ID. */
+internal class ReaderPdfPage private constructor(
+    val source: AiSourceRef,
+    private val uri: String,
+) : java.io.Serializable {
+    fun context(topic: String) = AiStudyContext(
+        topic = topic.take(240), sources = listOf(source), searchLibrary = false,
+    )
+
+    suspend fun requireCurrent(database: LessonDatabase) {
+        // An import can reuse the numeric book ID for a different local document.
+        val book = database.dao().book(source.objectId.toLong())
+        require(book != null && book.uri == uri && book.isHomeworkPdf()) { "CONTEXT_SOURCE_UNAVAILABLE" }
+    }
+
+    fun requireEvidence(sources: List<StudySnippet>, images: Set<Pair<Long, Int>> = emptySet()) {
+        val page = requireNotNull(source.page)
+        val bookId = source.objectId.toLong()
+        require(sources.any {
+            it.sourceId == source.id && it.bookId == bookId && it.pageNumber == page.filePage &&
+                (it.text.isNotBlank() || (bookId to page.pdfIndex) in images)
+        }) { "CONTEXT_SOURCE_UNAVAILABLE" }
+    }
+
+    companion object {
+        fun from(book: BookEntity, filePage: Int, section: String? = null): ReaderPdfPage? {
+            if (book.id <= 0 || !book.isHomeworkPdf() || filePage !in 1..100_001) return null
+            val source = AiSourceRef(AiSourceKind.TEXTBOOK, book.id.toString(), book.title.trim().take(160),
+                AiPage(filePage - 1), section)
+            return ReaderPdfPage(source, book.uri)
+        }
+    }
+}
+
 /** Resolves references against the current local library. Deleted sources are never sent. */
 internal class AiLibraryContext(private val app: Context, private val database: LessonDatabase) {
     private val repository = LessonRepository(database)
@@ -384,15 +418,14 @@ internal class AiLibraryContext(private val app: Context, private val database: 
                             ?.pages?.firstOrNull { it.pageIndex == page.pdfIndex }?.text
                     } else null
                     val hasPageImage = (book.id to page.pdfIndex) in illustratedPages
-                    val scanned = if (!hasPageImage && indexed.isNullOrBlank() && fromFile.isNullOrBlank() &&
-                        (book.mimeType.equals("application/pdf", true) || book.title.endsWith(".pdf", true)))
-                        LocalDocumentText.ocrPdfPage(app, Uri.parse(book.uri), page.pdfIndex) else null
-                    val extracted = indexed ?: fromFile ?: scanned
+                    val pdfText = if (indexed.isNullOrBlank() && fromFile.isNullOrBlank() && book.isHomeworkPdf())
+                        LocalDocumentText.readPdfPage(app, Uri.parse(book.uri), page.pdfIndex, allowOcr = !hasPageImage) else null
+                    val extracted = indexed?.takeIf(String::isNotBlank) ?: fromFile?.takeIf(String::isNotBlank) ?: pdfText?.text
                     val snippet = extracted?.let {
                         val note = StudyNote(book.id, book.title, it, book.id, page.filePage)
                         excerpt(question, context, note, ref.section ?: section.takeIf { limit == AiContextEngine.MAX_SELECTED })
                     }
-                    if (snippet != null) snippet.copy(printedPage = page.printedLabel, ocr = scanned != null, explicitRef = ref)
+                    if (snippet != null) snippet.copy(printedPage = page.printedLabel, ocr = pdfText?.ocr == true, explicitRef = ref)
                     else if (hasPageImage) StudySnippet(book.id, book.title, "", book.id, page.filePage,
                         printedPage = page.printedLabel, explicitRef = ref)
                     else null

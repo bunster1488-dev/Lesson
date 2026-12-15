@@ -244,3 +244,28 @@ test('alert revocation stays visible and retries erasure after a storage failure
     watch.stop()
   }
 })
+
+for (const seen of [true, false]) {
+  test('snooze during refresh flushes immediately after the ' + (seen ? 'unchanged' : 'updated') + ' snapshot', t => {
+    const env = fixture()
+    const alarm = { id: '00000000-0000-0000-0000-000000000034', occurrenceId: '00000000-0000-0000-0000-000000000035',
+      mode: 'NORMAL', time: 1810000000000, title: 'Test', text: '', vibrate: false }
+    env.disk.set('lesson-wear-alerts-v1', JSON.stringify({ version: 1, alarms: [alarm], reminders: [], actions: [],
+      seen: seen ? [alarm.occurrenceId] : [] }))
+    const watch = openWearAlerts(env.storage, env.load, () => {}, () => {})
+    t.after(() => watch.stop())
+    watch.action('ALARM_SNOOZE', alarm)
+    watch.action('ALARM_SNOOZE', alarm)
+    const queued = decodeAlerts(env.saved()).actions
+    assert.equal(queued.length, 1)
+    env.reply('STATE_SYNC', { kind: 'ALARM', index: 0, count: 1, item: alarm })
+    assert.deepEqual(env.frames.map(frame => frame.messageType), ['STATE_SYNC', 'STATE_SYNC'])
+    env.reply('STATE_SYNC', { kind: 'REMINDER', index: 0, count: 0 })
+    assert.equal(env.frames.at(-1).messageType, 'ALARM_SNOOZE')
+    assert.equal(env.frames.at(-1).requestId, queued[0].id)
+    assert.equal(env.frames.length, 3)
+    assert.equal(decodeAlerts(env.saved()).actions.length, 1, 'wait for the phone ACK')
+    env.reply('ALARM_ACK', {})
+    assert.equal(decodeAlerts(env.saved()).actions.length, 0)
+  })
+}

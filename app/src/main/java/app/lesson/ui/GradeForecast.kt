@@ -20,6 +20,7 @@ import app.lesson.data.SubjectEntity
 import java.text.NumberFormat
 import kotlin.math.ceil
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEntity>, initialSubject: Long, gradeScale: Int = 10) {
     val w = LocalWords.current
@@ -58,7 +59,10 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
             LessonFilterChip(forecast, { forecast = true }, { Text(w.t("Journal forecast", "Прогноз по журналу", "Prognoză din catalog")) })
         }
         if (forecast) {
-            key(subject.id) { JournalForecast(grades.filter { it.subjectId == subject.id }, gradeScale) }
+            key(subject.id) {
+                val baseline = remember(grades, subject.id) { journalForecastBaseline(grades, subject.id) }
+                JournalForecast(baseline, gradeScale)
+            }
         } else {
             LessonTextField(
                 target, { target = it.take(8) }, modifier = Modifier.fillMaxWidth(),
@@ -111,7 +115,11 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     LessonTextButton(onClick = { update(numbers.copyOf(numbers.size - 1)) }) {
                         Text(w.t("Undo last", "Убрать последнюю", "Anulează ultima"))
                     }
@@ -126,17 +134,17 @@ internal fun GradeForecast(subjects: List<SubjectEntity>, grades: List<GradeEnti
 }
 
 @Composable
-private fun JournalForecast(saved: List<GradeEntity>, gradeScale: Int) {
+private fun JournalForecast(baseline: JournalForecastBaseline, gradeScale: Int) {
     val w = LocalWords.current
-    var maximum by rememberSaveable { mutableStateOf(saved.maxByOrNull { it.dateEpochDay }?.maxValue?.toString() ?: gradeScale.toString()) }
+    var maximum by rememberSaveable { mutableStateOf(baseline.latestMax?.toString() ?: gradeScale.toString()) }
     var target by rememberSaveable { mutableStateOf("") }
     var weight by rememberSaveable { mutableStateOf("1") }
     fun String.number() = replace(',', '.').trim().toDoubleOrNull()?.takeIf { it.isFinite() }
     val scale = maximum.number()?.takeIf { it > 0 }
     val goal = target.number()?.takeIf { it >= 0 && scale != null && it <= scale }
     val nextWeight = weight.number()?.takeIf { it > 0 && it <= 10_000 }
-    val totalWeight = saved.sumOf { it.weight }
-    val weightedScore = saved.sumOf { (it.value / it.maxValue) * it.weight }
+    val totalWeight = baseline.totalWeight
+    val weightedScore = baseline.weightedScore
     val required = if (scale != null && goal != null && nextWeight != null)
         ((goal / scale) * (totalWeight + nextWeight) - weightedScore) / nextWeight else null
     val format = remember(w.locale) { NumberFormat.getNumberInstance(w.locale).apply { maximumFractionDigits = 2 } }
