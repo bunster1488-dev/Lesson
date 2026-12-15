@@ -24,6 +24,7 @@ import app.lesson.ui.LessonViewModel
 import app.lesson.system.WearChatRelay
 import app.lesson.update.StartupMaintenance
 import app.lesson.update.UpdateAutomation
+import kotlinx.coroutines.CompletableDeferred
 
 class MainActivity: ComponentActivity() {
     private companion object {
@@ -48,10 +49,14 @@ class MainActivity: ComponentActivity() {
             restoring = savedInstanceState != null,
             animatorsEnabled = ValueAnimator.areAnimatorsEnabled(),
         )
-        if (showingLaunch && Build.VERSION.SDK_INT >= 31) {
-            // The system displays only the still first frame. Never hold it over the app.
-            splashScreen.setOnExitAnimationListener { it.remove() }
-        }
+        val platformSplashRemoved = if (showingLaunch && Build.VERSION.SDK_INT >= 31) {
+            CompletableDeferred<Unit>().also { handoff ->
+                splashScreen.setOnExitAnimationListener { splash ->
+                    splash.remove()
+                    handoff.complete(Unit)
+                }
+            }
+        } else null
         if (savedInstanceState == null) {
             openSmartTodayIfRequested(intent)
             openUpdatesIfRequested(intent)
@@ -80,7 +85,7 @@ class MainActivity: ComponentActivity() {
                     vm = model, smartTodayRequest = smartTodayRequest, lessUpdateLink = lessUpdateLink,
                     updatesRequest = updatesRequest, launchTime = if (showingLaunch) launchTime else null,
                 )
-                if (showingLaunch) LessonLaunch(model, launchTime) { showingLaunch = false }
+                if (showingLaunch) LessonLaunch(model, launchTime, platformSplashRemoved) { showingLaunch = false }
             }
         }
         StartupMaintenance.scheduleAfterDisplay(window.decorView, applicationContext)
