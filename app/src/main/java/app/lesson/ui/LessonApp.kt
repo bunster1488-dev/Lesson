@@ -259,7 +259,10 @@ private fun AppContent(
     val temporaryBellOverrides by vm.temporaryBellOverrides.collectAsStateWithLifecycle()
     val bellsByDay = remember(temporaryBellOverrides) { temporaryBellOverrides.associateBy { it.epochDay } }
     val scheduleChanges by vm.scheduleChanges.collectAsStateWithLifecycle()
-    LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides) { LessonSilence.reconcile(context) }
+    LaunchedEffect(prefs.silenceDuringLessons, resumeSequence, lessons, closedLessonDays, temporaryBellOverrides,
+        scheduleChanges, prefs.schoolClass, prefs.awayDays) {
+        LessonSilence.reconcile(context, prefs.silenceDuringLessons)
+    }
     val homework by vm.homework.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
     var updatesOpen by rememberSaveable { mutableStateOf(false) }
@@ -390,7 +393,8 @@ private fun AppContent(
             } else app.lesson.system.LessonLiveUpdate.end(context)
         } else app.lesson.system.LessonLiveUpdate.end(context)
     }
-    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, clock.value.hour, clock.value.minute) {
+    LaunchedEffect(prefs.silenceDuringLessons, dndAccess, lessons, closedLessonDays, temporaryBellOverrides,
+        scheduleChanges, prefs.schoolClass, prefs.awayDays, subjects, clock.value.toLocalDate(), clock.value.hour, clock.value.minute) {
         val day = clock.value.toLocalDate()
         val base = timetable.lessonsOn(day, day.toEpochDay() in closedLessonDays, bellsByDay[day.toEpochDay()])
         val scheduled = ScheduleChangeResolver.effective(base, subjects, day, prefs.schoolClass, scheduleChanges).lessons

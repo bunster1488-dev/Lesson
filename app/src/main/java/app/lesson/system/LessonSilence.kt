@@ -10,11 +10,17 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.lesson.data.LessonDatabase
 import app.lesson.data.LessonContextState
+import app.lesson.data.LessonEntity
 import app.lesson.data.LessonTimetable
+import app.lesson.data.ScheduleChangeEntity
+import app.lesson.data.ScheduleChangeResolver
+import app.lesson.data.TemporaryBellOverrideEntity
+import app.lesson.ui.Preferences
 import app.lesson.ui.PreferencesStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import java.time.Duration
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /** Applies quiet mode only while a scheduled lesson is active, then restores values it changed. */
@@ -27,23 +33,59 @@ object LessonSilence {
     private const val OLD_FILTER = "old-filter"
     private const val CHANGED_FILTER = "changed-filter"
 
-    fun reconcile(context: Context) = enqueue(context, 1_000L)
+    fun reconcile(context: Context, enabled: Boolean = true) {
+        if (enabled) enqueue(context, 1_000L)
+        else {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK)
+            restore(context)
+        }
+    }
 
     fun syncNow(context: Context, activeLesson: Boolean, enabled: Boolean, hasAccess: Boolean) {
         if (enabled && activeLesson && hasAccess) apply(context) else restore(context)
     }
 
     internal fun nextBoundaryDelayMillis(
-        lessons: List<app.lesson.data.LessonEntity>,
+        lessons: List<LessonEntity>,
         closed: Set<Long>,
         now: LocalDateTime,
-        temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap()
+        temporaryOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap(),
+        scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
+        schoolClass: String = "",
     ): Long? {
-        val next = LessonTimetable.nextBoundary(lessons, closed, now, temporaryOverrides)
-        return next?.let { Duration.between(now, it).toMillis().coerceAtLeast(1_000L) }
+        if (lessons.isEmpty()) return null
+        val zone = ZoneId.systemDefault()
+        // Reuse the class-aware boundary, without the notification's five-minute progress ticks.
+        val next = LessonBackgroundSchedule.nextBoundaryMillis(
+            lessons, closed, now, temporaryOverrides, scheduleChanges, schoolClass,
+        ) { false }
+        // Work is one-shot. If the next two weeks are closed, re-check before day 15.
+        val target = next ?: now.toLocalDate().plusWeeks(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        return (target - now.atZone(zone).toInstant().toEpochMilli()).coerceAtLeast(1_000L)
     }
 
-    private fun enqueue(context: Context, delayMillis: Long) {
+    internal data class Transition(val active: Boolean, val nextDelayMillis: Long?)
+
+    internal fun transition(
+        settings: Preferences,
+        lessons: List<LessonEntity>,
+        closedDays: Set<Long>,
+        now: LocalDateTime,
+        temporaryOverrides: Map<Long, TemporaryBellOverrideEntity> = emptyMap(),
+        changes: List<ScheduleChangeEntity> = emptyList(),
+    ): Transition {
+        if (!settings.silenceDuringLessons || lessons.isEmpty()) return Transition(false, null)
+        val closed = if (settings.awayDays.isEmpty()) closedDays else closedDays + settings.awayDays
+        val today = now.toLocalDate()
+        val day = today.toEpochDay()
+        val base = LessonTimetable.lessonsOn(lessons, today, day in closed, temporaryOverrides[day])
+        val effective = ScheduleChangeResolver.effective(base, emptyList(), today, settings.schoolClass, changes)
+        val active = LessonTimetable.contextState(effective.lessons, now.hour * 60 + now.minute) is LessonContextState.Active
+        val next = nextBoundaryDelayMillis(lessons, closed, now, temporaryOverrides, changes, settings.schoolClass)
+        return Transition(active, next)
+    }
+
+    internal fun enqueue(context: Context, delayMillis: Long) {
         val request = OneTimeWorkRequestBuilder<LessonSilenceWorker>()
             .setInitialDelay(delayMillis.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
             .build()
@@ -94,28 +136,30 @@ object LessonSilence {
         }
         state.edit().putBoolean(ACTIVE, false).remove(OLD_RING).remove(OLD_NOTIFICATION).remove(OLD_FILTER).remove(CHANGED_FILTER).commit()
     }
-
-    internal fun enqueueNext(context: Context, lessons: List<app.lesson.data.LessonEntity>, closed: Set<Long>, now: LocalDateTime, temporaryOverrides: Map<Long, app.lesson.data.TemporaryBellOverrideEntity> = emptyMap()) {
-        nextBoundaryDelayMillis(lessons, closed, now, temporaryOverrides)?.let { enqueue(context, it) }
-    }
 }
 
 class LessonSilenceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         val settings = PreferencesStore(applicationContext).flow.first()
-        val enabled = settings.silenceDuringLessons
-        val dao = LessonDatabase.get(applicationContext).dao()
-        val lessons = dao.allLessons()
-        val closed = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }.apply { addAll(settings.awayDays) }
-        val temporaryOverrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
-        val now = LocalDateTime.now()
-        val dayLessons = LessonTimetable.lessonsOn(lessons, now.toLocalDate(), now.toLocalDate().toEpochDay() in closed, temporaryOverrides[now.toLocalDate().toEpochDay()])
-        val active = LessonTimetable.contextState(dayLessons, now.hour * 60 + now.minute) is LessonContextState.Active
-        val access = applicationContext.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
-        if (enabled && active && access) LessonSilence.apply(applicationContext)
-        else LessonSilence.restore(applicationContext)
-        LessonSilence.enqueueNext(applicationContext, lessons, closed, now, temporaryOverrides)
+        if (!settings.silenceDuringLessons) {
+            // A previously scheduled request may have started just before the switch changed.
+            LessonSilence.restore(applicationContext)
+        } else {
+            val dao = LessonDatabase.get(applicationContext).dao()
+            val lessons = dao.allLessons()
+            val closed = dao.allLessonDayClosures().mapTo(mutableSetOf()) { it.epochDay }
+            val temporaryOverrides = dao.allTemporaryBellOverrides().associateBy { it.epochDay }
+            val changes = if (settings.schoolClass.isNotBlank()) dao.allScheduleChanges() else emptyList()
+            val plan = LessonSilence.transition(settings, lessons, closed, LocalDateTime.now(), temporaryOverrides, changes)
+            if (!isStopped) {
+                val access = applicationContext.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+                LessonSilence.syncNow(applicationContext, plan.active, settings.silenceDuringLessons, access)
+                plan.nextDelayMillis?.let { LessonSilence.enqueue(applicationContext, it) }
+            }
+        }
         Result.success()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         Result.retry()
     }
