@@ -6,17 +6,23 @@ Lesson — школьный планировщик для Android. Распис�
 
 <img src="docs/brand/lesson-cover.png" alt="Lesson. Школьный день под рукой" width="880">
 
-<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk">
-  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.14 для Android" width="330">
+<a href="https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk">
+  <img src="docs/brand/download-android.png" alt="Скачать Lesson 9.15 для Android" width="330">
 </a>
 
-**[Скачать APK для Android](https://github.com/bunster1488-dev/Lesson/releases/download/v9.14/Lesson-9.14-universal.apk)** · [Предварительный выпуск 9.14](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.14) · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
+**[Скачать APK для Android](https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-9.15-universal.apk)** · [Предварительный выпуск 9.15](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.15) · [Все выпуски](https://github.com/bunster1488-dev/Lesson/releases) · [Поддержать Lesson](#support)
 
 Android 8.0+ · Русский, română, English · Основные функции работают офлайн
 
-[Что нового в Lesson 9.14](docs/release-notes-9.14.md)
+[Что нового в Lesson 9.15](https://github.com/bunster1488-dev/Lesson/blob/v9.15/docs/release-notes-9.15.md) · [Telegram](https://t.me/LessTelegram)
 
 </div>
+
+## ✨ Что попробовать в 9.15
+
+- **После урока.** Открой заметку и преврати её в черновик задания. Выбери «К следующему уроку»: Lesson учтёт замены и отмены. Исходная заметка останется на месте.
+- **Во время подготовки.** Открой страницу учебника и нажми «Спросить ИИ». Проверь выбранную страницу и раздел перед отправкой. Для ответа нужна настроенная модель.
+- **Без телефона.** На браслете можно сохранить правку расписания или подготовить разовый будильник. Дождись подтверждения в Lesson: запись в очереди ещё не означает, что будильник сработает.
 
 ## 🎒 Школьный день в Lesson
 
@@ -38,17 +44,17 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 ## 📲 Как установить и обновить
 
-1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.14. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.14).
-2. Открой скачанный файл и подтверди установку в Android. При обновлении с предыдущего совместимого APK данные остаются в Lesson.
+1. Нажми большую кнопку **«Скачать Lesson»** вверху. Она сразу загружает универсальный APK 9.15. Чтобы скачать APK меньшего размера для своего устройства, открой [страницу выпуска](https://github.com/bunster1488-dev/Lesson/releases/tag/v9.15).
+2. Перед обновлением экспортируй резервную копию в настройках. Для перехода с 9.14 открой APK и подтверди установку поверх Lesson. Не удаляй старую версию.
 3. Для следующих версий открой **Настройки → Обновления**. Здесь видны установленная версия, примечания и ручная проверка. Lesson автоматически выбирает компактный пакет для твоего устройства.
 
-Если Android сообщает о несовпадении подписи, сначала сохрани резервную копию в Lesson. [Как устанавливаются обновления](docs/RELEASE.md)
+Если Android сообщает о несовпадении подписи, не удаляй приложение. Проверь, откуда загружен APK. [Как устанавливаются обновления](docs/RELEASE.md)
 
 ## ⌚ Lesson на Xiaomi Smart Band 9 Pro CN
 
 Браслет показывает текущий и следующий урок, кабинет и оставшееся время. Последнее принятое расписание доступно после отключения телефона. При подключении к телефону доступны синхронизация, заметки и учебные действия.
 
-На телефон установи обычный **Lesson 9.14**. Для браслета доступен [Direct RPK 0.2.57](https://github.com/bunster1488-dev/Lesson/releases/download/v9.12/Lesson-Wear-direct-0.2.57.rpk). На телефоне открой **Меню → LessWear → Браслет**. Bluetooth-обмен этой пары на физическом браслете ещё предстоит подтвердить. [Подключение и проверка связи](docs/Wear/SCHEDULE_SYNC.md)
+На телефон установи обычный **Lesson 9.15**. Для браслета доступен [Direct RPK 0.2.58](https://github.com/bunster1488-dev/Lesson/releases/download/v9.15/Lesson-Wear-direct-0.2.58.rpk). На телефоне открой **Меню → LessWear → Браслет**. Bluetooth-обмен этой пары на физическом браслете ещё предстоит подтвердить. [Подключение и проверка связи](docs/Wear/SCHEDULE_SYNC.md)
 
 ## 🧪 Что проверить после установки
 
@@ -64,7 +70,7 @@ Android 8.0+ · Русский, română, English · Основные функц
 
 Поставь **⭐ Star** на GitHub, поделись Lesson с одноклассниками или опиши, что мешает в твоём школьном дне. [Предложить улучшение](https://github.com/bunster1488-dev/Lesson/issues/new)
 
-В Lesson 8.110 эта страница доступна через **Настройки → Поддержать Lesson**.
+Открыть страницу из приложения можно через **Настройки → Поддержать Lesson**.
 
 ## 🔧 Для разработчиков
 
@@ -80,4 +86,4 @@ Lesson использует Kotlin, Jetpack Compose, Room, DataStore и Gradle W
 - [Архитектура](docs/ARCHITECTURE.md) · [Матрица функций](FEATURE_MATRIX.md) · [Порядок выпуска](docs/RELEASE.md)
 - [Приватность и резервные копии](docs/SECURITY.md) · [Локальные и облачные модели](docs/AI.md)
 
-Заголовки приложения используют Unbounded, основной текст — Google Sans Flex. Лицензии шрифтов SIL Open Font License 1.1 включены в [ресурсы приложения](app/src/main/assets/licenses/). Лицензия исходного кода Lesson пока не выбрана.
+В интерфейсе используются три начертания Lesson Fold: Display для заголовков, Sans для текста и Mono для кода. [Лицензия шрифтов SIL Open Font License 1.1](app/src/main/assets/licenses/lesson-fold-ofl.txt). Лицензия исходного кода Lesson пока не выбрана.
