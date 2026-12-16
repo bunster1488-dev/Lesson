@@ -69,15 +69,15 @@ const CONNECTION_DELAY_MS = 800
 const STARTUP_THEME = resolveWearTheme(null)
 
 const LABELS = {
-  ru: { refresh: 'Обновите расписание', copy: 'Последняя копия', queued: 'План: в очереди', saved: 'План: обновление', review: 'Проверьте расписание', alarmDraft: 'Сигнал: проверьте статус',
+  ru: { loading: 'Читаем расписание…', unavailable: 'Расписание недоступно', refresh: 'Обновите расписание', copy: 'Последняя копия', queued: 'План: в очереди', saved: 'План: обновление', review: 'Проверьте расписание', alarmDraft: 'Сигнал: проверьте статус',
     timetable: 'Расписание', plan: 'План', study: 'Заметки', alerts: 'Сигналы', active: 'До конца урока', break: 'Перемена',
     upcoming: 'До начала урока', finished: 'Уроки закончились', empty: 'Сегодня уроков нет', closed: 'Сегодня занятий нет',
     next: 'Далее', room: 'Каб.', lesson: 'Урок', of: 'из', extra: 'Доп. урок' },
-  ro: { refresh: 'Actualizează orarul', copy: 'Ultima copie', queued: 'Orar în așteptare', saved: 'Actualizare orar', review: 'Verifică orarul', alarmDraft: 'Verifică alarma',
+  ro: { loading: 'Încărcăm orarul…', unavailable: 'Orarul nu este disponibil', refresh: 'Actualizează orarul', copy: 'Ultima copie', queued: 'Orar în așteptare', saved: 'Actualizare orar', review: 'Verifică orarul', alarmDraft: 'Verifică alarma',
     timetable: 'Orar', plan: 'Orar', study: 'Notițe', alerts: 'Alerte', active: 'Până la final', break: 'Pauză',
     upcoming: 'Până la prima lecție', finished: 'Lecțiile s-au încheiat', empty: 'Nicio lecție azi', closed: 'Zi fără cursuri',
     next: 'Urmează', room: 'Sala', lesson: 'Lecția', of: 'din', extra: 'Lecție suplimentară' },
-  en: { refresh: 'Refresh timetable', copy: 'Last saved copy', queued: 'Timetable queued', saved: 'Refreshing timetable', review: 'Check timetable', alarmDraft: 'Check pending alarm',
+  en: { loading: 'Loading timetable…', unavailable: 'Timetable unavailable', refresh: 'Refresh timetable', copy: 'Last saved copy', queued: 'Timetable queued', saved: 'Refreshing timetable', review: 'Check timetable', alarmDraft: 'Check pending alarm',
     timetable: 'Timetable', plan: 'Classes', study: 'Notes', alerts: 'Alerts', active: 'Time left in class', break: 'Break',
     upcoming: 'Until first class', finished: 'Classes finished', empty: 'No classes today', closed: 'Classes closed today',
     next: 'Next', room: 'Room', lesson: 'Class', of: 'of', extra: 'Extra class' }
@@ -103,13 +103,14 @@ export default {
     remainingLabel: '', nextTime: '', nextLabel: '', nextMeta: '', lessonsLabel: '', pressedControl: '',
     showProgress: false, progressPercent: 0,
     phoneTimer: null, phoneLink: null, alarmCount: 0, plan: null, preview: null, planStatus: '',
-    week: {}, snapshot: null, timer: null, cacheTimer: null, active: false, generation: 0
+    week: null, snapshot: null, localReadState: 'loading', timer: null, cacheTimer: null, active: false, generation: 0
   },
   onShow() {
     this.stop()
     this.exitRequested = false
     this.lastDestinationTap = null
     this.active = true
+    this.localReadState = 'loading'
     clockGesture = createClockGesture()
     this.tick()
     const generation = this.generation
@@ -129,7 +130,12 @@ export default {
       }) || null
       const { peekSavedSchedule, readSavedSchedule } = this.$app.$def.wearLinks()
       apply(peekSavedSchedule(this.$app))
-      if (!storage) return
+      const unavailable = () => {
+        if (!current() || this.snapshot || this.week) return
+        this.localReadState = 'unavailable'
+        this.renderClock(new Date(Date.now()))
+      }
+      if (!storage) { unavailable(); return }
       if (this.$app && this.$app.$def) {
         const { watchWearPlan } = require('../../common/wear-retry')
         this.plan = watchWearPlan(storage, this.$app, () => this.snapshot, (preview, status, _date, alarm) => {
@@ -142,10 +148,11 @@ export default {
           this.renderClock(new Date(Date.now()))
         })
       }
-      readSavedSchedule(storage, snapshot => {
+      readSavedSchedule(storage, (snapshot, missing) => {
         if (!current()) return
         apply(snapshot)
         if (this.snapshot) return
+        if (missing === false) { unavailable(); return }
         try {
           storage.get({
             key: EDITED_WEEK_KEY,
@@ -155,10 +162,10 @@ export default {
               this.invalidateClockDay()
               this.renderClock(new Date(Date.now()))
             },
-            fail: () => {}
+            fail: unavailable
           })
-        } catch (_) {}
-      })
+        } catch (_) { unavailable() }
+      }, apply)
     }, SCHEDULE_CACHE_DELAY_MS)
     this.startPhoneLink()
   },
@@ -278,6 +285,10 @@ export default {
       const dayLabel = wearDateLabel(now, language)
       if (dayLabel !== this.dateLabel) this.dateLabel = dayLabel
       cache.language = language
+    }
+    if (!this.snapshot && !this.week) {
+      this.phaseLabel = this.labels[this.localReadState]
+      return
     }
     const resolveDay = dayChanged || !cache.lessons
     if (resolveDay) {

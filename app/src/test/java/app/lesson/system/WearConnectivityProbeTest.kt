@@ -1,6 +1,7 @@
 package app.lesson.system
 
 import com.xiaomi.xms.wearable.Status
+import com.xiaomi.xms.wearable.exception.PermissionDeniedException
 import com.xiaomi.xms.wearable.exception.SignatureVerifyFailedException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -135,6 +136,46 @@ class WearConnectivityProbeTest {
         assertEquals(2, wire.actions.count { it == "request" })
     }
 
+    @Test fun explicitProbeRecoversWhenMiFitnessRequiresPermissionForRpkLookup() = runBlocking {
+        val wire = FakeTransport().apply {
+            guardRpk = true
+            hasPermission = false
+            onSend = { replyTo(it) }
+        }
+        val probe = runner()
+        val readOnly = probe.run(wire)
+        assertEquals(WearProbeOutcome.PERMISSION_REQUIRED, readOnly.outcome)
+        assertTrue(readOnly.diagnosticsText().contains("RPK REQUIRED xms=-7"))
+        assertEquals(listOf("discover", "installed"), wire.actions)
+        wire.actions.clear()
+
+        val fixed = probe.run(wire, requestPermission = true)
+        assertEquals(WearProbeOutcome.CONFIRMED, fixed.outcome)
+        assertEquals(
+            listOf("discover", "installed", "permission", "request", "installed", "add", "PING", "TEXT", "remove"),
+            wire.actions
+        )
+    }
+
+    @Test fun guardedLookupNeverPromptsWithAmbiguousNodesOrSendsAfterGrantIfRpkIsMissing() = runBlocking {
+        val wire = FakeTransport().apply {
+            guardRpk = true
+            nodes = listOf(NODE, "other-node")
+            hasPermission = false
+        }
+        val probe = runner()
+        assertEquals(WearProbeOutcome.PERMISSION_REQUIRED, probe.run(wire, requestPermission = true).outcome)
+        assertFalse(wire.actions.contains("request"))
+        wire.nodes = listOf(NODE)
+        wire.requestGranted = false
+        assertEquals(WearProbeOutcome.PERMISSION_DENIED, probe.run(wire, requestPermission = true).outcome)
+        assertTrue(wire.sent.isEmpty())
+        wire.requestGranted = true
+        wire.installedNodes = emptySet()
+        assertEquals(WearProbeOutcome.RPK_MISSING, probe.run(wire, requestPermission = true).outcome)
+        assertTrue(wire.sent.isEmpty())
+    }
+
     @Test fun reportsKnownNativeStatusWithoutExceptionText() = runBlocking {
         val wire = FakeTransport().apply {
             onSend = { throw SignatureVerifyFailedException("private-device-record") }
@@ -210,6 +251,7 @@ class WearConnectivityProbeTest {
         var companions = listOf(WearProbeCompanion("com.xiaomi.wearable", "3.59.1"))
         var nodes = listOf(NODE)
         var installedNodes = setOf(NODE)
+        var guardRpk = false
         var hasPermission = true
         var requestGranted = true
         var registration = CompletableDeferred(Unit)
@@ -229,6 +271,7 @@ class WearConnectivityProbeTest {
 
         override suspend fun isWearAppInstalled(nodeId: String): Boolean {
             actions += "installed"
+            if (guardRpk && !hasPermission) throw PermissionDeniedException("test")
             return nodeId in installedNodes
         }
 
@@ -239,6 +282,7 @@ class WearConnectivityProbeTest {
 
         override suspend fun requestPermission(nodeId: String): Boolean {
             actions += "request"
+            if (requestGranted) hasPermission = true
             return requestGranted
         }
 

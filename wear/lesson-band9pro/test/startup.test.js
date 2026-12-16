@@ -582,10 +582,11 @@ test('the clock counts seconds and consumes saved lessons in read-only mode', ()
   })
   page.onShow()
   assert.equal(page.clockLabel, '11:00')
-  assert.equal(page.remainingLabel, '05:00')
+  assert.equal(page.phaseLabel, page.labels.loading)
+  assert.equal(page.remainingLabel, '')
   now += 1000
   page.tick()
-  assert.equal(page.remainingLabel, '04:59')
+  assert.equal(page.remainingLabel, '')
   read()
   page.tick()
   assert.equal(page.subjectLabel, 'География')
@@ -757,8 +758,9 @@ for (const synced of [false, true]) for (const manual of [false, true]) for (con
     const page = loadPage('timetable', {
       Date: class extends Date { constructor(value = now) { super(value) } },
       readSavedSchedule(_, done) {
-        done(synced ? { revision: 28, value: { days, appearance: { language: 'ro' } } } : null)
+        done(synced ? { revision: 28, value: { days, appearance: { language: 'ro' } } } : null, !synced)
       },
+      storage: { get({ success }) { success('{}') } },
       setTimeout(fn) { timers.set(fn, fn); return fn },
       clearTimeout(id) { timers.delete(id) }
     })
@@ -946,6 +948,12 @@ test('progress bar follows the current lesson and break and clears outside eithe
   class FakeDate extends Date { static now() { return now } }
   const page = loadPage('clock', { Date: FakeDate })
   page.onShow()
+  page.week = { 5: [
+    { day: 5, number: 1, subject: 'Algebra', start: 620, end: 665 },
+    { day: 5, number: 2, subject: 'Physics', start: 675, end: 720 }
+  ] }
+  page.invalidateClockDay()
+  page.tick()
   assert.equal(page.showProgress, true)
   assert.equal(page.progressPercent, 50)
   assert.equal(page.remainingLabel, '22:30')

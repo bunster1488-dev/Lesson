@@ -187,16 +187,28 @@ internal class WearProbeRunner(
         }
         journal.emit(WearProbeStage.DISCOVERY, WearProbeCode.FOUND, Status.RESULT_SUCCESS.code)
         var missingRpkStatus = Status.RESULT_SUCCESS.code
-        val installed = journal.attempt(WearProbeStage.RPK, timeouts.xms) {
-            nodes.filter { node ->
-                try {
-                    transport.isWearAppInstalled(node)
-                } catch (_: AppNotInstalledException) {
-                    missingRpkStatus = Status.RESULT_PACKAGE_NOT_INSTALLED.code
-                    false
+        var permissionVerified = false
+        val installed = withWearRpkPermissionRecovery(
+            nodes, requestPermission,
+            onPermissionDenied = { journal.emit(WearProbeStage.RPK, WearProbeCode.REQUIRED, Status.RESULT_PERMISSION_DENIED.code) },
+            authorize = { node ->
+                authorize(transport, node, requestPermission = true, journal = journal)
+                permissionVerified = true
+                true
+            }
+        ) {
+            journal.attempt(WearProbeStage.RPK, timeouts.xms, propagateRpkDenial = !permissionVerified) {
+                nodes.filter { node ->
+                    try {
+                        transport.isWearAppInstalled(node)
+                    } catch (_: AppNotInstalledException) {
+                        missingRpkStatus = Status.RESULT_PACKAGE_NOT_INSTALLED.code
+                        false
+                    }
                 }
             }
-        }
+        } ?: journal.stop(WearProbeStage.RPK, WearProbeCode.REQUIRED, WearProbeOutcome.PERMISSION_REQUIRED,
+            Status.RESULT_PERMISSION_DENIED.code)
         if (installed.isEmpty()) {
             journal.stop(WearProbeStage.RPK, WearProbeCode.MISSING, WearProbeOutcome.RPK_MISSING, missingRpkStatus)
         }
@@ -205,7 +217,7 @@ internal class WearProbeRunner(
         }
         val node = installed.single()
         journal.emit(WearProbeStage.RPK, WearProbeCode.PRESENT, Status.RESULT_SUCCESS.code)
-        authorize(transport, node, requestPermission, journal)
+        if (!permissionVerified) authorize(transport, node, requestPermission, journal)
 
         val replies = Replies(node)
         try {
@@ -411,7 +423,9 @@ internal class WearProbeRunner(
             throw ProbeStopped(outcome)
         }
 
-        suspend fun <T : Any> attempt(stage: WearProbeStage, timeout: Long, operation: suspend () -> T): T {
+        suspend fun <T : Any> attempt(
+            stage: WearProbeStage, timeout: Long, propagateRpkDenial: Boolean = false, operation: suspend () -> T
+        ): T {
             currentCoroutineContext().ensureActive()
             emit(stage, WearProbeCode.CHECKING)
             val value = try {
@@ -419,6 +433,7 @@ internal class WearProbeRunner(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                if (propagateRpkDenial && error is PermissionDeniedException) throw error
                 val nativeStatus = error.nativeStatus()
                 if (stage == WearProbeStage.PERMISSION_REQUEST && error is PermissionDeniedException) {
                     stop(stage, WearProbeCode.DENIED, WearProbeOutcome.PERMISSION_DENIED, nativeStatus)
@@ -435,7 +450,26 @@ internal class WearProbeRunner(
     private class ProbeStopped(val outcome: WearProbeOutcome) : Exception()
 }
 
-private class XmsWearProbeTransport(private val context: Context) : WearProbeTransport {
+// Some Mi Fitness hosts guard the RPK query itself. Recover only from the
+// typed access denial, for a single peer, during an explicit foreground action.
+internal suspend fun <T : Any> withWearRpkPermissionRecovery(
+    nodes: List<String>,
+    requestPermission: Boolean,
+    onPermissionDenied: () -> Unit = {},
+    authorize: suspend (String) -> Boolean,
+    read: suspend () -> T,
+): T? = try {
+    read()
+} catch (_: PermissionDeniedException) {
+    val node = nodes.singleOrNull()
+    if (!requestPermission || node == null) null
+    else {
+        onPermissionDenied()
+        if (authorize(node)) read() else null
+    }
+}
+
+internal class XmsWearProbeTransport(private val context: Context) : WearProbeTransport {
     private val nodes by lazy { Wearable.getNodeApi(context) }
     private val auth by lazy { Wearable.getAuthApi(context) }
     private val messages by lazy { Wearable.getMessageApi(context) }

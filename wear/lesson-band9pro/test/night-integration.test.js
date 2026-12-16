@@ -1024,3 +1024,54 @@ test('a failed offline question write keeps the review open and retry produces o
   assert.equal(resumed.queue[0].id, record.pending.id)
   assert.ok(!host.frames.some(frame => frame.action === 'CUSTOM' || frame.messageType === 'CHAT_ACK'))
 })
+
+test('late saved timetable renders itself on both pages without network or manual day navigation', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const now = new Date(2026, 11, 8, 9, 10).getTime()
+  const value = {
+    date: '2026-12-07', timezone: 'Europe/Chisinau',
+    days: Array.from({ length: 7 }, (_, day) => ({
+      date: '2026-12-' + String(day + 7).padStart(2, '0'),
+      lessons: day === 1 ? [{ number: 1, subject: 'Fizică', room: 'B2', start: 540, end: 585 }] : []
+    }))
+  }
+  const actualBody = JSON.stringify(value)
+  const saved = JSON.stringify({ revision: 9, checksum: checksum(actualBody), body: actualBody })
+  const nativeReads = []
+  const clockTimers = new Map()
+  const runtime = {
+    app: wearApp(), Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])) }
+      static now() { return now }
+    },
+    setTimeout(action, delay) { clockTimers.set(delay, action); return delay },
+    clearTimeout(id) { clockTimers.delete(id) },
+    '@system.storage': {
+      get({ key, success }) {
+        if (key === scheduleKey) nativeReads.push(success)
+        else success('')
+      }
+    }
+  }
+  const clock = controller('clock', runtime).page
+  const list = controller('timetable', runtime).page
+  t.after(() => { clock.onDestroy(); list.onDestroy() })
+  clock.onShow()
+  list.onInit()
+  clockTimers.get(140)()
+  assert.equal(nativeReads.length, 1, 'both pages share the same local read')
+  assert.equal(clock.clockLabel, '09:10')
+  assert.equal(clock.remainingLabel, '')
+  assert.equal(list.rows.length, 0)
+  t.mock.timers.tick(900)
+  assert.equal(clock.phaseLabel, clock.labels.unavailable)
+  assert.equal(list.emptyText, list.labels.unavailable)
+  nativeReads[0](saved)
+  assert.equal(clock.subjectLabel, 'Fizică')
+  assert.equal(clock.remainingLabel, '35:00')
+  assert.equal(list.selectedDate, '2026-12-08')
+  assert.equal(list.rows[0].subject, 'Fizică')
+  assert.equal(list.browsed, false)
+  nativeReads[0](saved.replace('Fizică', 'corrupt'))
+  assert.equal(clock.subjectLabel, 'Fizică')
+})

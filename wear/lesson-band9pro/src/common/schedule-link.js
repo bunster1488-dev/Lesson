@@ -134,21 +134,52 @@ function rememberSchedule(app, snapshot) {
   if (!current || snapshot.revision >= current.revision) scope.wearScheduleSnapshot = snapshot
 }
 
-function readSavedSchedule(storage, callback) {
+// A slow Vela storage read may still be valid after the UI deadline. Only
+// visible read-only consumers opt in; transport still initializes exactly once.
+function readSavedSchedule(storage, callback, onLateSnapshot) {
   if (scheduleCache && scheduleCache.storage === storage) {
-    callback(scheduleCache.snapshot)
+    callback(scheduleCache.snapshot, false)
     return
   }
   const active = scheduleReads.get(storage)
+  const waiter = { callback, onLateSnapshot }
   if (active) {
-    active.push(callback)
+    active.push(waiter)
     return
   }
-  const callbacks = [callback]
+  const callbacks = [waiter]
   scheduleReads.set(storage, callbacks)
-  const timer = setTimeout(() => finish(null), SCHEDULE_READ_DEADLINE_MS)
-  function finish(raw) {
+  let late = null
+  let releaseLate = null
+  const timer = setTimeout(() => {
     if (scheduleReads.get(storage) !== callbacks) return
+    scheduleReads.delete(storage)
+    late = callbacks.map(item => item.onLateSnapshot).filter(handler => typeof handler === 'function')
+    if (late.length) releaseLate = setTimeout(() => { late = null }, 3000)
+    report(null, false)
+  }, SCHEDULE_READ_DEADLINE_MS)
+  function report(snapshot, missing) {
+    callbacks.splice(0).forEach(item => {
+      try { item.callback(snapshot, missing) } catch (_) {}
+    })
+  }
+  function finish(raw) {
+    if (scheduleReads.get(storage) !== callbacks) {
+      if (!late) return
+      const listeners = late
+      clearTimeout(releaseLate)
+      late = null
+      const snapshot = decodeSaved(raw)
+      if (!snapshot) return
+      const cached = scheduleCache && scheduleCache.snapshot
+      // A late disk read cannot move any newer in-memory schedule backwards.
+      if (!cached || (scheduleCache.storage === storage && cached.revision < snapshot.revision)) {
+        scheduleCache = { storage, snapshot }
+      }
+      const latest = scheduleCache && scheduleCache.storage === storage ? scheduleCache.snapshot : snapshot
+      listeners.forEach(listener => { try { listener(latest) } catch (_) {} })
+      return
+    }
     scheduleReads.delete(storage)
     clearTimeout(timer)
     const snapshot = decodeSaved(raw)
@@ -157,10 +188,10 @@ function readSavedSchedule(storage, callback) {
       scheduleCache = { storage, snapshot }
     }
     const latest = scheduleCache && scheduleCache.storage === storage ? scheduleCache.snapshot : null
-    callbacks.forEach(waiter => { try { waiter(latest) } catch (_) {} })
+    report(latest, !latest && raw === '')
   }
   try {
-    storage.get({ key: SNAPSHOT_KEY, success: finish, fail: () => finish(null) })
+    storage.get({ key: SNAPSHOT_KEY, default: '', success: finish, fail: () => finish(null) })
   } catch (_) { finish(null) }
 }
 

@@ -14,6 +14,8 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.xiaomi.xms.wearable.Wearable
 import com.xiaomi.xms.wearable.auth.Permission
+import com.xiaomi.xms.wearable.exception.AppNotInstalledException
+import com.xiaomi.xms.wearable.exception.PermissionDeniedException
 import com.xiaomi.xms.wearable.message.OnMessageReceivedListener
 import com.xiaomi.xms.wearable.tasks.Task
 import kotlinx.coroutines.CancellationException
@@ -404,11 +406,30 @@ class WearScheduleWorker(context: Context, params: WorkerParameters) : Coroutine
 
         internal suspend fun authorize(context: Context): Boolean = withContext(Dispatchers.IO) {
             val allowed = withTimeoutOrNull(30_000) {
-                val node = installedNode(context) ?: return@withTimeoutOrNull false
-                val auth = Wearable.getAuthApi(context)
-                auth.checkPermission(node, Permission.DEVICE_MANAGER).awaitTask() ||
-                    auth.requestPermission(node, Permission.DEVICE_MANAGER).awaitTask()
-                        .any { it.name == Permission.DEVICE_MANAGER.name }
+                val transport = XmsWearProbeTransport(context.applicationContext)
+                val nodes = transport.connectedNodeIds().filter(String::isNotBlank).distinct()
+                suspend fun grant(node: String): Boolean {
+                    val alreadyGranted = try {
+                        transport.checkPermission(node)
+                    } catch (_: PermissionDeniedException) {
+                        false
+                    }
+                    return alreadyGranted || transport.requestPermission(node)
+                }
+                var permissionVerified = false
+                val installed = withWearRpkPermissionRecovery(nodes, requestPermission = true, authorize = { node ->
+                    grant(node).also { permissionVerified = it }
+                }) {
+                    nodes.filter { node ->
+                        try {
+                            transport.isWearAppInstalled(node)
+                        } catch (_: AppNotInstalledException) {
+                            false
+                        }
+                    }
+                } ?: return@withTimeoutOrNull false
+                val node = installed.singleOrNull() ?: return@withTimeoutOrNull false
+                permissionVerified || grant(node)
             } ?: false
             if (allowed) {
                 preferences(context).edit().putLong("authorized-at", System.currentTimeMillis()).apply()

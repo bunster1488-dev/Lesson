@@ -80,7 +80,7 @@ import { EDITED_WEEK_KEY, readEditedWeek, editedDay, dateKey, coversScheduleDate
 import { resolveWearTheme, wearDayName, wearMinute } from '../../common/wear-theme'
 
 const LABELS = {
-  ru: { refresh: 'Обновите расписание', copy: 'Последняя копия', archive: ' · копия', outside: 'Дата вне копии',
+  ru: { loading: 'Читаем расписание…', unavailable: 'Расписание недоступно', refresh: 'Обновите расписание', copy: 'Последняя копия', archive: ' · копия', outside: 'Дата вне копии',
     queued: 'В очереди до подключения телефона.', saved: 'Сохранено. Ждём новое расписание.',
     stale: 'Расписание изменилось. Сверьте правку с телефоном.', conflict: 'Правка отклонена: время занято.',
     disabled: 'Правки на телефоне выключены.', reviewed: 'Проверено', error: 'Не удалось сохранить.',
@@ -92,7 +92,7 @@ const LABELS = {
     editLocks: { closed: 'На эту дату уроки отменены.', bells: 'Особые звонки. Школьные уроки правьте на телефоне.',
       changes: 'Есть замены. Школьные уроки правьте на телефоне.', permission: 'Включите правки расписания в LessWear на телефоне.' },
     kinds: { replacement: 'Замена', room: 'Смена кабинета', cancelled: 'Отмена', home: 'Домой' } },
-  ro: { refresh: 'Actualizează orarul', copy: 'Ultima copie', archive: ' · copie', outside: 'Data nu e în copie',
+  ro: { loading: 'Încărcăm orarul…', unavailable: 'Orarul nu este disponibil', refresh: 'Actualizează orarul', copy: 'Ultima copie', archive: ' · copie', outside: 'Data nu e în copie',
     queued: 'În așteptarea telefonului.', saved: 'Salvat. Așteptăm orarul nou.',
     stale: 'Orarul s-a schimbat. Verifică pe telefon.', conflict: 'Respins: ora e ocupată.',
     disabled: 'Editarea e dezactivată pe telefon.', reviewed: 'Am verificat', error: 'Nu s-a salvat.',
@@ -105,7 +105,7 @@ const LABELS = {
       changes: 'Există modificări. Editează cursurile școlare pe telefon.',
       permission: 'Permite editarea orarului în LessWear pe telefon.' },
     kinds: { replacement: 'Înlocuire', room: 'Sală schimbată', cancelled: 'Anulare', home: 'Plecare acasă' } },
-  en: { refresh: 'Refresh timetable', copy: 'Last saved copy', archive: ' · copy', outside: 'Date not in copy',
+  en: { loading: 'Loading timetable…', unavailable: 'Timetable unavailable', refresh: 'Refresh timetable', copy: 'Last saved copy', archive: ' · copy', outside: 'Date not in copy',
     queued: 'Queued until your phone connects.', saved: 'Saved. Waiting for the new timetable.',
     stale: 'Timetable changed. Check your phone.', conflict: 'Not saved: time slot taken.',
     disabled: 'Editing is off on your phone.', reviewed: 'Reviewed', error: 'Could not save.',
@@ -128,7 +128,7 @@ export default {
     expired: false, missing: false, rangeNotice: '', emptyText: '', midnight: null,
     editNote: '', holdFeedback: '', selectedDate: '', browsed: false, visibleKey: '',
     plan: null, preview: null, planState: '', planDate: '', planNotice: '', reviewable: false,
-    week: {}, snapshot: null, ready: false, destroyed: false, startupTimer: null,
+    week: null, snapshot: null, ready: false, destroyed: false, startupTimer: null,
     scheduleLink: null, chatLink: null, syncTimer: null, linkGeneration: 0, feedbackTimer: null
   },
   onInit() {
@@ -140,12 +140,14 @@ export default {
       this.applySnapshot(warm)
       return
     }
-    this.startupTimer = setTimeout(() => this.showLocalWeek(), 1200)
-    readSavedSchedule(storage, snapshot => {
+    this.emptyText = this.labels.loading
+    this.startupTimer = setTimeout(() => this.showUnavailable(), 1200)
+    readSavedSchedule(storage, (snapshot, missing) => {
       if (this.destroyed || this.snapshot) return
       if (snapshot) this.applySnapshot(snapshot)
-      else this.readLocalWeek()
-    })
+      else if (missing !== false) this.readLocalWeek()
+      else this.showUnavailable()
+    }, snapshot => this.applySnapshot(snapshot))
   },
   readLocalWeek() {
     try {
@@ -156,9 +158,15 @@ export default {
           this.week = readEditedWeek(value)
           this.showLocalWeek()
         },
-        fail: () => this.showLocalWeek()
+        fail: () => this.showUnavailable()
       })
-    } catch (_) { this.showLocalWeek() }
+    } catch (_) { this.showUnavailable() }
+  },
+  showUnavailable() {
+    if (this.destroyed || this.snapshot || this.week) return
+    this.clearStartupTimer()
+    this.ready = true
+    this.emptyText = this.labels.unavailable
   },
   showLocalWeek() {
     if (this.destroyed || this.snapshot) return
@@ -220,7 +228,7 @@ export default {
     if (!this.snapshot) {
       if (this.browsed) return
       const today = new Date().getDay() || 7
-      if (this.ready) this.setDay(today)
+      if (this.week) this.setDay(today)
       else this.day = today
       return
     }
@@ -332,6 +340,7 @@ export default {
   previousDay() { this.moveDay(-1) },
   nextDay() { this.moveDay(1) },
   moveDay(step) {
+    if (!this.snapshot && !this.week) return
     const count = (this.snapshot && this.snapshot.value.days.length) || 7
     this.browseDay(this.missing ? (step < 0 ? count : 1) : (this.day - 1 + step + count) % count + 1)
   },
